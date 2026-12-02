@@ -2,160 +2,43 @@
 <html lang="en" class="admin-locked">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090f20" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="OSCA Studio" />
   <title>Osca India Political Social Media Manager And Advisor</title>
 
+  <!-- PWA App Manifest & Icons -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+
   <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-  <script>
-    (function () {
-      var params = new URLSearchParams(window.location.search);
-      if (params.get("leader")) {
-        document.documentElement.classList.remove("admin-locked");
-        document.documentElement.classList.add("is-client-link");
-      }
-    })();
-  </script>
+  <script src="route-guard.js"></script>
 
-  <style>
-    /* Instant route guard visibility rules for ?leader= client links */
-    html.is-client-link #admin-view,
-    html.is-client-link #admin-header-controls,
-    html.is-client-link #admin-lock-screen,
-    html.is-client-link #bottom-search-bar {
-      display: none !important;
-    }
-    html.is-client-link #client-loading-screen {
-      display: flex !important;
-    }
-    html.is-client-link.client-ready #client-loading-screen {
-      display: none !important;
-    }
+  <!-- Custom Styles & Animations -->
+  <link rel="stylesheet" href="styles.css" />
 
-    /* Admin Password Lock Screen visibility */
-    html.admin-locked:not(.is-client-link) #admin-view,
-    html.admin-locked:not(.is-client-link) #admin-header-controls,
-    html.admin-locked:not(.is-client-link) #bottom-search-bar {
-      display: none !important;
-    }
-    html.admin-locked:not(.is-client-link) #admin-lock-screen {
-      display: flex !important;
-    }
-
-    html {
-      scroll-behavior: smooth;
-    }
-
-    /* 4:5 campaign poster aspect ratio */
-    .aspect-4-5 {
-      aspect-ratio: 4 / 5;
-    }
-
-    @keyframes pulseRing {
-      0% {
-        transform: scale(0.95);
-        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
-      }
-      70% {
-        transform: scale(1);
-        box-shadow: 0 0 0 14px rgba(34, 197, 94, 0);
-      }
-      100% {
-        transform: scale(0.95);
-        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
-      }
-    }
-
-    .whatsapp-pulse {
-      animation: pulseRing 2s infinite;
-    }
-
-    @keyframes highlightFlash {
-      0%, 100% {
-        box-shadow: 0 0 0 0 rgba(249, 115, 22, 0);
-        border-color: #e2e8f0;
-      }
-      25%, 75% {
-        box-shadow: 0 0 0 6px rgba(249, 115, 22, 0.4);
-        border-color: #f97316;
-      }
-    }
-
-    .leader-highlight {
-      animation: highlightFlash 2.4s ease-in-out;
-    }
-
-    @keyframes popDownReveal {
-      from {
-        opacity: 0;
-        transform: translateY(-6px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .popdown-animate {
-      animation: popDownReveal 0.25s ease-out;
-    }
-
-    @keyframes shakeError {
-      0%, 100% { transform: translateX(0); }
-      20%, 60% { transform: translateX(-8px); }
-      40%, 80% { transform: translateX(8px); }
-    }
-
-    .shake-error {
-      animation: shakeError 0.35s ease-in-out;
-    }
-
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-  </style>
+  <!-- Preconnect / DNS Prefetch for faster page reload -->
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="dns-prefetch" href="https://script.google.com" />
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter, Poppins & Noto Sans Devanagari -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet" />
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
 
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'Noto Sans Devanagari', 'sans-serif'],
-            display: ['Poppins', 'Noto Sans Devanagari', 'sans-serif'],
-          },
-          colors: {
-            saffron: {
-              50: '#fff8ed',
-              100: '#ffefd4',
-              500: '#f97316',
-              600: '#ea580c',
-              700: '#c2410c',
-            },
-            navy: {
-              800: '#1e293b',
-              900: '#0f172a',
-              950: '#080d1a',
-            }
-          }
-        }
-      }
-    };
-  </script>
+  <script src="tailwind-config.js"></script>
 </head>
-<body class="bg-slate-100 text-slate-900 font-sans antialiased pb-24">
+<body class="bg-slate-100 text-slate-900 font-sans antialiased pb-28 md:pb-24">
 
   <!-- =====================================================================
        CLIENT INSTANT LOADING SCREEN (Shown immediately on ?leader= links)
@@ -164,7 +47,7 @@
     <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-saffron-500 to-amber-600 flex items-center justify-center text-white font-display font-extrabold text-2xl shadow-lg mb-4 animate-pulse">
       OI
     </div>
-    <p class="font-display font-bold text-base sm:text-lg text-slate-900">Loading Today's Official Poster...</p>
+    <p id="client-loading-status" class="font-display font-bold text-base sm:text-lg text-slate-900">Loading 1st Poster &amp; Your PNG Frames...</p>
     <p class="text-xs text-slate-500 mt-1">Osca India Political Social Media Manager And Advisor</p>
   </div>
 
@@ -193,7 +76,7 @@
   </div>
 
   <!-- =====================================================================
-       PROMO POPUP MODAL (Fullscreen Popup View of Hindi Offer Boxes 1 & 2)
+       PROMO POPUP MODAL (Fullscreen Popup View of Offer Boxes 1 & 2)
   ====================================================================== -->
   <div id="promo-popup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 popdown-animate">
@@ -211,10 +94,10 @@
       <div id="promo-modal-body" class="text-sm sm:text-base text-slate-800 font-semibold leading-relaxed whitespace-pre-line bg-slate-50 p-4 rounded-xl border border-slate-200 mb-5"></div>
       <div class="flex flex-col sm:flex-row gap-2.5">
         <a id="promo-modal-wa-link" href="https://wa.me/917321066208" target="_blank" rel="noopener noreferrer" class="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition shadow">
-          <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp करें: 7321066208
+          <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us: 7321066208
         </a>
         <button onclick="closePromoPopupModal()" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">
-          बंद करें
+          Close
         </button>
       </div>
     </div>
@@ -223,8 +106,8 @@
   <!-- =====================================================================
        GOOGLE DRIVE SYNC SETUP MODAL
   ====================================================================== -->
-  <div id="gdrive-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 overflow-y-auto">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 border border-slate-200 my-8">
+  <div id="gdrive-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-8 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto">
       <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
         <div class="flex items-center gap-3">
           <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl shrink-0">
@@ -251,13 +134,16 @@
 
         <div>
           <label class="block font-semibold text-slate-800 mb-1.5">Google Apps Script Web App URL</label>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="gdrive-url-input" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" />
+          <div class="flex flex-col sm:flex-row flex-wrap gap-2">
+            <input id="gdrive-url-input" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" />
             <button onclick="saveGDriveUrl()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shrink-0">
               <i class="fa-solid fa-link mr-1.5"></i> Connect &amp; Sync
             </button>
             <button onclick="restoreFromDriveManual()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition shrink-0">
               <i class="fa-solid fa-cloud-arrow-down mr-1.5"></i> Refresh from Drive
+            </button>
+            <button onclick="scanDriveByDateAndName()" title="Scan Drive folders/files by Date &amp; Leader Name" class="px-4 py-2.5 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white font-semibold transition shrink-0">
+              <i class="fa-solid fa-magnifying-glass-arrow-right mr-1.5"></i> Scan Date &amp; Name
             </button>
           </div>
           <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -281,10 +167,19 @@
             <li>Paste the code below &rarr; Click <strong>Deploy &rarr; New Deployment &rarr; Web App</strong>.</li>
             <li>Set <em>Execute as: Me</em> and <em>Who has access: Anyone</em> &rarr; Copy Web App URL and paste above (or inside <code>DEFAULT_GDRIVE_URL</code> in HTML for zero-setup across all devices).</li>
           </ol>
-          <textarea id="apps-script-code" readonly rows="8" class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none">function getOscaFolder() {
+          <textarea id="apps-script-code" readonly rows="8" class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none">var OSCA_API_VERSION = 2;
+
+function getOscaFolder() {
+  var props = PropertiesService.getScriptProperties();
+  var cachedId = props.getProperty("OSCA_FOLDER_ID");
+  if (cachedId) {
+    try { return DriveApp.getFolderById(cachedId); } catch (err) {}
+  }
   var folderName = "Osca_India_Political_Assets";
   var folders = DriveApp.getFoldersByName(folderName);
-  return folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  props.setProperty("OSCA_FOLDER_ID", folder.getId());
+  return folder;
 }
 
 function writeTextFile(folder, fileName, content) {
@@ -298,34 +193,588 @@ function readTextFile(folder, fileName) {
   return files.hasNext() ? files.next().getBlob().getDataAsString() : null;
 }
 
+function cachePutLarge(key, str) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var chunkSize = 75000;
+    if (!str || str.length > chunkSize * 10) return;
+    var count = Math.ceil(str.length / chunkSize);
+    var map = {};
+    map[key + "_n"] = String(count);
+    for (var i = 0; i < count; i++) {
+      map[key + "_" + i] = str.substring(i * chunkSize, (i + 1) * chunkSize);
+    }
+    cache.putAll(map, 600);
+  } catch (err) {}
+}
+
+function cacheGetLarge(key) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var countStr = cache.get(key + "_n");
+    if (!countStr) return null;
+    var count = parseInt(countStr, 10);
+    if (!count || count < 1) return null;
+    var keys = [];
+    for (var i = 0; i < count; i++) keys.push(key + "_" + i);
+    var parts = cache.getAll(keys);
+    var out = "";
+    for (var j = 0; j < count; j++) {
+      var part = parts[key + "_" + j];
+      if (part === undefined || part === null) return null;
+      out += part;
+    }
+    return out;
+  } catch (err) {
+    return null;
+  }
+}
+
+function readAssetFast(folder, assetId) {
+  if (!assetId) return null;
+  var cacheKey = "ast_" + assetId;
+  var cached = cacheGetLarge(cacheKey);
+  if (cached) return cached;
+  var raw = readTextFile(folder, "asset_" + assetId + ".txt");
+  if (raw) cachePutLarge(cacheKey, raw);
+  return raw;
+}
+
+function writeAssetFast(folder, assetId, dataUrl) {
+  writeTextFile(folder, "asset_" + assetId + ".txt", dataUrl);
+  cachePutLarge("ast_" + assetId, dataUrl);
+}
+
+function readStateJsonFast(folder) {
+  var cached = cacheGetLarge("osca_state");
+  if (cached) return cached;
+  var content = readTextFile(folder, "osca_state.json") || "{}";
+  cachePutLarge("osca_state", content);
+  return content;
+}
+
+function pad2GAS(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+
+function normalizeDateStrGAS(str) {
+  var s = String(str || "").trim();
+  if (!s) return null;
+  var m1 = s.match(/(\d{4})[-_/](\d{1,2})[-_/](\d{1,2})/);
+  if (m1) {
+    var yr1 = parseInt(m1[1], 10), mo1 = parseInt(m1[2], 10), dy1 = parseInt(m1[3], 10);
+    if (mo1 >= 1 && mo1 <= 12 && dy1 >= 1 && dy1 <= 31) return yr1 + "-" + pad2GAS(mo1) + "-" + pad2GAS(dy1);
+  }
+  var m2 = s.match(/(\d{1,2})[-_/](\d{1,2})[-_/](\d{4})/);
+  if (m2) {
+    var dy2 = parseInt(m2[1], 10), mo2 = parseInt(m2[2], 10), yr2 = parseInt(m2[3], 10);
+    if (mo2 >= 1 && mo2 <= 12 && dy2 >= 1 && dy2 <= 31) return yr2 + "-" + pad2GAS(mo2) + "-" + pad2GAS(dy2);
+  }
+  var monthNames = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+  var m3 = s.match(/(\d{1,2})\s+([a-zA-Z]+)\s+(\d{4})/);
+  if (m3) {
+    var idx3 = monthNames.indexOf(m3[2].toLowerCase().slice(0, 3));
+    if (idx3 !== -1) return m3[3] + "-" + pad2GAS(idx3 + 1) + "-" + pad2GAS(parseInt(m3[1], 10));
+  }
+  return null;
+}
+
+function dateFromTimestampGAS(ms) {
+  var d = new Date(ms);
+  try {
+    return Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  } catch (err) {
+    return d.getUTCFullYear() + "-" + pad2GAS(d.getUTCMonth() + 1) + "-" + pad2GAS(d.getUTCDate());
+  }
+}
+
+function nativeFileToAssetUrlGAS(folder, file, assetId) {
+  var existing = readTextFile(folder, "asset_" + assetId + ".txt");
+  if (existing) return existing;
+  try {
+    if (file.getSize() <= 4 * 1024 * 1024) {
+      var blob = file.getBlob();
+      var b64 = Utilities.base64Encode(blob.getBytes());
+      var mime = blob.getContentType() || "image/png";
+      var dataUrl = "data:" + mime + ";base64," + b64;
+      writeAssetFast(folder, assetId, dataUrl);
+      return "__ASSET_REF__";
+    }
+  } catch (err) {}
+  return "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1600";
+}
+
+function findOrCreateLeaderGAS(leaders, num, preferredName) {
+  for (var i = 0; i < leaders.length; i++) {
+    var curNum = parseInt(String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, ""), 10);
+    if (curNum === num) {
+      if (preferredName && (!leaders[i].name || leaders[i].name === "Leader #" + num)) {
+        leaders[i].name = preferredName;
+      }
+      return leaders[i];
+    }
+  }
+  var obj = {
+    id: String(num), number: num, name: preferredName || ("Leader #" + num),
+    phone: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, bill: null, updatedAt: Date.now()
+  };
+  leaders.push(obj);
+  return obj;
+}
+
+function matchLeaderFromLabelGAS(leaders, rawLabel) {
+  var label = String(rawLabel || "").trim();
+  if (!label) return null;
+  var numMatch = label.match(/^(?:leader\s*)?#?\s*(\d+)(?:\s*[-_:]\s*(.+))?$/i);
+  if (numMatch) {
+    var num = parseInt(numMatch[1], 10);
+    var parsedName = numMatch[2] ? numMatch[2].replace(/[_]+/g, " ").trim() : "";
+    if (num >= 1) return findOrCreateLeaderGAS(leaders, num, parsedName);
+  }
+  var lower = label.toLowerCase();
+  for (var i = 0; i < leaders.length; i++) {
+    if (leaders[i].name && leaders[i].name.toLowerCase().trim() === lower) return leaders[i];
+  }
+  return null;
+}
+
+function scanAndRecoverStateFromDrive(folder) {
+  var raw = readTextFile(folder, "osca_state.json") || "{}";
+  var stateObj = {};
+  try { stateObj = JSON.parse(raw) || {}; } catch (err) { stateObj = {}; }
+
+  var postersByDate = stateObj.postersByDate || {};
+  var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
+  var deletedIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
+  var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+
+  var knownPosterIds = {};
+  for (var dk in postersByDate) {
+    var arr = postersByDate[dk] || [];
+    for (var pi = 0; pi < arr.length; pi++) {
+      if (arr[pi] && arr[pi].id) knownPosterIds[arr[pi].id] = true;
+    }
+  }
+  var knownLeaderAssets = {};
+  for (var li = 0; li < leaders.length; li++) {
+    var l = leaders[li];
+    if (l.png1Id) knownLeaderAssets[l.png1Id] = true;
+    if (l.png2Id) knownLeaderAssets[l.png2Id] = true;
+    if (l.bill && l.bill.id) knownLeaderAssets[l.bill.id] = true;
+  }
+
+  function addPosterIfNew(dateKey, posterObj) {
+    if (!dateKey || !posterObj || !posterObj.id) return;
+    if (deletedIds.indexOf(posterObj.id) !== -1 || knownPosterIds[posterObj.id]) return;
+    if (!postersByDate[dateKey]) postersByDate[dateKey] = [];
+    postersByDate[dateKey].push(posterObj);
+    knownPosterIds[posterObj.id] = true;
+  }
+
+  var rootFiles = folder.getFiles();
+  while (rootFiles.hasNext()) {
+    var f = rootFiles.next();
+    var fname = f.getName();
+    if (fname === "osca_state.json") continue;
+
+    if (fname.indexOf("asset_") === 0 && fname.slice(-4) === ".txt") {
+      var assetId = fname.slice(6, -4);
+      if (deletedIds.indexOf(assetId) !== -1) continue;
+
+      var lm = assetId.match(/^(png1|png2|bill)_(.+?)_(\d+)$/);
+      if (lm && !knownLeaderAssets[assetId]) {
+        var slot = lm[1];
+        var lidNum = parseInt(String(lm[2]).replace(/^leader_/i, ""), 10);
+        if (lidNum >= 1 && deletedLeaderIds.indexOf(String(lidNum)) === -1) {
+          var targetL = findOrCreateLeaderGAS(leaders, lidNum, "");
+          if (!targetL.isDeleted) {
+            if (slot === "png1" && !targetL.png1) {
+              targetL.png1 = "__ASSET_REF__"; targetL.png1Id = assetId; targetL.updatedAt = parseInt(lm[3], 10) || Date.now();
+            } else if (slot === "png2" && !targetL.png2) {
+              targetL.png2 = "__ASSET_REF__"; targetL.png2Id = assetId; targetL.updatedAt = parseInt(lm[3], 10) || Date.now();
+            } else if (slot === "bill" && !targetL.bill) {
+              targetL.bill = { id: assetId, name: "Restored Bill", type: "application/octet-stream", isAssetRef: true };
+            }
+          }
+          knownLeaderAssets[assetId] = true;
+        }
+        continue;
+      }
+
+      if (assetId.indexOf("poster_") === 0 && !knownPosterIds[assetId]) {
+        var pm = assetId.match(/^poster_(\d{10,13})/);
+        var dKey = normalizeDateStrGAS(assetId) || dateFromTimestampGAS(pm ? parseInt(pm[1], 10) : f.getDateCreated().getTime());
+        addPosterIfNew(dKey, {
+          id: assetId, name: "Restored Poster", uploadedAt: f.getDateCreated().getTime(), isAssetRef: true
+        });
+      }
+      continue;
+    }
+
+    var mime = f.getMimeType() || "";
+    if (mime.indexOf("image/") === 0) {
+      var driveAid = "drive_" + f.getId();
+      var fDate = normalizeDateStrGAS(fname);
+      if (fDate) {
+        if (!knownPosterIds[driveAid]) {
+          var val = nativeFileToAssetUrlGAS(folder, f, driveAid);
+          addPosterIfNew(fDate, val === "__ASSET_REF__"
+            ? { id: driveAid, name: fname, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true }
+            : { id: driveAid, name: fname, dataUrl: val, uploadedAt: f.getDateCreated().getTime() });
+        }
+      } else {
+        var baseName = fname.replace(/\.[^.]+$/, "");
+        var matchedL = matchLeaderFromLabelGAS(leaders, baseName);
+        if (matchedL && !matchedL.isDeleted && deletedLeaderIds.indexOf(String(matchedL.number)) === -1 && !knownLeaderAssets[driveAid]) {
+          var isSecond = /(?:png2|frame\s*2|_2\b)/i.test(baseName);
+          var lVal = nativeFileToAssetUrlGAS(folder, f, driveAid);
+          if (isSecond && !matchedL.png2) {
+            matchedL.png2 = lVal; matchedL.png2Id = driveAid; knownLeaderAssets[driveAid] = true;
+          } else if (!matchedL.png1) {
+            matchedL.png1 = lVal; matchedL.png1Id = driveAid; knownLeaderAssets[driveAid] = true;
+          } else if (!matchedL.png2) {
+            matchedL.png2 = lVal; matchedL.png2Id = driveAid; knownLeaderAssets[driveAid] = true;
+          }
+        }
+      }
+    }
+  }
+
+  var subFolders = folder.getFolders();
+  while (subFolders.hasNext()) {
+    var sf = subFolders.next();
+    var sfName = sf.getName();
+    var folderDate = normalizeDateStrGAS(sfName);
+    if (folderDate) {
+      var dFiles = sf.getFiles();
+      while (dFiles.hasNext()) {
+        var df = dFiles.next();
+        if ((df.getMimeType() || "").indexOf("image/") === 0) {
+          var dAid = "drive_" + df.getId();
+          if (!knownPosterIds[dAid] && deletedIds.indexOf(dAid) === -1) {
+            var dVal = nativeFileToAssetUrlGAS(folder, df, dAid);
+            addPosterIfNew(folderDate, dVal === "__ASSET_REF__"
+              ? { id: dAid, name: df.getName(), uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
+              : { id: dAid, name: df.getName(), dataUrl: dVal, uploadedAt: df.getDateCreated().getTime() });
+          }
+        }
+      }
+    } else {
+      var folderLeader = matchLeaderFromLabelGAS(leaders, sfName);
+      if (folderLeader && !folderLeader.isDeleted && deletedLeaderIds.indexOf(String(folderLeader.number)) === -1) {
+        var lFiles = sf.getFiles();
+        while (lFiles.hasNext()) {
+          var lf = lFiles.next();
+          var lMime = lf.getMimeType() || "";
+          var lName = lf.getName();
+          var lAid = "drive_" + lf.getId();
+          if (knownLeaderAssets[lAid] || deletedIds.indexOf(lAid) !== -1) continue;
+          if (/bill/i.test(lName) || lMime === "application/pdf") {
+            if (!folderLeader.bill) {
+              var bVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
+              folderLeader.bill = bVal === "__ASSET_REF__"
+                ? { id: lAid, name: lName, type: lMime, isAssetRef: true }
+                : { id: lAid, name: lName, type: lMime, dataUrl: bVal };
+              knownLeaderAssets[lAid] = true;
+            }
+          } else if (lMime.indexOf("image/") === 0) {
+            var imgVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
+            if (/(?:png2|frame\s*2|_2\b)/i.test(lName) && !folderLeader.png2) {
+              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; knownLeaderAssets[lAid] = true;
+            } else if (!folderLeader.png1) {
+              folderLeader.png1 = imgVal; folderLeader.png1Id = lAid; knownLeaderAssets[lAid] = true;
+            } else if (!folderLeader.png2) {
+              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; knownLeaderAssets[lAid] = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  var recovered = {
+    apiVersion: OSCA_API_VERSION,
+    postersByDate: postersByDate,
+    leaders: leaders,
+    deletedAssetIds: deletedIds,
+    deletedLeaderIds: Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [],
+    savedAt: Date.now()
+  };
+  var outStr = JSON.stringify(recovered);
+  writeTextFile(folder, "osca_state.json", outStr);
+  cachePutLarge("osca_state", outStr);
+  return recovered;
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function clearCacheKeyChunks(prefix) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var keys = [prefix + "_n"];
+    for (var i = 0; i < 10; i++) keys.push(prefix + "_" + i);
+    cache.removeAll(keys);
+  } catch (err) {}
+}
+
+function deleteLeaderCompletelyFromDrive(folder, data) {
+  var lid = String(data.leaderId || "").replace(/^leader_/i, "");
+  var lnum = String(data.leaderNumber || lid || "");
+  var lname = String(data.leaderName || "").trim().toLowerCase();
+  var explicitIds = Array.isArray(data.assetIds) ? data.assetIds : [];
+  var trashedIds = {};
+  for (var x = 0; x < explicitIds.length; x++) {
+    if (explicitIds[x]) trashedIds[explicitIds[x]] = true;
+  }
+
+  var assetPrefixes = [];
+  if (lnum) {
+    assetPrefixes.push("asset_png1_" + lnum + "_");
+    assetPrefixes.push("asset_png2_" + lnum + "_");
+    assetPrefixes.push("asset_bill_" + lnum + "_");
+    assetPrefixes.push("asset_png1_leader_" + lnum + "_");
+    assetPrefixes.push("asset_png2_leader_" + lnum + "_");
+    assetPrefixes.push("asset_bill_leader_" + lnum + "_");
+  }
+
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next();
+    var fn = f.getName();
+    if (fn === "osca_state.json") continue;
+
+    var shouldTrash = false;
+    if (fn.indexOf("asset_") === 0 && fn.slice(-4) === ".txt") {
+      var aid = fn.slice(6, -4);
+      if (trashedIds[aid]) shouldTrash = true;
+      for (var p = 0; p < assetPrefixes.length && !shouldTrash; p++) {
+        if (fn.indexOf(assetPrefixes[p]) === 0) {
+          shouldTrash = true;
+          trashedIds[aid] = true;
+        }
+      }
+    }
+    if (shouldTrash) {
+      f.setTrashed(true);
+      clearCacheKeyChunks("ast_" + fn.slice(6, -4));
+    }
+  }
+
+  // Also trash any dedicated Drive subfolder matching that leader's #number or name
+  var subFolders = folder.getFolders();
+  while (subFolders.hasNext()) {
+    var sf = subFolders.next();
+    var sfName = sf.getName().trim();
+    var nm = sfName.match(/^(?:leader\s*)?#?\s*(\d+)(?:\s*[-_:]|$)/i);
+    var matchNum = nm && lnum && String(parseInt(nm[1], 10)) === lnum;
+    var matchName = lname && lname !== ("leader #" + lnum) && sfName.toLowerCase() === lname;
+    if (matchNum || matchName) {
+      var sfFiles = sf.getFiles();
+      while (sfFiles.hasNext()) {
+        var sff = sfFiles.next();
+        var dAid = "drive_" + sff.getId();
+        trashedIds[dAid] = true;
+        clearCacheKeyChunks("ast_" + dAid);
+      }
+      sf.setTrashed(true);
+    }
+  }
+
+  // Atomically update osca_state.json so all other leaders & posters stay untouched
+  var rawState = readTextFile(folder, "osca_state.json") || "{}";
+  var stateObj = {};
+  try { stateObj = JSON.parse(rawState) || {}; } catch (err) { stateObj = {}; }
+  var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
+  var deletedAssetIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
+  var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+
+  for (var tid in trashedIds) {
+    if (deletedAssetIds.indexOf(tid) === -1) deletedAssetIds.push(tid);
+  }
+  if (lnum && deletedLeaderIds.indexOf(lnum) === -1) {
+    deletedLeaderIds.push(lnum);
+  }
+
+  var makeDeletedLeaderEntry = function(idStr, numInt) {
+    return {
+      id: idStr,
+      number: numInt,
+      name: "",
+      phone: "",
+      customShareLink: "",
+      png1: null,
+      png1Id: null,
+      png2: null,
+      png2Id: null,
+      bill: null,
+      isDeleted: true,
+      deletedAt: nowTs,
+      updatedAt: nowTs
+    };
+  };
+
+  var nowTs = Date.now();
+  var found = false;
+  for (var i = 0; i < leaders.length; i++) {
+    var curNum = String(parseInt(String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, ""), 10) || "");
+    if (curNum === lnum || String(leaders[i].id) === lid) {
+      if (leaders[i].png1Id && deletedAssetIds.indexOf(leaders[i].png1Id) === -1) deletedAssetIds.push(leaders[i].png1Id);
+      if (leaders[i].png2Id && deletedAssetIds.indexOf(leaders[i].png2Id) === -1) deletedAssetIds.push(leaders[i].png2Id);
+      if (leaders[i].bill && leaders[i].bill.id && deletedAssetIds.indexOf(leaders[i].bill.id) === -1) deletedAssetIds.push(leaders[i].bill.id);
+      leaders[i] = makeDeletedLeaderEntry(lnum || leaders[i].id, parseInt(lnum, 10) || leaders[i].number);
+      found = true;
+    }
+  }
+  if (!found && lnum) {
+    leaders.push(makeDeletedLeaderEntry(lnum, parseInt(lnum, 10)));
+  }
+
+  stateObj.apiVersion = OSCA_API_VERSION;
+  stateObj.leaders = leaders;
+  stateObj.deletedAssetIds = deletedAssetIds.slice(-500);
+  stateObj.deletedLeaderIds = deletedLeaderIds.slice(-500);
+  stateObj.savedAt = nowTs;
+
+  var updatedStr = JSON.stringify(stateObj);
+  writeTextFile(folder, "osca_state.json", updatedStr);
+  cachePutLarge("osca_state", updatedStr);
+  return Object.keys(trashedIds).length;
+}
+
 function doPost(e) {
   var folder = getOscaFolder();
   var data = JSON.parse(e.postData.contents);
+  if (data.action === "deleteLeaderCompletely") {
+    var count = deleteLeaderCompletelyFromDrive(folder, data);
+    return jsonOut({ status: "leader_deleted", trashedAssets: count });
+  }
+  if (data.action === "saveBatch") {
+    var assets = data.assets || [];
+    for (var i = 0; i < assets.length; i++) {
+      if (assets[i] && assets[i].assetId && assets[i].dataUrl) {
+        writeAssetFast(folder, assets[i].assetId, assets[i].dataUrl);
+      }
+    }
+    if (data.payload) {
+      data.payload.apiVersion = OSCA_API_VERSION;
+      var batchJson = JSON.stringify(data.payload);
+      writeTextFile(folder, "osca_state.json", batchJson);
+      cachePutLarge("osca_state", batchJson);
+    }
+    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, savedAssets: assets.length });
+  }
   if (data.action === "saveAsset" && data.assetId && data.dataUrl) {
-    writeTextFile(folder, "asset_" + data.assetId + ".txt", data.dataUrl);
-    return ContentService.createTextOutput(JSON.stringify({ status: "ok", assetId: data.assetId })).setMimeType(ContentService.MimeType.JSON);
+    writeAssetFast(folder, data.assetId, data.dataUrl);
+    return jsonOut({ status: "ok", assetId: data.assetId });
   }
   if (data.action === "deleteAsset" && data.assetId) {
     var files = folder.getFilesByName("asset_" + data.assetId + ".txt");
     while (files.hasNext()) { files.next().setTrashed(true); }
-    return ContentService.createTextOutput(JSON.stringify({ status: "deleted" })).setMimeType(ContentService.MimeType.JSON);
+    clearCacheKeyChunks("ast_" + data.assetId);
+    return jsonOut({ status: "deleted" });
   }
   if (data.action === "saveState") {
-    writeTextFile(folder, "osca_state.json", JSON.stringify(data.payload));
-    return ContentService.createTextOutput(JSON.stringify({ status: "ok", savedAt: Date.now() })).setMimeType(ContentService.MimeType.JSON);
+    data.payload.apiVersion = OSCA_API_VERSION;
+    var jsonStr = JSON.stringify(data.payload);
+    writeTextFile(folder, "osca_state.json", jsonStr);
+    cachePutLarge("osca_state", jsonStr);
+    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, savedAt: Date.now() });
   }
-  return ContentService.createTextOutput(JSON.stringify({ status: "ignored" })).setMimeType(ContentService.MimeType.JSON);
+  return jsonOut({ status: "ignored" });
 }
 
 function doGet(e) {
   var folder = getOscaFolder();
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "getState";
   if (action === "getAsset" && e.parameter.id) {
-    var assetData = readTextFile(folder, "asset_" + e.parameter.id + ".txt");
-    return ContentService.createTextOutput(JSON.stringify({ id: e.parameter.id, dataUrl: assetData })).setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ id: e.parameter.id, dataUrl: readAssetFast(folder, e.parameter.id) });
   }
-  var content = readTextFile(folder, "osca_state.json") || "{}";
-  return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
+  if (action === "scanDriveFolders") {
+    return jsonOut(scanAndRecoverStateFromDrive(folder));
+  }
+  if (action === "getLeaderFast" && e.parameter.id) {
+    var rawFast = readStateJsonFast(folder);
+    var stateObj = {};
+    try { stateObj = JSON.parse(rawFast || "{}") || {}; } catch (err) { stateObj = {}; }
+    if (!stateObj.postersByDate && (!stateObj.leaders || stateObj.leaders.length === 0)) {
+      stateObj = scanAndRecoverStateFromDrive(folder);
+    }
+    var reqId = String(e.parameter.id).replace(/^leader_/i, "");
+    var dateKey = e.parameter.date || "";
+    var firstOnly = e.parameter.firstOnly === "1";
+    var leaders = stateObj.leaders || [];
+    var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+    var deletedIds = stateObj.deletedAssetIds || [];
+    var leader = null;
+    for (var i = 0; i < leaders.length; i++) {
+      var lNum = String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, "");
+      if (String(leaders[i].id) === reqId || lNum === reqId) {
+        leader = leaders[i];
+        break;
+      }
+    }
+    if ((leader && leader.isDeleted) || deletedLeaderIds.indexOf(reqId) !== -1) {
+      return jsonOut({
+        fastBundle: true,
+        apiVersion: OSCA_API_VERSION,
+        leaderDeleted: true,
+        leaderId: reqId,
+        leader: null,
+        todayPosters: [],
+        todayPosterRefs: [],
+        totalTodayCount: 0,
+        deletedAssetIds: deletedIds,
+        deletedLeaderIds: deletedLeaderIds
+      });
+    }
+    if (!leader && leaders.length > 0 && !/^\d+$/.test(reqId)) leader = leaders[0];
+    var outLeader = null;
+    if (leader) {
+      outLeader = {
+        id: leader.id, number: leader.number, name: leader.name, phone: leader.phone,
+        customShareLink: leader.customShareLink || "", updatedAt: leader.updatedAt || 0,
+        png1Id: leader.png1Id || null, png2Id: leader.png2Id || null,
+        png1: leader.png1 === "__ASSET_REF__" ? readAssetFast(folder, leader.png1Id) : leader.png1,
+        png2: leader.png2 === "__ASSET_REF__" ? readAssetFast(folder, leader.png2Id) : leader.png2
+      };
+    }
+    var dayList = (stateObj.postersByDate && dateKey && stateObj.postersByDate[dateKey]) ? stateObj.postersByDate[dateKey] : [];
+    var activeDay = [];
+    for (var d = 0; d < dayList.length; d++) {
+      if (dayList[d] && deletedIds.indexOf(dayList[d].id) === -1) activeDay.push(dayList[d]);
+    }
+    var outPosters = [];
+    var limit = firstOnly ? Math.min(1, activeDay.length) : activeDay.length;
+    for (var p = 0; p < limit; p++) {
+      var item = activeDay[p];
+      var url = (item.isAssetRef || !item.dataUrl) ? readAssetFast(folder, item.id) : item.dataUrl;
+      outPosters.push({ id: item.id, name: item.name, uploadedAt: item.uploadedAt, dataUrl: url || "" });
+    }
+    return jsonOut({
+      fastBundle: true,
+      apiVersion: OSCA_API_VERSION,
+      leaderDeleted: false,
+      leader: outLeader,
+      todayPosters: outPosters,
+      todayPosterRefs: activeDay,
+      totalTodayCount: activeDay.length,
+      deletedAssetIds: deletedIds,
+      deletedLeaderIds: deletedLeaderIds
+    });
+  }
+  var content = readStateJsonFast(folder);
+  try {
+    var parsed = JSON.parse(content);
+    if (!parsed.postersByDate && (!parsed.leaders || parsed.leaders.length === 0)) {
+      parsed = scanAndRecoverStateFromDrive(folder);
+    }
+    parsed.apiVersion = OSCA_API_VERSION;
+    return jsonOut(parsed);
+  } catch (err) {
+    return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
+  }
 }</textarea>
         </div>
       </div>
@@ -333,10 +782,70 @@ function doGet(e) {
   </div>
 
   <!-- =====================================================================
+       INSTALL / DOWNLOAD APP MODAL (Mobile & Desktop PWA App Setup)
+  ====================================================================== -->
+  <div id="install-app-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto popdown-animate">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5 mb-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="icon-192.png" alt="OSCA Studio App Icon" class="w-12 h-12 rounded-2xl shadow-md border border-slate-200 shrink-0" />
+          <div class="min-w-0">
+            <h3 class="font-display font-extrabold text-base sm:text-lg text-slate-900 leading-tight">OSCA Studio App</h3>
+            <p class="text-xs text-slate-500 truncate">Android • iPhone • Desktop Web App</p>
+          </div>
+        </div>
+        <button onclick="closeInstallAppModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0 app-tap">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5">
+          <span class="text-xs font-semibold text-slate-600">App Status:</span>
+          <span id="pwa-install-status-pill" class="px-2.5 py-1 rounded-full bg-saffron-100 text-saffron-800 text-[11px] font-bold">Ready to Install</span>
+        </div>
+
+        <button id="pwa-native-install-btn" onclick="triggerPwaInstall()"
+          class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-saffron-600 to-amber-600 hover:from-saffron-700 hover:to-amber-700 text-white font-display font-bold text-sm sm:text-base shadow-lg transition flex items-center justify-center gap-2.5 app-tap">
+          <i class="fa-solid fa-mobile-screen-button text-lg"></i>
+          <span>Download &amp; Install App</span>
+        </button>
+
+        <div class="space-y-2.5 text-xs text-slate-700">
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <p class="font-bold text-emerald-900 flex items-center gap-1.5 mb-1">
+              <i class="fa-brands fa-android text-emerald-600 text-sm"></i> Android (Chrome / Edge)
+            </p>
+            <p class="text-emerald-800 leading-relaxed">Tap <strong>Download &amp; Install App</strong> above, or open Chrome menu (<code class="font-mono font-bold">⋮</code>) &rarr; <strong>Install app</strong> / <strong>Add to Home screen</strong>.</p>
+          </div>
+
+          <div class="p-3 rounded-xl bg-blue-50 border border-blue-200">
+            <p class="font-bold text-blue-900 flex items-center gap-1.5 mb-1">
+              <i class="fa-brands fa-apple text-slate-800 text-sm"></i> iPhone / iPad (Safari)
+            </p>
+            <p class="text-blue-900 leading-relaxed">Open in <strong>Safari</strong>, tap the <strong>Share</strong> icon (<i class="fa-solid fa-arrow-up-from-bracket"></i>), and choose <strong>Add to Home Screen</strong>.</p>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="font-bold text-slate-900 flex items-center gap-1.5 mb-1">
+              <i class="fa-solid fa-laptop text-slate-700"></i> Desktop (Windows / Mac Chrome)
+            </p>
+            <p class="text-slate-600 leading-relaxed">Click <strong>Download &amp; Install App</strong> above or click the <strong>Install</strong> icon inside Chrome's address bar.</p>
+          </div>
+        </div>
+
+        <button onclick="copyLiveAppInstallLink()" class="w-full py-2.5 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition flex items-center justify-center gap-2 app-tap">
+          <i class="fa-regular fa-copy"></i> Copy App Link to Open on Phone
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
        PERMANENT DAILY-LOCKED SHARE LINK MODAL (EDITABLE LINK OPTION)
   ====================================================================== -->
-  <div id="share-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-slate-200">
+  <div id="share-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
         <div class="flex items-center gap-2.5">
           <div class="w-10 h-10 rounded-xl bg-saffron-100 text-saffron-600 flex items-center justify-center">
@@ -365,14 +874,16 @@ function doGet(e) {
           <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Default Link
         </button>
       </div>
-      <div class="flex gap-2 mb-4">
-        <input id="share-link-input" type="text" oninput="onShareLinkEdited(this.value)" placeholder="Edit or paste custom leader link..." class="flex-1 px-3 py-2.5 bg-white border border-slate-300 focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 rounded-xl text-xs font-mono text-slate-800 outline-none" />
-        <button onclick="saveCustomShareLink()" title="Save Edited Link" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0">
-          <i class="fa-solid fa-check mr-1"></i> Save
-        </button>
-        <button onclick="copyShareLink()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition shrink-0">
-          <i class="fa-regular fa-copy mr-1"></i> Copy
-        </button>
+      <div class="flex flex-col sm:flex-row gap-2 mb-4">
+        <input id="share-link-input" type="text" oninput="onShareLinkEdited(this.value)" placeholder="Edit or paste custom leader link..." class="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-300 focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 rounded-xl text-xs font-mono text-slate-800 outline-none" />
+        <div class="grid grid-cols-2 sm:flex gap-2 shrink-0">
+          <button onclick="saveCustomShareLink()" title="Save Edited Link" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0">
+            <i class="fa-solid fa-check mr-1"></i> Save
+          </button>
+          <button onclick="copyShareLink()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition shrink-0">
+            <i class="fa-regular fa-copy mr-1"></i> Copy
+          </button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -389,18 +900,18 @@ function doGet(e) {
   <!-- =====================================================================
        TOP STICKY HEADER
   ====================================================================== -->
-  <header class="sticky top-0 z-40 bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white shadow-lg border-b border-slate-800">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+  <header class="sticky top-0 z-40 safe-top bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white shadow-lg border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
       <!-- Left: OI Logo Badge + Title + Mode Badge + Live Date -->
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-saffron-500 to-amber-600 flex items-center justify-center text-white font-display font-extrabold text-lg sm:text-xl shadow-md shrink-0">
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+        <div class="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br from-saffron-500 to-amber-600 flex items-center justify-center text-white font-display font-extrabold text-base sm:text-xl shadow-md shrink-0">
           OI
         </div>
-        <div class="min-w-0">
-          <h1 class="font-display font-extrabold text-sm sm:text-lg md:text-xl tracking-tight leading-tight text-white">
+        <div class="min-w-0 flex-1">
+          <h1 class="font-display font-extrabold text-sm sm:text-lg md:text-xl tracking-tight leading-tight text-white truncate sm:whitespace-normal">
             Osca India Political Social Media Manager And Advisor
           </h1>
-          <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px] sm:text-xs text-slate-300">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1 text-[10px] sm:text-xs text-slate-300">
             <span id="mode-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-saffron-500/20 text-saffron-300 border border-saffron-500/30 font-semibold">
               <i class="fa-solid fa-shield-halved text-[10px]"></i> Admin Control Panel
             </span>
@@ -412,34 +923,43 @@ function doGet(e) {
         </div>
       </div>
 
-      <!-- Right: Admin Action Buttons -->
-      <div id="admin-header-controls" class="flex flex-wrap items-center gap-2">
-        <button onclick="openGDriveModal()" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-white transition">
-          <i class="fa-brands fa-google-drive text-blue-400"></i>
-          <span>Google Drive</span>
-          <span id="gdrive-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+      <!-- Right: App Install + Admin Action Buttons -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
+        <button id="install-app-header-btn" onclick="openInstallAppModal()" title="Download &amp; Install Mobile/Desktop App" class="hide-when-installed app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-saffron-600 hover:from-amber-600 hover:to-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+          <i class="fa-solid fa-mobile-screen-button"></i>
+          <span>Download App</span>
         </button>
-        <button onclick="manualFullCloudRefreshAndSync()" title="Sync & Fetch Latest from Phone/Laptop" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
-          <i class="fa-solid fa-arrows-rotate"></i>
-          <span>Sync All Devices</span>
-        </button>
-        <button id="leader-view-btn" onclick="openAllLeadersNewTab()" title="Open All 500 Leaders in New Tab" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold transition shadow-sm">
-          <i class="fa-solid fa-users-viewfinder"></i>
-          <span>Leader View</span>
-          <i class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-90"></i>
-        </button>
-        <button onclick="lockAdminPanel()" title="Lock Admin Panel" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600/90 hover:bg-red-600 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
-          <i class="fa-solid fa-lock"></i>
-          <span>Lock</span>
-        </button>
-      </div>
 
-      <!-- Client Preview Back Button -->
-      <div id="client-preview-exit" class="hidden flex items-center gap-2">
-        <button onclick="exitClientPreview()" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow transition">
-          <i class="fa-solid fa-arrow-left"></i>
-          <span>Back to Admin</span>
-        </button>
+        <div id="admin-header-controls" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button onclick="openGDriveModal()" title="Google Drive Sync Setup" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-white transition">
+            <i class="fa-brands fa-google-drive text-blue-400"></i>
+            <span class="hidden sm:inline">Google Drive</span>
+            <span class="sm:hidden">Drive</span>
+            <span id="gdrive-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          </button>
+          <button onclick="manualFullCloudRefreshAndSync()" title="Sync & Fetch Latest from Phone/Laptop" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
+            <i class="fa-solid fa-arrows-rotate"></i>
+            <span class="hidden sm:inline">Sync All Devices</span>
+            <span class="sm:hidden">Sync</span>
+          </button>
+          <button id="leader-view-btn" onclick="openAllLeadersNewTab()" title="Open All 500 Leaders in New Tab" class="hidden md:flex app-tap items-center gap-1.5 px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold transition shadow-sm">
+            <i class="fa-solid fa-users-viewfinder"></i>
+            <span>Leader View</span>
+            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-90"></i>
+          </button>
+          <button onclick="lockAdminPanel()" title="Lock Admin Panel" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-red-600/90 hover:bg-red-600 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
+            <i class="fa-solid fa-lock"></i>
+            <span class="hidden sm:inline">Lock</span>
+          </button>
+        </div>
+
+        <!-- Client Preview Back Button -->
+        <div id="client-preview-exit" class="hidden flex items-center gap-2">
+          <button onclick="exitClientPreview()" class="app-tap flex items-center gap-1.5 px-3 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow transition">
+            <i class="fa-solid fa-arrow-left"></i>
+            <span>Back to Admin</span>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -548,7 +1068,7 @@ function doGet(e) {
             <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Has Posters</span>
           </div>
         </div>
-        <div id="dates-grid" class="grid grid-cols-7 sm:grid-cols-10 md:grid-cols-14 lg:grid-cols-16 gap-1.5 sm:gap-2"></div>
+        <div id="dates-grid" class="grid grid-cols-7 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12 gap-1.5 sm:gap-2"></div>
       </div>
 
       <!-- Active Date 4:5 Poster Uploader, Google Drive Image Link Input & Gallery -->
@@ -599,12 +1119,12 @@ function doGet(e) {
             0 Posters • 0 Leader PNGs
           </span>
         </div>
-        <div id="saved-library-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5"></div>
+        <div id="saved-library-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-[420px] overflow-y-auto pr-1"></div>
       </div>
     </section>
 
     <!-- SECTION 2: 500 NUMBERED LEADERS DIRECTORY HEADER -->
-    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
+    <section id="leaders-directory-header" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="font-display font-bold text-lg sm:text-xl text-slate-900 flex flex-wrap items-center gap-2">
@@ -626,6 +1146,27 @@ function doGet(e) {
           </button>
           <button onclick="toggleAutoSlide()" id="autoslide-toggle-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold transition">
             <i class="fa-solid fa-play text-emerald-600 mr-1"></i> Auto-Slide: ON
+          </button>
+        </div>
+      </div>
+
+      <!-- Download Quality & Real Enhancement Bar (1x / 2x / 4x + Enhance) -->
+      <div class="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+          </span>
+          <div>
+            <span class="font-bold text-slate-800">Download Export Quality:</span>
+            <span class="admin-quality-spec text-slate-500 ml-1">2x Ultra HD (2160×2700) • Clarity Enhance ON</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="setDownloadQualityScale(1)" data-quality-btn="1" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-white text-slate-700 border-slate-300">1x HD</button>
+          <button onclick="setDownloadQualityScale(2)" data-quality-btn="2" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-xs">2x Ultra</button>
+          <button onclick="setDownloadQualityScale(4)" data-quality-btn="4" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-white text-slate-700 border-slate-300">4x 4K</button>
+          <button onclick="toggleDownloadEnhance()" class="enhance-toggle-btn app-tap px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-saffron-600 text-white border-saffron-600 shadow-xs">
+            <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Enhance: ON
           </button>
         </div>
       </div>
@@ -667,6 +1208,30 @@ function doGet(e) {
        PERMANENT DYNAMIC DATE-LOCKED CLIENT VIEW (?leader=<id>)
   ====================================================================== -->
   <main id="client-view" class="hidden max-w-4xl mx-auto px-3 sm:px-6 pt-6 pb-28 space-y-6">
+    <!-- Deleted / Disabled Leader Link Screen (Shown if Leader was Deleted) -->
+    <div id="client-deleted-banner" class="hidden bg-white rounded-3xl shadow-xl border-2 border-red-200 p-6 sm:p-10 text-center space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-red-100 text-red-600 flex items-center justify-center text-3xl shadow-sm">
+        <i class="fa-solid fa-link-slash"></i>
+      </div>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 text-xs font-bold uppercase tracking-wider">
+        Link Disabled • Profile Removed
+      </span>
+      <h2 class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">
+        This Leader Link Has Been Disabled
+      </h2>
+      <p class="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+        All data, PNG frames, and poster links for this leader have been removed by the Admin. No posters are available on this link anymore.
+      </p>
+      <div class="pt-2">
+        <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20my%20leader%20poster%20link%20is%20showing%20disabled.%20Please%20help."
+          target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow transition">
+          <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us for a New Link: 7321066208
+        </a>
+      </div>
+    </div>
+
+    <div id="client-active-content" class="space-y-6">
     <!-- Leader Profile & Daily Lock Status Card -->
     <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-5 sm:p-6">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -677,9 +1242,9 @@ function doGet(e) {
           <h2 id="client-leader-name" class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">Leader Name</h2>
           <p id="client-leader-phone" class="text-sm text-slate-500 font-medium mt-0.5"></p>
         </div>
-        <div class="bg-navy-900 text-white px-4 py-3 rounded-xl text-center shrink-0">
+        <div class="bg-navy-900 text-white px-4 py-2.5 sm:py-3 rounded-xl flex items-center justify-between sm:block text-center shrink-0">
           <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Live Unlocked Date</div>
-          <div id="client-today-date-box" class="font-display font-bold text-base sm:text-lg text-saffron-400"></div>
+          <div id="client-today-date-box" class="font-display font-bold text-sm sm:text-lg text-saffron-400"></div>
         </div>
       </div>
 
@@ -698,8 +1263,67 @@ function doGet(e) {
       </div>
     </div>
 
+    <!-- Mobile App Install Banner inside Leader Portal -->
+    <div id="client-install-banner" class="hide-when-installed bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white rounded-2xl p-4 shadow-md border border-slate-800 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="icon-192.png" alt="OSCA App" class="w-10 h-10 rounded-xl shadow shrink-0" />
+        <div class="min-w-0">
+          <p class="font-display font-bold text-xs sm:text-sm truncate">Install OSCA Poster App on Phone</p>
+          <p class="text-[11px] text-slate-300 truncate">Open daily posters in 1 tap from your Home Screen</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openInstallAppModal()" class="app-tap px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold shadow transition">
+          <i class="fa-solid fa-download mr-1"></i> Download App
+        </button>
+        <button onclick="dismissClientInstallBanner()" title="Dismiss" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 flex items-center justify-center text-xs">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Export Quality & Real Clarity Enhancement Controls (Client Portal) -->
+    <div id="client-quality-bar" class="bg-white rounded-2xl shadow-sm border border-emerald-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+        </div>
+        <div>
+          <p class="font-display font-bold text-xs sm:text-sm text-slate-900">Poster Download Quality &amp; AI Clarity</p>
+          <p id="client-quality-spec" class="admin-quality-spec text-[11px] text-emerald-700 font-semibold">2x Ultra HD (2160×2700) • Clarity Enhance ON</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-4 sm:flex items-center gap-1.5">
+        <button onclick="setDownloadQualityScale(1)" data-quality-btn="1" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-white text-slate-700 border-slate-300">1x HD</button>
+        <button onclick="setDownloadQualityScale(2)" data-quality-btn="2" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-xs">2x UHD</button>
+        <button onclick="setDownloadQualityScale(4)" data-quality-btn="4" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-white text-slate-700 border-slate-300">4x 4K</button>
+        <button onclick="toggleDownloadEnhance()" class="enhance-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-saffron-600 text-white border-saffron-600 shadow-xs">
+          <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i> Enhance
+        </button>
+      </div>
+    </div>
+
     <!-- Client Both PNG Frame Cards (Frame 1 & Frame 2 with Live Today Posters) -->
     <div id="client-frames-container" class="grid grid-cols-1 sm:grid-cols-2 gap-5"></div>
+
+    <!-- One-Tap Download Both PNG Frame 1 & 2 Together -->
+    <div class="flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-emerald-50 to-saffron-50 border border-emerald-200 rounded-2xl p-4 shadow-sm">
+      <div class="text-center sm:text-left">
+        <p class="font-display font-bold text-sm sm:text-base text-slate-900">Download Both Frame Posters Together</p>
+        <p id="client-extra-posters-status" class="text-xs text-slate-600">Download Frame 1 + Frame 2 HD PNG together</p>
+      </div>
+      <div class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+        <button id="client-download-both-btn" onclick="downloadBothClientFramesHD()"
+          class="app-tap w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 shrink-0">
+          <i class="fa-solid fa-layer-group"></i>
+          <span id="client-download-both-label">Download Both 2x ✨ (Frame 1 + 2)</span>
+        </button>
+        <div class="grid grid-cols-2 gap-1.5 shrink-0">
+          <button onclick="downloadBothClientFramesHD({ scale: 2, enhance: true })" class="app-tap px-3 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition">2x Both</button>
+          <button onclick="downloadBothClientFramesHD({ scale: 4, enhance: true })" class="app-tap px-3 py-2.5 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold transition">4x 4K Both</button>
+        </div>
+      </div>
+    </div>
 
     <!-- All Today's Posters Individual Composite Grid (When multiple posters exist today) -->
     <div id="client-all-today-section" class="hidden bg-white rounded-2xl shadow-md border border-slate-200 p-5 space-y-4">
@@ -712,17 +1336,18 @@ function doGet(e) {
       </div>
       <div id="client-all-today-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
     </div>
+    </div>
 
     <!-- ===================================================================
-         TWO INTERACTIVE HINDI POPUP / POPDOWN PROMOTIONAL MESSAGE BOXES
+         TWO INTERACTIVE POPUP / POPDOWN PROMOTIONAL MESSAGE BOXES
     ==================================================================== -->
     <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <!-- पहला बॉक्स -->
+      <!-- Box 1 -->
       <div class="bg-gradient-to-br from-saffron-50 via-white to-amber-50 rounded-2xl shadow-md border-2 border-saffron-200 overflow-hidden">
         <div class="px-4 py-3 bg-saffron-600 text-white flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 font-bold text-xs sm:text-sm">
             <i class="fa-solid fa-chart-line"></i>
-            <span>सोशल मीडिया ग्रोथ ऑफर (पहला बॉक्स)</span>
+            <span>Social Media Growth Offer (Offer 1)</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button onclick="togglePromoPopdown(1)" title="Popdown Toggle" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition">
@@ -735,25 +1360,25 @@ function doGet(e) {
         </div>
         <div id="promo-body-1" class="p-4 sm:p-5 space-y-3 popdown-animate">
           <p class="text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
-            फेसबुक, इंस्टाग्राम एवं यूट्यूब पर फॉलोअर्स, व्यूज़ और सब्सक्राइबर्स बढ़ाने के लिए व्हाट्सऐप करें:
+            WhatsApp us to grow followers, views, and subscribers on Facebook, Instagram, and YouTube:
           </p>
           <p class="text-base sm:text-lg font-extrabold text-emerald-700 font-mono">
             📞 7321066208
           </p>
-          <a href="https://wa.me/917321066208?text=%E0%A4%AB%E0%A5%87%E0%A4%B8%E0%A4%AC%E0%A5%81%E0%A4%95%2C%20%E0%A4%87%E0%A4%82%E0%A4%B8%E0%A5%8D%E0%A4%9F%E0%A4%BE%E0%A4%97%E0%A5%8D%E0%A4%B0%E0%A4%BE%E0%A4%AE%20%E0%A4%8F%E0%A4%B5%E0%A4%82%20%E0%A4%AF%E0%A5%82%E0%A4%9F%E0%A5%8D%E0%A4%AF%E0%A5%82%E0%A4%AC%20%E0%A4%AA%E0%A4%B0%20%E0%A4%AB%E0%A5%89%E0%A4%B2%E0%A5%8B%E0%A4%85%E0%A4%B0%E0%A5%8D%E0%A4%B8%2C%20%E0%A4%B5%E0%A5%8D%E0%A4%AF%E0%A5%82%E0%A4%9C%20%E0%A4%94%E0%A4%B0%20%E0%A4%B8%E0%A4%AC%E0%A5%8D%E0%A4%B8%E0%A4%95%E0%A5%8D%E0%A4%B0%E0%A4%BE%E0%A4%87%E0%A4%AC%E0%A4%B0%E0%A5%8D%E0%A4%B8%20%E0%A4%AC%E0%A4%A2%E0%A4%BC%E0%A4%BE%E0%A4%A8%E0%A5%87%20%E0%A4%95%E0%A5%87%20%E0%A4%B2%E0%A4%BF%E0%A4%8F%20%E0%A4%B8%E0%A4%82%E0%A4%AA%E0%A4%B0%E0%A5%8D%E0%A4%95%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82"
+          <a href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20grow%20followers%2C%20views%2C%20and%20subscribers%20on%20Facebook%2C%20Instagram%2C%20and%20YouTube"
              target="_blank" rel="noopener noreferrer"
              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition">
-            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp करें: 7321066208
+            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us: 7321066208
           </a>
         </div>
       </div>
 
-      <!-- दूसरा बॉक्स -->
+      <!-- Box 2 -->
       <div class="bg-gradient-to-br from-blue-50 via-white to-indigo-50 rounded-2xl shadow-md border-2 border-blue-200 overflow-hidden">
         <div class="px-4 py-3 bg-navy-900 text-white flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 font-bold text-xs sm:text-sm">
             <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
-            <span>कस्टम डिज़ाइन एवं रील सेवा (दूसरा बॉक्स)</span>
+            <span>Custom Design &amp; Reel Service (Offer 2)</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button onclick="togglePromoPopdown(2)" title="Popdown Toggle" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition">
@@ -766,15 +1391,15 @@ function doGet(e) {
         </div>
         <div id="promo-body-2" class="p-4 sm:p-5 space-y-3 popdown-animate">
           <p class="text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
-            किसी भी प्रकार के कस्टम ग्राफिक डिज़ाइन एवं रील बनवाने के लिए व्हाट्सऐप करें:
+            WhatsApp us for any kind of custom graphic design and reel creation:
           </p>
           <p class="text-base sm:text-lg font-extrabold text-emerald-700 font-mono">
             📞 7321066208
           </p>
-          <a href="https://wa.me/917321066208?text=%E0%A4%95%E0%A4%B8%E0%A5%8D%E0%A4%9F%E0%A4%AE%20%E0%A4%97%E0%A5%8D%E0%A4%B0%E0%A4%BE%E0%A4%AB%E0%A4%BF%E0%A4%95%20%E0%A4%A1%E0%A4%BF%E0%A4%9C%E0%A4%BC%E0%A4%BE%E0%A4%87%E0%A4%A8%20%E0%A4%8F%E0%A4%B5%E0%A4%82%20%E0%A4%B0%E0%A5%80%E0%A4%B2%20%E0%A4%AC%E0%A4%A8%E0%A4%B5%E0%A4%BE%E0%A4%A8%E0%A5%87%20%E0%A4%95%E0%A5%87%20%E0%A4%B2%E0%A4%BF%E0%A4%8F%20%E0%A4%B8%E0%A4%82%E0%A4%AA%E0%A4%B0%E0%A5%8D%E0%A4%95%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82"
+          <a href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20order%20custom%20graphic%20design%20and%20reel%20services"
              target="_blank" rel="noopener noreferrer"
              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition">
-            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp करें: 7321066208
+            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us: 7321066208
           </a>
         </div>
       </div>
@@ -805,10 +1430,10 @@ function doGet(e) {
         </div>
       </div>
 
-      <div class="relative w-full h-[720px] sm:h-[820px] bg-navy-950">
+      <div class="relative w-full h-[520px] sm:h-[680px] md:h-[780px] bg-navy-950">
         <iframe
           id="client-osca-website-frame"
-          src="https://oscaindia.com/"
+          data-src="https://oscaindia.com/"
           title="Osca India Political Social Media Manager Official Website"
           loading="lazy"
           referrerpolicy="no-referrer-when-downgrade"
@@ -819,8 +1444,8 @@ function doGet(e) {
     </section>
 
     <!-- FLOATING PULSATING GREEN WHATSAPP BUTTON & POPUP TOOLTIP (7321066208) -->
-    <div class="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2">
-      <div id="whatsapp-popup-bubble" class="bg-white rounded-2xl shadow-xl border border-emerald-200 p-3.5 max-w-[270px] relative">
+    <div class="fixed mobile-fab-safe right-3.5 sm:right-5 z-50 flex flex-col items-end gap-2">
+      <div id="whatsapp-popup-bubble" class="bg-white rounded-2xl shadow-xl border border-emerald-200 p-3.5 max-w-[calc(100vw-2rem)] sm:max-w-[270px] relative">
         <button onclick="document.getElementById('whatsapp-popup-bubble').classList.add('hidden')" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 text-white text-xs flex items-center justify-center shadow">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -831,8 +1456,8 @@ function doGet(e) {
         </a>
       </div>
 
-      <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20am%20visiting%20from%20my%20Leader%20Poster%20Link." target="_blank" rel="noopener noreferrer" class="whatsapp-pulse flex items-center gap-2.5 px-4 py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-2xl transition">
-        <i class="fa-brands fa-whatsapp text-2xl"></i>
+      <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20am%20visiting%20from%20my%20Leader%20Poster%20Link." target="_blank" rel="noopener noreferrer" class="whatsapp-pulse app-tap flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-2xl transition">
+        <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
         <span>WhatsApp: 7321066208</span>
       </a>
     </div>
@@ -841,7 +1466,7 @@ function doGet(e) {
   <!-- =====================================================================
        STICKY BOTTOM AUTO-JUMP SEARCH BAR (#1 - #500, NAME, PHONE)
   ====================================================================== -->
-  <div id="bottom-search-bar" class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-3 sm:px-6 py-2.5 sm:py-3">
+  <div id="bottom-search-bar" class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom">
     <div class="max-w-4xl mx-auto relative">
       <div id="search-results-dropdown" class="hidden absolute bottom-full mb-2 inset-x-0 bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-64 overflow-y-auto divide-y divide-slate-100"></div>
 
@@ -860,2099 +1485,47 @@ function doGet(e) {
             <i class="fa-solid fa-circle-xmark"></i>
           </button>
         </div>
-        <button onclick="jumpToFirstSearchResult()" class="px-4 py-2.5 sm:py-3 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
+        <button onclick="jumpToFirstSearchResult()" class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
           Go <i class="fa-solid fa-arrow-up ml-1"></i>
+        </button>
+        <button onclick="toggleMobileSearchSheet(false)" title="Close Search Bar" class="md:hidden w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
     </div>
   </div>
 
   <!-- =====================================================================
+       MOBILE APP BOTTOM NAVIGATION BAR (<768px Native App Feel)
+  ====================================================================== -->
+  <nav id="mobile-app-nav" aria-label="Mobile App Navigation" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-navy-950/95 backdrop-blur-md border-t border-slate-800 text-slate-300 safe-bottom shadow-[0_-4px_20px_rgba(0,0,0,0.25)]">
+    <div class="grid grid-cols-5 h-[60px]">
+      <button onclick="scrollToMobileSection('calendar-section', this)" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-saffron-400 transition">
+        <i class="fa-regular fa-calendar-days text-base"></i>
+        <span>Posters</span>
+      </button>
+      <button onclick="scrollToMobileSection('leaders-directory-header', this)" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
+        <i class="fa-solid fa-users text-base"></i>
+        <span>Leaders</span>
+      </button>
+      <button id="mobile-nav-search-btn" onclick="toggleMobileSearchSheet()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
+        <i class="fa-solid fa-magnifying-glass text-base"></i>
+        <span>Search</span>
+      </button>
+      <button onclick="openAllLeadersNewTab()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
+        <i class="fa-solid fa-table-cells-large text-base"></i>
+        <span>All 500</span>
+      </button>
+      <button onclick="openInstallAppModal()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-amber-400 hover:text-amber-300 transition">
+        <i class="fa-solid fa-download text-base"></i>
+        <span>App</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- =====================================================================
        APPLICATION JAVASCRIPT
   ====================================================================== -->
-  <script>
-    /*************************************************************************
-     * 0. ADMIN PASSWORD SECURITY GATE
-     *************************************************************************/
-    const ADMIN_ACCESS_PASSWORD = "185921";
-
-    function isAdminUnlocked() {
-      return sessionStorage.getItem("osca_admin_unlocked") === "true";
-    }
-
-    function toggleAdminPasswordVisibility() {
-      const input = document.getElementById("admin-password-input");
-      const icon = document.getElementById("admin-pass-eye-icon");
-      if (!input || !icon) return;
-      if (input.type === "password") {
-        input.type = "text";
-        icon.className = "fa-regular fa-eye-slash";
-      } else {
-        input.type = "password";
-        icon.className = "fa-regular fa-eye";
-      }
-    }
-
-    async function submitAdminPassword(event) {
-      if (event) event.preventDefault();
-      const input = document.getElementById("admin-password-input");
-      const errorEl = document.getElementById("admin-password-error");
-      const card = document.getElementById("admin-lock-card");
-      const entered = String(input ? input.value : "").trim();
-
-      if (entered === ADMIN_ACCESS_PASSWORD) {
-        sessionStorage.setItem("osca_admin_unlocked", "true");
-        document.documentElement.classList.remove("admin-locked");
-        if (errorEl) errorEl.classList.add("hidden");
-        if (input) input.value = "";
-
-        const params = new URLSearchParams(window.location.search);
-        const viewModeParam = params.get("view");
-        renderCalendar();
-        renderLeadersBatch();
-        startLivePosterSlider();
-        if (viewModeParam === "leaders") {
-          activateAllLeadersDirectoryTab();
-        } else {
-          activateManagerView();
-        }
-        startBackgroundCloudPolling();
-        showToast("Admin Panel unlocked!", "success");
-        if (appState.gdriveUrl) {
-          await loadFromGoogleDrive(false);
-        }
-      } else {
-        if (errorEl) errorEl.classList.remove("hidden");
-        if (card) {
-          card.classList.remove("shake-error");
-          void card.offsetWidth;
-          card.classList.add("shake-error");
-        }
-        if (input) {
-          input.value = "";
-          input.focus();
-        }
-      }
-    }
-
-    function lockAdminPanel() {
-      sessionStorage.removeItem("osca_admin_unlocked");
-      document.documentElement.classList.add("admin-locked");
-      const errorEl = document.getElementById("admin-password-error");
-      if (errorEl) errorEl.classList.add("hidden");
-      showToast("Admin Panel locked.", "info");
-      setTimeout(() => {
-        const input = document.getElementById("admin-password-input");
-        if (input) input.focus();
-      }, 60);
-    }
-
-    /*************************************************************************
-     * 1. CONSTANTS, PROMO DATA & LIVE SYSTEM DATE ENGINE
-     *************************************************************************/
-    const MONTHS = [
-      "January", "February", "March", "April", "May", "June",
-      "July", "August", "September", "October", "November", "December"
-    ];
-
-    const PROMO_OFFERS = {
-      1: {
-        title: "सोशल मीडिया ग्रोथ ऑफर",
-        text: "फेसबुक, इंस्टाग्राम एवं यूट्यूब पर फॉलोअर्स, व्यूज़ और सब्सक्राइबर्स बढ़ाने के लिए व्हाट्सऐप करें:\n\n📞 7321066208",
-        waText: "फेसबुक, इंस्टाग्राम एवं यूट्यूब पर फॉलोअर्स, व्यूज़ और सब्सक्राइबर्स बढ़ाने के लिए संपर्क करें"
-      },
-      2: {
-        title: "कस्टम ग्राफिक डिज़ाइन एवं रील सेवा",
-        text: "किसी भी प्रकार के कस्टम ग्राफिक डिज़ाइन एवं रील बनवाने के लिए व्हाट्सऐप करें:\n\n📞 7321066208",
-        waText: "कस्टम ग्राफिक डिज़ाइन एवं रील बनवाने के लिए संपर्क करें"
-      }
-    };
-
-    const DB_NAME = "OscaIndiaPoliticalDB_Final";
-    const DB_VERSION = 2;
-    const STORE_NAME = "politicalStore";
-    const CONFIG_STORE = "configStore";
-    const DEFAULT_LEADER_SLOTS = 500;
-    const BATCH_SIZE = 50;
-    const PUBLIC_PORTAL_ORIGIN = "https://kaleidoscopic-sherbet-2548e6.netlify.app";
-    const OSCA_OFFICIAL_WEBSITE = "https://oscaindia.com/";
-
-    // PASTE YOUR GOOGLE APPS SCRIPT /exec URL INSIDE THE QUOTES BELOW ONCE
-    // Example: "https://script.google.com/macros/s/AKfycbxxxxxxxxxxxx/exec"
-    // Once pasted here, Phone, Laptop, PC & all Leader Links sync automatically with zero setup!
-    const DEFAULT_GDRIVE_URL = "";
-
-    function resolveInitialGDriveUrl() {
-      const saved = (localStorage.getItem("osca_gdrive_url") || "").trim();
-      if (saved) return saved;
-      if (DEFAULT_GDRIVE_URL && DEFAULT_GDRIVE_URL.trim()) {
-        localStorage.setItem("osca_gdrive_url", DEFAULT_GDRIVE_URL.trim());
-        return DEFAULT_GDRIVE_URL.trim();
-      }
-      return "";
-    }
-
-    function getLiveTodayString() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-
-    function formatDisplayDate(dateStr) {
-      const [y, m, d] = dateStr.split('-').map(Number);
-      return `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
-    }
-
-    let liveTodayStr = getLiveTodayString();
-    let liveTodayParts = liveTodayStr.split('-').map(Number);
-
-    let appState = {
-      selectedYear: liveTodayParts[0],
-      selectedMonth: liveTodayParts[1] - 1,
-      selectedDate: liveTodayStr,
-      postersByDate: {},
-      leaders: [],
-      gdriveUrl: resolveInitialGDriveUrl()
-    };
-
-    let renderedLeaderLimit = BATCH_SIZE;
-    let slideIndex = 0;
-    let slideInterval = null;
-    let autoSlideEnabled = true;
-    let dbInstance = null;
-    let isPreviewingFromAdmin = false;
-    let activeClientLeaderId = null;
-    let activeShareLeaderId = null;
-    let isSyncingNow = false;
-    let isPullingNow = false;
-    let pendingSyncAfterCurrent = false;
-    let autoPollInterval = null;
-
-    function setSyncPillVisible(visible, label = "Syncing...") {
-      const pill = document.getElementById("header-sync-pill");
-      if (!pill) return;
-      if (visible) {
-        pill.innerHTML = `<i class="fa-solid fa-rotate fa-spin mr-1"></i> ${escapeHtml(label)}`;
-        pill.classList.remove("hidden");
-      } else {
-        pill.classList.add("hidden");
-      }
-    }
-
-    function reloadClientOscaWebsite() {
-      const frame = document.getElementById("client-osca-website-frame");
-      if (!frame) return;
-      frame.src = OSCA_OFFICIAL_WEBSITE;
-      showToast("Reloading oscaindia.com...", "info");
-    }
-
-    /*************************************************************************
-     * 2. DIRECT GOOGLE DRIVE IMAGE URL CONVERTER
-     *************************************************************************/
-    function normalizeImageUrl(rawUrl) {
-      const url = String(rawUrl || "").trim();
-      if (!url) return "";
-      const fileMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
-      if (fileMatch && fileMatch[1]) {
-        return `https://drive.google.com/uc?export=view&id=${fileMatch[1]}`;
-      }
-      const openMatch = url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
-      if (openMatch && openMatch[1]) {
-        return `https://drive.google.com/uc?export=view&id=${openMatch[1]}`;
-      }
-      const ucMatch = url.match(/drive\.google\.com\/uc\?.*id=([a-zA-Z0-9_-]+)/);
-      if (ucMatch && ucMatch[1]) {
-        return `https://drive.google.com/uc?export=view&id=${ucMatch[1]}`;
-      }
-      return url;
-    }
-
-    /*************************************************************************
-     * 3. MULTI-LAYER PERSISTENCE (IndexedDB + localStorage)
-     *************************************************************************/
-    function initDB() {
-      return new Promise((resolve) => {
-        try {
-          const req = indexedDB.open(DB_NAME, DB_VERSION);
-          req.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains(STORE_NAME)) {
-              db.createObjectStore(STORE_NAME);
-            }
-            if (!db.objectStoreNames.contains(CONFIG_STORE)) {
-              db.createObjectStore(CONFIG_STORE);
-            }
-          };
-          req.onsuccess = (e) => {
-            dbInstance = e.target.result;
-            resolve(dbInstance);
-          };
-          req.onerror = () => resolve(null);
-        } catch (err) {
-          resolve(null);
-        }
-      });
-    }
-
-    async function loadStateFromDB() {
-      await initDB();
-      if (!dbInstance) return;
-      return new Promise((resolve) => {
-        try {
-          const tx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readonly");
-          const store = tx.objectStore(STORE_NAME);
-          const cfgStore = tx.objectStore(CONFIG_STORE);
-
-          const stateReq = store.get("fullState");
-          const cfgReq = cfgStore.get("gdriveUrl");
-
-          tx.oncomplete = () => {
-            if (stateReq.result) {
-              appState.postersByDate = stateReq.result.postersByDate || {};
-              appState.leaders = stateReq.result.leaders || [];
-            }
-            if (!appState.gdriveUrl && cfgReq.result) {
-              appState.gdriveUrl = cfgReq.result;
-              localStorage.setItem("osca_gdrive_url", cfgReq.result);
-            }
-            if (!appState.gdriveUrl && DEFAULT_GDRIVE_URL.trim()) {
-              appState.gdriveUrl = DEFAULT_GDRIVE_URL.trim();
-              localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
-            }
-            resolve();
-          };
-          tx.onerror = () => resolve();
-        } catch (err) {
-          resolve();
-        }
-      });
-    }
-
-    function saveStateToDB() {
-      if (appState.gdriveUrl) {
-        localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
-      }
-      if (!dbInstance) return;
-      try {
-        const tx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite");
-        tx.objectStore(STORE_NAME).put({
-          postersByDate: appState.postersByDate,
-          leaders: appState.leaders,
-          updatedAt: Date.now()
-        }, "fullState");
-        tx.objectStore(CONFIG_STORE).put(appState.gdriveUrl || "", "gdriveUrl");
-      } catch (err) {
-        console.error("IndexedDB save error:", err);
-      }
-    }
-
-    /*************************************************************************
-     * 4. TOAST, CONFIRMATION & PROMO POPUP/POPDOWN CONTROLS
-     *************************************************************************/
-    function showToast(message, type = "success") {
-      const container = document.getElementById("toast-container");
-      const toast = document.createElement("div");
-      const styles = {
-        success: "bg-slate-900 text-white border-emerald-500",
-        error: "bg-red-950 text-white border-red-500",
-        info: "bg-navy-900 text-white border-saffron-500"
-      };
-      const icons = {
-        success: "fa-circle-check text-emerald-400",
-        error: "fa-circle-exclamation text-red-400",
-        info: "fa-circle-info text-saffron-400"
-      };
-      toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border-l-4 ${styles[type] || styles.info} text-xs sm:text-sm font-medium transition-all duration-300`;
-      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base shrink-0"></i><span>${message}</span>`;
-      container.appendChild(toast);
-
-      setTimeout(() => {
-        toast.style.opacity = "0";
-        setTimeout(() => toast.remove(), 300);
-      }, 3200);
-    }
-
-    function showConfirm(title, message, onConfirm) {
-      const modal = document.getElementById("confirm-modal");
-      document.getElementById("confirm-title").textContent = title;
-      document.getElementById("confirm-message").textContent = message;
-      modal.classList.remove("hidden");
-      modal.classList.add("flex");
-
-      const close = () => {
-        modal.classList.add("hidden");
-        modal.classList.remove("flex");
-      };
-
-      document.getElementById("confirm-ok-btn").onclick = () => {
-        close();
-        onConfirm();
-      };
-      document.getElementById("confirm-cancel-btn").onclick = close;
-    }
-
-    function togglePromoPopdown(boxNum) {
-      const body = document.getElementById(`promo-body-${boxNum}`);
-      const icon = document.getElementById(`promo-chevron-${boxNum}`);
-      if (!body) return;
-      const isHidden = body.classList.toggle("hidden");
-      if (icon) {
-        icon.className = isHidden ? "fa-solid fa-chevron-down" : "fa-solid fa-chevron-up";
-      }
-    }
-
-    function openPromoPopupModal(boxNum) {
-      const offer = PROMO_OFFERS[boxNum];
-      if (!offer) return;
-      document.getElementById("promo-modal-title").textContent = offer.title;
-      document.getElementById("promo-modal-body").textContent = offer.text;
-      document.getElementById("promo-modal-wa-link").href =
-        `https://wa.me/917321066208?text=${encodeURIComponent(offer.waText)}`;
-
-      const modal = document.getElementById("promo-popup-modal");
-      modal.classList.remove("hidden");
-      modal.classList.add("flex");
-    }
-
-    function closePromoPopupModal() {
-      const modal = document.getElementById("promo-popup-modal");
-      modal.classList.add("hidden");
-      modal.classList.remove("flex");
-    }
-
-    /*************************************************************************
-     * 5. LEADER SLOTS (#1 TO #500) & SAVED LIBRARY
-     *************************************************************************/
-    function createSample4x5Poster(labelText = "TODAY'S 4:5 POSTER") {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
-        <defs>
-          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#ffedd5"/>
-            <stop offset="50%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#dcfce7"/>
-          </linearGradient>
-        </defs>
-        <rect width="800" height="1000" fill="url(#g)"/>
-        <rect x="55" y="55" width="690" height="630" rx="28" fill="none" stroke="#f97316" stroke-width="4" stroke-dasharray="14 10"/>
-        <text x="400" y="295" font-family="Arial, sans-serif" font-size="38" font-weight="bold" fill="#9a3412" text-anchor="middle">OSCA INDIA POLITICAL</text>
-        <text x="400" y="350" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#1e293b" text-anchor="middle">${labelText}</text>
-        <text x="400" y="405" font-family="Arial, sans-serif" font-size="21" fill="#475569" text-anchor="middle">4:5 Aspect Ratio Campaign Poster Stage</text>
-      </svg>`;
-      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    }
-
-    function ensureLeaderSlots() {
-      const targetCount = Math.max(DEFAULT_LEADER_SLOTS, appState.leaders.length);
-      const existingByNum = new Map();
-      appState.leaders.forEach((l) => {
-        if (l && typeof l.number === "number") {
-          existingByNum.set(l.number, l);
-        }
-      });
-
-      const normalized = [];
-      for (let num = 1; num <= targetCount; num++) {
-        if (existingByNum.has(num)) {
-          normalized.push(existingByNum.get(num));
-        } else {
-          normalized.push({
-            id: String(num),
-            number: num,
-            name: `Leader #${num}`,
-            phone: "",
-            customShareLink: "",
-            png1: null,
-            png1Id: null,
-            png2: null,
-            png2Id: null,
-            bill: null
-          });
-        }
-      }
-      appState.leaders = normalized;
-      saveStateToDB();
-    }
-
-    function addNewLeaderSlot() {
-      const nextNum = appState.leaders.length + 1;
-      const newLeader = {
-        id: String(nextNum),
-        number: nextNum,
-        name: `Leader #${nextNum}`,
-        phone: "",
-        customShareLink: "",
-        png1: null,
-        png1Id: null,
-        png2: null,
-        png2Id: null,
-        bill: null
-      };
-      appState.leaders.push(newLeader);
-      renderedLeaderLimit = appState.leaders.length;
-      saveStateToDB();
-      renderLeadersBatch();
-      jumpToLeaderSection(newLeader.id);
-      if (appState.gdriveUrl) syncNowToCloud(true);
-      showToast(`Added Leader #${nextNum}!`, "success");
-    }
-
-    function renderSavedLibrary() {
-      const grid = document.getElementById("saved-library-grid");
-      const badge = document.getElementById("library-summary-badge");
-      if (!grid || !badge) return;
-
-      const dateItems = [];
-      Object.keys(appState.postersByDate).sort().forEach((dateKey) => {
-        (appState.postersByDate[dateKey] || []).forEach((p, idx) => {
-          if (p && p.dataUrl) {
-            dateItems.push({ dateKey, poster: p, idx });
-          }
-        });
-      });
-
-      const pngItems = [];
-      appState.leaders.forEach((l) => {
-        if (l.png1) pngItems.push({ leader: l, slot: "PNG 1", src: l.png1 });
-        if (l.png2) pngItems.push({ leader: l, slot: "PNG 2", src: l.png2 });
-      });
-
-      badge.textContent = `${dateItems.length} Posters • ${pngItems.length} Leader PNGs`;
-
-      if (dateItems.length === 0 && pngItems.length === 0) {
-        grid.innerHTML = `
-          <div class="col-span-full py-4 text-center text-xs text-slate-500">
-            No saved posters or leader PNG frames yet. Upload above or connect Google Drive to restore.
-          </div>
-        `;
-        return;
-      }
-
-      const cards = [];
-      dateItems.slice(0, 16).forEach(({ dateKey, poster }) => {
-        cards.push(`
-          <button onclick="jumpToSavedDate('${dateKey}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-white border border-slate-200 shadow-xs text-left">
-            <img src="${poster.dataUrl}" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />
-            <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-navy-900/85 text-white text-[10px] font-bold truncate">
-              <i class="fa-regular fa-calendar mr-1 text-saffron-400"></i>${formatDisplayDate(dateKey)}
-            </span>
-          </button>
-        `);
-      });
-
-      pngItems.slice(0, 16).forEach(({ leader, slot, src }) => {
-        cards.push(`
-          <button onclick="jumpToLeaderSection('${leader.id}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-200 border border-slate-300 shadow-xs text-left">
-            <img src="${src}" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" />
-            <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-900/85 text-white text-[10px] font-bold truncate">
-              #${leader.number} • ${slot}
-            </span>
-          </button>
-        `);
-      });
-
-      grid.innerHTML = cards.join("");
-    }
-
-    function jumpToSavedDate(dateStr) {
-      const [y, m] = dateStr.split('-').map(Number);
-      appState.selectedYear = y;
-      appState.selectedMonth = m - 1;
-      appState.selectedDate = dateStr;
-      renderCalendar();
-      document.getElementById("calendar-section").scrollIntoView({ behavior: "smooth" });
-    }
-
-    /*************************************************************************
-     * 6. 12-MONTH CALENDAR & DAILY 4:5 POSTER MANAGEMENT
-     *************************************************************************/
-    function populateYearDropdown() {
-      const select = document.getElementById("year-select");
-      if (!select) return;
-      const currentYear = liveTodayParts[0];
-      const years = new Set([2025, 2026, 2027, 2028, currentYear, currentYear + 1, appState.selectedYear]);
-      select.innerHTML = Array.from(years).sort((a, b) => a - b).map((yr) =>
-        `<option value="${yr}" ${yr === appState.selectedYear ? 'selected' : ''}>${yr}</option>`
-      ).join("");
-    }
-
-    function renderCalendar() {
-      populateYearDropdown();
-
-      const monthsGrid = document.getElementById("months-grid");
-      monthsGrid.innerHTML = MONTHS.map((mName, idx) => {
-        const isSelected = idx === appState.selectedMonth;
-        const isTodayMonth = appState.selectedYear === liveTodayParts[0] && idx === liveTodayParts[1] - 1;
-        const monthPrefix = `${appState.selectedYear}-${String(idx + 1).padStart(2, '0')}-`;
-        const hasAnyPosterInMonth = Object.keys(appState.postersByDate).some(
-          k => k.startsWith(monthPrefix) && (appState.postersByDate[k] || []).length > 0
-        );
-
-        return `
-          <button onclick="selectMonth(${idx})"
-            class="relative py-2 px-2 rounded-xl text-xs font-bold transition text-center border
-            ${isSelected
-              ? 'bg-saffron-600 text-white border-saffron-600 shadow-sm'
-              : 'bg-white text-slate-700 border-slate-200 hover:border-saffron-400 hover:bg-saffron-50'}">
-            ${mName.slice(0, 3)}
-            ${hasAnyPosterInMonth ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400"></span>' : ''}
-            ${isTodayMonth && !hasAnyPosterInMonth ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400"></span>' : ''}
-          </button>
-        `;
-      }).join("");
-
-      const daysInMonth = new Date(appState.selectedYear, appState.selectedMonth + 1, 0).getDate();
-      document.getElementById("selected-month-heading").textContent =
-        `${MONTHS[appState.selectedMonth]} ${appState.selectedYear} — Select Date`;
-
-      const datesGrid = document.getElementById("dates-grid");
-      let html = "";
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dateStr = `${appState.selectedYear}-${String(appState.selectedMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const isSelected = dateStr === appState.selectedDate;
-        const isToday = dateStr === liveTodayStr;
-        const count = (appState.postersByDate[dateStr] || []).length;
-
-        html += `
-          <button onclick="selectDate('${dateStr}')"
-            class="relative flex flex-col items-center justify-center py-2 rounded-xl text-xs font-bold border transition
-            ${isSelected
-              ? 'bg-navy-900 text-white border-navy-900 shadow-md scale-105'
-              : isToday
-                ? 'bg-saffron-50 text-saffron-700 border-saffron-500'
-                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'}">
-            <span>${d}</span>
-            <div class="flex items-center gap-0.5 mt-0.5 h-1.5">
-              ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-saffron-500"></span>' : ''}
-              ${count > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>' : ''}
-            </div>
-          </button>
-        `;
-      }
-      datesGrid.innerHTML = html;
-
-      renderActiveDatePosters();
-      renderSavedLibrary();
-    }
-
-    function changeYear(year) {
-      appState.selectedYear = parseInt(year, 10);
-      const m = String(appState.selectedMonth + 1).padStart(2, '0');
-      appState.selectedDate = `${appState.selectedYear}-${m}-01`;
-      renderCalendar();
-    }
-
-    function selectMonth(monthIdx) {
-      appState.selectedMonth = monthIdx;
-      const m = String(monthIdx + 1).padStart(2, '0');
-      if (appState.selectedYear === liveTodayParts[0] && monthIdx === liveTodayParts[1] - 1) {
-        appState.selectedDate = liveTodayStr;
-      } else {
-        appState.selectedDate = `${appState.selectedYear}-${m}-01`;
-      }
-      renderCalendar();
-    }
-
-    function selectDate(dateStr) {
-      appState.selectedDate = dateStr;
-      renderCalendar();
-    }
-
-    function jumpToToday() {
-      refreshLiveDateIfChanged();
-      appState.selectedYear = liveTodayParts[0];
-      appState.selectedMonth = liveTodayParts[1] - 1;
-      appState.selectedDate = liveTodayStr;
-      renderCalendar();
-      showToast(`Jumped to Today: ${formatDisplayDate(liveTodayStr)}`, "info");
-    }
-
-    function renderActiveDatePosters() {
-      const dateStr = appState.selectedDate;
-      document.getElementById("active-date-badge").textContent = formatDisplayDate(dateStr);
-
-      const todayPill = document.getElementById("active-date-today-pill");
-      if (dateStr === liveTodayStr) {
-        todayPill.classList.remove("hidden");
-      } else {
-        todayPill.classList.add("hidden");
-      }
-
-      const posters = appState.postersByDate[dateStr] || [];
-      const container = document.getElementById("date-posters-container");
-
-      if (posters.length === 0) {
-        container.innerHTML = `
-          <div class="col-span-full py-8 px-4 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-center">
-            <i class="fa-regular fa-image text-3xl text-slate-300 mb-2"></i>
-            <p class="text-xs sm:text-sm font-semibold text-slate-600">No 4:5 posters uploaded for ${formatDisplayDate(dateStr)} yet.</p>
-            <p class="text-[11px] text-slate-400 mt-0.5">Click "Upload 4:5 Poster(s)" or paste a Google Drive link above.</p>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = posters.map((poster, idx) => `
-        <div class="group relative bg-slate-100 rounded-xl overflow-hidden border border-slate-200 shadow-sm aspect-4-5">
-          <img src="${poster.dataUrl}" alt="Poster ${idx + 1}" class="w-full h-full object-cover" />
-          <div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-bold">
-            #${idx + 1} (4:5)
-          </div>
-          <button onclick="removeDatePoster('${dateStr}', '${poster.id}')"
-            title="Remove Poster"
-            class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
-            <i class="fa-solid fa-trash-can"></i>
-          </button>
-        </div>
-      `).join("");
-    }
-
-    function readFileAsDataURL(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function applyPosterUpdateImmediately(dateStr) {
-      saveStateToDB();
-      renderCalendar();
-      if (dateStr === liveTodayStr) {
-        const posters = getStrictlyCurrentDatePosters();
-        slideIndex = Math.max(0, posters.length - 1);
-        updateAllLiveSlides();
-        renderLeadersBatch();
-        if (activeClientLeaderId) {
-          enterClientSharedView(activeClientLeaderId);
-        }
-      }
-    }
-
-    async function handleDatePosterUpload(event) {
-      const files = Array.from(event.target.files || []);
-      if (!files.length) return;
-
-      const dateStr = appState.selectedDate;
-      if (!appState.postersByDate[dateStr]) {
-        appState.postersByDate[dateStr] = [];
-      }
-
-      for (const file of files) {
-        const dataUrl = await readFileAsDataURL(file);
-        appState.postersByDate[dateStr].push({
-          id: `poster_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          dataUrl,
-          name: file.name,
-          uploadedAt: Date.now()
-        });
-      }
-
-      event.target.value = "";
-      applyPosterUpdateImmediately(dateStr);
-      if (appState.gdriveUrl) syncNowToCloud(false);
-      showToast(`${files.length} 4:5 poster(s) uploaded for ${formatDisplayDate(dateStr)}!`, "success");
-    }
-
-    function addDatePosterFromDriveLink() {
-      const input = document.getElementById("date-gdrive-link-input");
-      const converted = normalizeImageUrl(input.value);
-      if (!converted) {
-        showToast("Please paste a valid Google Drive or image URL.", "error");
-        return;
-      }
-
-      const dateStr = appState.selectedDate;
-      if (!appState.postersByDate[dateStr]) {
-        appState.postersByDate[dateStr] = [];
-      }
-
-      appState.postersByDate[dateStr].push({
-        id: `poster_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        dataUrl: converted,
-        name: "Google Drive Poster",
-        uploadedAt: Date.now()
-      });
-
-      input.value = "";
-      applyPosterUpdateImmediately(dateStr);
-      if (appState.gdriveUrl) syncNowToCloud(false);
-      showToast(`Google Drive poster added for ${formatDisplayDate(dateStr)}!`, "success");
-    }
-
-    function removeDatePoster(dateStr, posterId) {
-      showConfirm("Remove Poster?", "This 4:5 poster will be removed from this date across all devices.", () => {
-        appState.postersByDate[dateStr] = (appState.postersByDate[dateStr] || []).filter(p => p.id !== posterId);
-        slideIndex = 0;
-        applyPosterUpdateImmediately(dateStr);
-        if (appState.gdriveUrl) {
-          postToDriveWithRetry({ action: "deleteAsset", assetId: posterId }).catch(() => {});
-          syncNowToCloud(true);
-        }
-        showToast("Poster removed.", "info");
-      });
-    }
-
-    /*************************************************************************
-     * 7. STRICT LIVE SYSTEM DATE POSTER ENGINE & MIDNIGHT ROLLOVER
-     *************************************************************************/
-    function getStrictlyCurrentDatePosters() {
-      refreshLiveDateIfChanged();
-      const list = appState.postersByDate[liveTodayStr];
-      if (list && list.length > 0) {
-        return list;
-      }
-      return [{
-        id: 'sample_today',
-        dataUrl: createSample4x5Poster(`TODAY (${formatDisplayDate(liveTodayStr)}) 4:5 POSTER`),
-        name: 'Today Placeholder Poster'
-      }];
-    }
-
-    function refreshLiveDateIfChanged() {
-      const nowStr = getLiveTodayString();
-      if (nowStr !== liveTodayStr) {
-        liveTodayStr = nowStr;
-        liveTodayParts = nowStr.split('-').map(Number);
-        slideIndex = 0;
-        document.getElementById("header-today-date").textContent = `Today: ${formatDisplayDate(liveTodayStr)}`;
-        if (activeClientLeaderId) {
-          enterClientSharedView(activeClientLeaderId);
-        } else if (isAdminUnlocked()) {
-          renderCalendar();
-          renderLeadersBatch();
-        }
-      }
-    }
-
-    function startLivePosterSlider() {
-      if (slideInterval) clearInterval(slideInterval);
-      slideInterval = setInterval(() => {
-        refreshLiveDateIfChanged();
-        if (!autoSlideEnabled) return;
-        const posters = getStrictlyCurrentDatePosters();
-        if (posters.length > 1) {
-          slideIndex = (slideIndex + 1) % posters.length;
-          updateAllLiveSlides();
-        }
-      }, 3200);
-    }
-
-    function toggleAutoSlide() {
-      autoSlideEnabled = !autoSlideEnabled;
-      const btn = document.getElementById("autoslide-toggle-btn");
-      btn.innerHTML = autoSlideEnabled
-        ? `<i class="fa-solid fa-play text-emerald-600 mr-1"></i> Auto-Slide: ON`
-        : `<i class="fa-solid fa-pause text-amber-600 mr-1"></i> Auto-Slide: OFF`;
-      showToast(autoSlideEnabled ? "Auto-slide resumed." : "Auto-slide paused.", "info");
-    }
-
-    function manualSlidePoster(dir) {
-      const posters = getStrictlyCurrentDatePosters();
-      if (posters.length <= 1) return;
-      slideIndex = (slideIndex + dir + posters.length) % posters.length;
-      updateAllLiveSlides();
-    }
-
-    function updateAllLiveSlides() {
-      const posters = getStrictlyCurrentDatePosters();
-      const active = posters[slideIndex % posters.length];
-      document.querySelectorAll(".live-today-poster-img").forEach((img) => {
-        img.src = active.dataUrl;
-      });
-      document.querySelectorAll(".slide-counter-badge").forEach((badge) => {
-        badge.textContent = `${(slideIndex % posters.length) + 1}/${posters.length}`;
-      });
-    }
-
-    /*************************************************************************
-     * 8. LEADERS DIRECTORY (#1 TO #500)
-     *************************************************************************/
-    function loadNextLeaderBatch() {
-      renderedLeaderLimit = Math.min(appState.leaders.length, renderedLeaderLimit + BATCH_SIZE);
-      renderLeadersBatch();
-    }
-
-    function renderAllLeadersImmediately() {
-      renderedLeaderLimit = appState.leaders.length;
-      renderLeadersBatch();
-      showToast(`Loaded all ${appState.leaders.length} leader sections!`, "success");
-    }
-
-    function jumpToLeaderNumber(num) {
-      const leader = appState.leaders.find(l => l.number === num);
-      if (leader) jumpToLeaderSection(leader.id);
-    }
-
-    function renderLeadersBatch() {
-      const total = appState.leaders.length;
-      const limit = Math.min(renderedLeaderLimit, total);
-      const visibleLeaders = appState.leaders.slice(0, limit);
-
-      document.getElementById("leader-count-badge").textContent = `${total} Slots`;
-      document.getElementById("rendered-count-text").textContent = String(limit);
-      document.getElementById("total-leaders-text").textContent = String(total);
-
-      const loadMoreBtn = document.getElementById("load-more-leaders-btn");
-      const bottomFooter = document.getElementById("bottom-batch-footer");
-      if (limit >= total) {
-        loadMoreBtn.classList.add("hidden");
-        bottomFooter.classList.add("hidden");
-      } else {
-        loadMoreBtn.classList.remove("hidden");
-        bottomFooter.classList.remove("hidden");
-      }
-
-      const posters = getStrictlyCurrentDatePosters();
-      const activePoster = posters[slideIndex % posters.length];
-
-      const container = document.getElementById("leaders-list-container");
-      container.innerHTML = visibleLeaders.map((leader) => `
-        <article id="card-${leader.id}" data-leader-number="${leader.number}"
-          class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden transition-all">
-
-          <!-- TOP ROW: Number Badge + Leader Name (LEFT) & Phone Number + Delete (RIGHT) -->
-          <div class="p-3.5 sm:p-5 bg-gradient-to-r from-slate-50 to-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5 flex-1 min-w-0">
-              <span class="w-10 h-10 rounded-xl bg-navy-900 text-white font-display font-extrabold text-xs sm:text-sm flex items-center justify-center shrink-0 shadow-sm">
-                #${leader.number}
-              </span>
-              <div class="flex-1 min-w-0">
-                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Leader Name (Left)</label>
-                <input type="text"
-                  value="${escapeHtml(leader.name)}"
-                  onchange="updateLeaderField('${leader.id}', 'name', this.value)"
-                  placeholder="Enter Leader Name..."
-                  class="w-full font-display font-bold text-sm sm:text-base text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-saffron-500 focus:outline-none py-0.5 truncate" />
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-              <div class="text-left sm:text-right">
-                <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Phone Number (Right)</label>
-                <div class="flex items-center gap-1.5">
-                  <i class="fa-solid fa-phone text-saffron-600 text-xs"></i>
-                  <input type="tel"
-                    value="${escapeHtml(leader.phone)}"
-                    onchange="updateLeaderField('${leader.id}', 'phone', this.value)"
-                    placeholder="Enter Phone No..."
-                    class="w-36 sm:w-40 font-mono font-bold text-xs sm:text-sm text-slate-800 bg-slate-100 sm:bg-transparent px-2 sm:px-0 py-1 sm:py-0.5 rounded-lg border border-slate-200 sm:border-transparent sm:border-b hover:border-slate-300 focus:border-saffron-500 focus:outline-none sm:text-right" />
-                </div>
-              </div>
-
-              <button onclick="deleteLeader('${leader.id}')"
-                title="Reset / Clear Leader Section"
-                class="w-9 h-9 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 flex items-center justify-center transition shrink-0">
-                <i class="fa-solid fa-trash-can text-xs"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- DEDICATED BILL UPLOAD BOX -->
-          <div class="px-4 sm:px-5 py-3 bg-amber-50/50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <i class="fa-solid fa-file-invoice-dollar"></i>
-              </div>
-              <div>
-                <span class="text-xs font-bold text-slate-800 block">Leader Bill Upload Box</span>
-                <span class="text-[11px] text-slate-500">
-                  ${leader.bill ? escapeHtml(leader.bill.name) : 'No bill uploaded yet (Image or PDF)'}
-                </span>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-2">
-              ${leader.bill ? `
-                <a href="${leader.bill.dataUrl}" download="${escapeHtml(leader.bill.name)}"
-                  class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
-                  <i class="fa-solid fa-download mr-1"></i> View Bill
-                </a>
-                <button onclick="removeLeaderBill('${leader.id}')"
-                  class="px-2.5 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 text-xs font-semibold transition">
-                  <i class="fa-solid fa-xmark"></i> Remove
-                </button>
-              ` : ''}
-              <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-semibold transition shadow-xs">
-                <i class="fa-solid fa-upload mr-1 text-saffron-600"></i> ${leader.bill ? 'Replace Bill' : 'Upload Bill'}
-                <input type="file" accept="image/*,.pdf" class="hidden" onchange="handleLeaderBillUpload(event, '${leader.id}')" />
-              </label>
-            </div>
-          </div>
-
-          <!-- 2 PNG FRAME SECTIONS (PNG Frame 1 & PNG Frame 2) -->
-          <div class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 bg-white">
-            ${renderPngFrameCard(leader, 'png1', 'PNG Frame 1', activePoster, posters.length)}
-            ${renderPngFrameCard(leader, 'png2', 'PNG Frame 2', activePoster, posters.length)}
-          </div>
-
-          <!-- PERMANENT DAILY SHARE LINK FOOTER -->
-          <div class="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div class="text-[11px] text-slate-500 flex items-center gap-1.5">
-              <i class="fa-solid fa-lock text-emerald-600"></i>
-              <span>Permanent daily-locked link (<code class="font-mono text-slate-700">?leader=${escapeHtml(leader.id)}</code>) — shows current live date only</span>
-            </div>
-
-            <button onclick="openShareModal('${leader.id}')"
-              class="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-saffron-600 to-amber-600 hover:from-saffron-700 hover:to-amber-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-              <i class="fa-solid fa-share-nodes"></i>
-              <span>Share Link</span>
-            </button>
-          </div>
-        </article>
-      `).join("");
-    }
-
-    function renderPngFrameCard(leader, slotKey, frameLabel, activePoster, totalSlides) {
-      const pngData = leader[slotKey];
-      return `
-        <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 flex flex-col">
-          <div class="flex items-center justify-between mb-2.5">
-            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full ${pngData ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
-              ${frameLabel}
-            </span>
-            <div class="flex items-center gap-1.5">
-              <span class="slide-counter-badge px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
-                ${(slideIndex % totalSlides) + 1}/${totalSlides}
-              </span>
-              ${pngData ? `
-                <button onclick="removeLeaderPng('${leader.id}', '${slotKey}')"
-                  title="Remove PNG"
-                  class="px-2 py-1 rounded-lg bg-red-100 hover:bg-red-600 text-red-700 hover:text-white text-[11px] font-bold transition">
-                  <i class="fa-solid fa-trash-can mr-0.5"></i> Remove PNG
-                </button>
-              ` : ''}
-            </div>
-          </div>
-
-          <div class="relative w-full max-w-[320px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-200 shadow-inner border border-slate-300 select-none">
-            <img src="${activePoster.dataUrl}" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
-            ${pngData
-              ? `<img src="${pngData}" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
-              : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/75 text-white p-2.5 text-center border border-white/15">
-                   <p class="text-[11px] font-bold text-amber-300">${frameLabel} Empty</p>
-                   <p class="text-[10px] text-slate-300">Upload PNG or paste Drive link below</p>
-                 </div>`
-            }
-            ${totalSlides > 1 ? `
-              <button onclick="manualSlidePoster(-1)" title="Previous Poster" class="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center text-xs">
-                <i class="fa-solid fa-chevron-left"></i>
-              </button>
-              <button onclick="manualSlidePoster(1)" title="Next Poster" class="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center text-xs">
-                <i class="fa-solid fa-chevron-right"></i>
-              </button>
-            ` : ''}
-          </div>
-
-          <div class="mt-3 grid grid-cols-2 gap-2">
-            <label class="cursor-pointer flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition text-center">
-              <i class="fa-solid fa-image"></i>
-              <span>${pngData ? 'Change PNG' : 'Upload PNG'}</span>
-              <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
-            </label>
-
-            <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}')"
-              class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
-              <i class="fa-solid fa-download"></i>
-              <span>Download HD</span>
-            </button>
-          </div>
-
-          <div class="mt-2 flex items-center gap-1.5">
-            <input id="png-link-${leader.id}-${slotKey}" type="url" placeholder="Or paste Google Drive PNG link..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] outline-none focus:border-blue-500" />
-            <button onclick="setLeaderPngFromDriveLink('${leader.id}', '${slotKey}')" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shrink-0">
-              Link PNG
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    function updateLeaderField(leaderId, field, value) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-      leader[field] = value;
-      leader.updatedAt = Date.now();
-      saveStateToDB();
-      if (appState.gdriveUrl) syncNowToCloud(true);
-    }
-
-    function deleteLeader(leaderId) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-      showConfirm(
-        `Clear Leader #${leader.number}?`,
-        `Reset name, phone, PNG frames, and bill for Leader #${leader.number} (${leader.name})?`,
-        () => {
-          const oldPng1Id = leader.png1Id;
-          const oldPng2Id = leader.png2Id;
-          const oldBillId = leader.bill && leader.bill.id;
-          leader.name = `Leader #${leader.number}`;
-          leader.phone = "";
-          leader.customShareLink = "";
-          leader.png1 = null;
-          leader.png1Id = null;
-          leader.png2 = null;
-          leader.png2Id = null;
-          leader.bill = null;
-          leader.updatedAt = Date.now();
-          saveStateToDB();
-          renderLeadersBatch();
-          renderSavedLibrary();
-          if (appState.gdriveUrl) {
-            if (oldPng1Id) postToDriveWithRetry({ action: "deleteAsset", assetId: oldPng1Id }).catch(() => {});
-            if (oldPng2Id) postToDriveWithRetry({ action: "deleteAsset", assetId: oldPng2Id }).catch(() => {});
-            if (oldBillId) postToDriveWithRetry({ action: "deleteAsset", assetId: oldBillId }).catch(() => {});
-            syncNowToCloud(true);
-          }
-          showToast(`Leader #${leader.number} cleared.`, "info");
-        }
-      );
-    }
-
-    async function handleLeaderPngUpload(event, leaderId, slotKey) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-
-      leader[slotKey] = await readFileAsDataURL(file);
-      leader[`${slotKey}Id`] = `${slotKey}_${leader.id}_${Date.now()}`;
-      leader.updatedAt = Date.now();
-      event.target.value = "";
-      saveStateToDB();
-      renderLeadersBatch();
-      renderSavedLibrary();
-      if (activeClientLeaderId === leader.id) {
-        enterClientSharedView(leader.id);
-      }
-      if (appState.gdriveUrl) syncNowToCloud(false);
-      showToast(`Uploaded ${slotKey === 'png1' ? 'PNG Frame 1' : 'PNG Frame 2'} for #${leader.number}!`, "success");
-    }
-
-    function setLeaderPngFromDriveLink(leaderId, slotKey) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      const input = document.getElementById(`png-link-${leaderId}-${slotKey}`);
-      if (!leader || !input) return;
-      const converted = normalizeImageUrl(input.value);
-      if (!converted) {
-        showToast("Please paste a valid Google Drive PNG link.", "error");
-        return;
-      }
-      leader[slotKey] = converted;
-      leader[`${slotKey}Id`] = `${slotKey}_${leader.id}_${Date.now()}`;
-      leader.updatedAt = Date.now();
-      input.value = "";
-      saveStateToDB();
-      renderLeadersBatch();
-      renderSavedLibrary();
-      if (activeClientLeaderId === leader.id) {
-        enterClientSharedView(leader.id);
-      }
-      if (appState.gdriveUrl) syncNowToCloud(false);
-      showToast(`Google Drive PNG linked for #${leader.number}!`, "success");
-    }
-
-    function removeLeaderPng(leaderId, slotKey) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-      const oldId = leader[`${slotKey}Id`];
-      leader[slotKey] = null;
-      leader[`${slotKey}Id`] = null;
-      leader.updatedAt = Date.now();
-      saveStateToDB();
-      renderLeadersBatch();
-      renderSavedLibrary();
-      if (activeClientLeaderId === leader.id) {
-        enterClientSharedView(leader.id);
-      }
-      if (appState.gdriveUrl) {
-        if (oldId) postToDriveWithRetry({ action: "deleteAsset", assetId: oldId }).catch(() => {});
-        syncNowToCloud(true);
-      }
-      showToast(`Removed ${slotKey === 'png1' ? 'PNG Frame 1' : 'PNG Frame 2'}.`, "info");
-    }
-
-    async function handleLeaderBillUpload(event, leaderId) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-
-      leader.bill = {
-        id: `bill_${leader.id}_${Date.now()}`,
-        dataUrl: await readFileAsDataURL(file),
-        name: file.name,
-        type: file.type
-      };
-      leader.updatedAt = Date.now();
-      event.target.value = "";
-      saveStateToDB();
-      renderLeadersBatch();
-      if (appState.gdriveUrl) syncNowToCloud(false);
-      showToast(`Bill uploaded for Leader #${leader.number}!`, "success");
-    }
-
-    function removeLeaderBill(leaderId) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-      const oldId = leader.bill && leader.bill.id;
-      leader.bill = null;
-      leader.updatedAt = Date.now();
-      saveStateToDB();
-      renderLeadersBatch();
-      if (appState.gdriveUrl) {
-        if (oldId) postToDriveWithRetry({ action: "deleteAsset", assetId: oldId }).catch(() => {});
-        syncNowToCloud(true);
-      }
-      showToast("Bill removed.", "info");
-    }
-
-    /*************************************************************************
-     * 9. HD 4:5 COMPOSITE DOWNLOADER (1080x1350 CANVAS EXPORT)
-     *************************************************************************/
-    function loadImageElement(src) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
-      });
-    }
-
-    async function downloadCompositeHD(leaderId, slotKey, specificPosterIdx = null) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-      const posters = getStrictlyCurrentDatePosters();
-      const idx = specificPosterIdx !== null ? specificPosterIdx : (slideIndex % posters.length);
-      const chosenPoster = posters[idx] || posters[0];
-
-      try {
-        showToast("Preparing HD 4:5 poster download...", "info");
-        const baseImg = await loadImageElement(chosenPoster.dataUrl);
-        const targetW = Math.max(baseImg.naturalWidth || 1080, 1080);
-        const targetH = Math.round(targetW * 1.25);
-
-        const canvas = document.createElement("canvas");
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext("2d");
-
-        ctx.drawImage(baseImg, 0, 0, targetW, targetH);
-
-        if (leader[slotKey]) {
-          const overlayImg = await loadImageElement(leader[slotKey]);
-          ctx.drawImage(overlayImg, 0, 0, targetW, targetH);
-        }
-
-        const safeName = (leader.name || `Leader_${leader.number}`).replace(/[^a-z0-9]/gi, '_');
-        const link = document.createElement("a");
-        link.download = `${safeName}_${liveTodayStr}_${slotKey}_p${idx + 1}.png`;
-        link.href = canvas.toDataURL("image/png", 1.0);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        showToast("HD Poster downloaded!", "success");
-      } catch (err) {
-        console.error(err);
-        showToast("Cross-origin Drive image prevented canvas merge; opening direct image.", "info");
-        window.open(chosenPoster.dataUrl, "_blank");
-      }
-    }
-
-    /*************************************************************************
-     * 10. STICKY BOTTOM SEARCH BAR (AUTO-JUMP & HIGHLIGHT)
-     *************************************************************************/
-    let searchMatches = [];
-
-    function handleBottomSearch(rawQuery) {
-      const query = rawQuery.trim().toLowerCase();
-      const dropdown = document.getElementById("search-results-dropdown");
-      const clearBtn = document.getElementById("clear-search-btn");
-
-      if (!query) {
-        dropdown.classList.add("hidden");
-        clearBtn.classList.add("hidden");
-        searchMatches = [];
-        return;
-      }
-
-      clearBtn.classList.remove("hidden");
-
-      const numQuery = query.replace(/^#/, "");
-      searchMatches = appState.leaders.filter((l) => {
-        const nameMatch = (l.name || "").toLowerCase().includes(query);
-        const phoneMatch = (l.phone || "").toLowerCase().includes(query);
-        const numberMatch = String(l.number) === numQuery || String(l.number).startsWith(numQuery);
-        return nameMatch || phoneMatch || numberMatch;
-      });
-
-      if (searchMatches.length === 0) {
-        dropdown.innerHTML = `<div class="p-3.5 text-xs text-slate-500 text-center">No leader found for "${escapeHtml(rawQuery)}"</div>`;
-        dropdown.classList.remove("hidden");
-        return;
-      }
-
-      const digitsOnly = query.replace(/\D/g, "");
-      if (digitsOnly.length >= 10) {
-        const phoneHit = searchMatches.find(l => (l.phone || "").replace(/\D/g, "").includes(digitsOnly));
-        if (phoneHit) {
-          jumpToLeaderSection(phoneHit.id);
-          return;
-        }
-      }
-      if (/^#?\d+$/.test(query)) {
-        const exactNum = parseInt(numQuery, 10);
-        const exactHit = searchMatches.find(l => l.number === exactNum);
-        if (exactHit && searchMatches.length === 1) {
-          jumpToLeaderSection(exactHit.id);
-          return;
-        }
-      }
-
-      dropdown.innerHTML = searchMatches.slice(0, 15).map((l) => `
-        <button onclick="jumpToLeaderSection('${l.id}')"
-          class="w-full px-4 py-2.5 text-left hover:bg-saffron-50 flex items-center justify-between gap-3 transition">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="px-2 py-0.5 rounded bg-navy-900 text-white text-xs font-bold shrink-0">#${l.number}</span>
-            <span class="font-bold text-xs sm:text-sm text-slate-900 truncate">${escapeHtml(l.name)}</span>
-          </div>
-          <span class="text-xs font-mono text-slate-500 shrink-0">${escapeHtml(l.phone || 'No Phone')}</span>
-        </button>
-      `).join("");
-      dropdown.classList.remove("hidden");
-    }
-
-    function jumpToFirstSearchResult() {
-      if (searchMatches.length > 0) {
-        jumpToLeaderSection(searchMatches[0].id);
-      } else {
-        showToast("Enter a leader name, phone number, or #1..#500.", "info");
-      }
-    }
-
-    function jumpToLeaderSection(leaderId) {
-      const idx = appState.leaders.findIndex(l => l.id === leaderId);
-      if (idx === -1) return;
-
-      if (idx + 1 > renderedLeaderLimit) {
-        renderedLeaderLimit = Math.min(appState.leaders.length, Math.ceil((idx + 1) / BATCH_SIZE) * BATCH_SIZE);
-        renderLeadersBatch();
-      }
-
-      document.getElementById("search-results-dropdown").classList.add("hidden");
-
-      setTimeout(() => {
-        const el = document.getElementById(`card-${leaderId}`);
-        if (el) {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-          el.classList.remove("leader-highlight");
-          void el.offsetWidth;
-          el.classList.add("leader-highlight");
-        }
-      }, 60);
-    }
-
-    function clearBottomSearch() {
-      document.getElementById("bottom-search-input").value = "";
-      handleBottomSearch("");
-    }
-
-    /*************************************************************************
-     * 11. PERMANENT DYNAMIC DATE-LOCKED CLIENT LINK (?leader=<id>) + EDITABLE LINK
-     *************************************************************************/
-    function getBasePortalUrl() {
-      const loc = window.location;
-      if (loc.protocol === "http:" || loc.protocol === "https:") {
-        if (loc.hostname && (loc.hostname.includes("netlify.app") || loc.hostname.includes("oscaindia.com"))) {
-          return `${loc.origin}${loc.pathname}`;
-        }
-      }
-      return `${PUBLIC_PORTAL_ORIGIN}/`;
-    }
-
-    function buildDefaultLeaderLink(leaderId) {
-      const url = new URL(getBasePortalUrl());
-      url.search = "";
-      url.hash = "";
-      url.searchParams.set("leader", leaderId);
-      if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) {
-        url.searchParams.set("gdrive", appState.gdriveUrl);
-      }
-      return url.toString();
-    }
-
-    function getPermanentLeaderLink(leaderId) {
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (leader && leader.customShareLink && leader.customShareLink.trim()) {
-        return leader.customShareLink.trim();
-      }
-      return buildDefaultLeaderLink(leaderId);
-    }
-
-    function updateShareWhatsAppHref(leader, linkValue) {
-      const cleanPhone = (leader.phone || "").replace(/\D/g, "");
-      const waNum = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-      const finalLink = String(linkValue || "").trim() || getPermanentLeaderLink(leader.id);
-      const message = encodeURIComponent(
-        `Namaste ${leader.name} ji,\nAaj (${formatDisplayDate(liveTodayStr)}) ka aapka official political poster yahan dekhein aur download karein:\n${finalLink}\n\n(Yeh permanent link roz automatic aaj ki date ka poster kholega aur baaki dates lock rahengi.)\n- Osca India Political Social Media Manager And Advisor`
-      );
-      document.getElementById("share-whatsapp-btn").href = waNum
-        ? `https://wa.me/${waNum}?text=${message}`
-        : `https://wa.me/?text=${message}`;
-    }
-
-    function openShareModal(leaderId) {
-      refreshLiveDateIfChanged();
-      const leader = appState.leaders.find(l => l.id === leaderId);
-      if (!leader) return;
-
-      activeShareLeaderId = leaderId;
-      const link = getPermanentLeaderLink(leaderId);
-      document.getElementById("share-modal-title").textContent = `Permanent Link: ${leader.name} (#${leader.number})`;
-      document.getElementById("share-today-label").textContent = formatDisplayDate(liveTodayStr);
-      document.getElementById("share-link-input").value = link;
-
-      updateShareWhatsAppHref(leader, link);
-
-      document.getElementById("preview-client-btn").onclick = () => {
-        closeShareModal();
-        isPreviewingFromAdmin = true;
-        enterClientSharedView(leaderId);
-      };
-
-      const modal = document.getElementById("share-modal");
-      modal.classList.remove("hidden");
-      modal.classList.add("flex");
-    }
-
-    function onShareLinkEdited(newVal) {
-      if (!activeShareLeaderId) return;
-      const leader = appState.leaders.find(l => l.id === activeShareLeaderId);
-      if (!leader) return;
-      leader.customShareLink = String(newVal || "").trim();
-      saveStateToDB();
-      updateShareWhatsAppHref(leader, leader.customShareLink);
-    }
-
-    function saveCustomShareLink() {
-      if (!activeShareLeaderId) return;
-      const leader = appState.leaders.find(l => l.id === activeShareLeaderId);
-      if (!leader) return;
-      const input = document.getElementById("share-link-input");
-      const val = String(input.value || "").trim();
-      leader.customShareLink = val;
-      leader.updatedAt = Date.now();
-      saveStateToDB();
-      updateShareWhatsAppHref(leader, val);
-      if (appState.gdriveUrl) syncNowToCloud(true);
-      showToast("Custom share link saved!", "success");
-    }
-
-    function resetCustomShareLink() {
-      if (!activeShareLeaderId) return;
-      const leader = appState.leaders.find(l => l.id === activeShareLeaderId);
-      if (!leader) return;
-      leader.customShareLink = "";
-      leader.updatedAt = Date.now();
-      const defaultLink = buildDefaultLeaderLink(leader.id);
-      document.getElementById("share-link-input").value = defaultLink;
-      saveStateToDB();
-      updateShareWhatsAppHref(leader, defaultLink);
-      if (appState.gdriveUrl) syncNowToCloud(true);
-      showToast("Reset to default link!", "info");
-    }
-
-    function closeShareModal() {
-      const modal = document.getElementById("share-modal");
-      modal.classList.add("hidden");
-      modal.classList.remove("flex");
-    }
-
-    function copyShareLink() {
-      const input = document.getElementById("share-link-input");
-      if (activeShareLeaderId) {
-        const leader = appState.leaders.find(l => l.id === activeShareLeaderId);
-        if (leader) {
-          leader.customShareLink = String(input.value || "").trim();
-          saveStateToDB();
-          updateShareWhatsAppHref(leader, leader.customShareLink);
-        }
-      }
-      input.select();
-      input.setSelectionRange(0, 99999);
-      document.execCommand("copy");
-      showToast("Link copied!", "success");
-    }
-
-    function resolveLeaderByParam(paramVal) {
-      if (!paramVal) return null;
-      const cleaned = String(paramVal).replace(/^leader_/i, "");
-      return (
-        appState.leaders.find(l => l.id === paramVal || l.id === cleaned || String(l.number) === cleaned) ||
-        appState.leaders[0]
-      );
-    }
-
-    function enterClientSharedView(leaderParam) {
-      refreshLiveDateIfChanged();
-      const leader = resolveLeaderByParam(leaderParam);
-      if (!leader) return;
-
-      activeClientLeaderId = leader.id;
-
-      document.documentElement.classList.remove("admin-locked");
-      document.getElementById("admin-lock-screen").classList.add("hidden");
-      document.getElementById("admin-view").classList.add("hidden");
-      document.getElementById("admin-header-controls").classList.add("hidden");
-      document.getElementById("bottom-search-bar").classList.add("hidden");
-      document.getElementById("client-view").classList.remove("hidden");
-      document.documentElement.classList.add("is-client-link", "client-ready");
-
-      const exitBtn = document.getElementById("client-preview-exit");
-      if (isPreviewingFromAdmin) {
-        exitBtn.classList.remove("hidden");
-      } else {
-        exitBtn.classList.add("hidden");
-      }
-
-      document.getElementById("mode-badge").innerHTML =
-        `<i class="fa-solid fa-calendar-day text-[10px]"></i> Daily Poster Portal`;
-      document.getElementById("client-leader-name").textContent = leader.name;
-      document.getElementById("client-leader-phone").innerHTML =
-        `<i class="fa-solid fa-phone mr-1.5 text-saffron-600"></i>${escapeHtml(leader.phone || 'Verified Leader')}`;
-      document.getElementById("client-today-date-box").textContent = formatDisplayDate(liveTodayStr);
-
-      const todaysPosters = getStrictlyCurrentDatePosters();
-      const activePoster = todaysPosters[slideIndex % todaysPosters.length];
-
-      document.getElementById("client-frames-container").innerHTML = ['png1', 'png2'].map((slotKey, idx) => {
-        const pngData = leader[slotKey];
-        return `
-          <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-4 flex flex-col">
-            <div class="flex items-center justify-between mb-3">
-              <span class="font-display font-bold text-sm text-slate-800">PNG Frame ${idx + 1}</span>
-              <span class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-saffron-100 text-saffron-800 text-xs font-bold">
-                ${(slideIndex % todaysPosters.length) + 1}/${todaysPosters.length}
-              </span>
-            </div>
-
-            <div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shadow-inner">
-              <img src="${activePoster.dataUrl}" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />
-              ${pngData
-                ? `<img src="${pngData}" alt="Leader Frame" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
-                : ''}
-              ${todaysPosters.length > 1 ? `
-                <button onclick="manualSlidePoster(-1)" class="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center">
-                  <i class="fa-solid fa-chevron-left"></i>
-                </button>
-                <button onclick="manualSlidePoster(1)" class="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center">
-                  <i class="fa-solid fa-chevron-right"></i>
-                </button>
-              ` : ''}
-            </div>
-
-            <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}')"
-              class="mt-4 w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-download"></i> Download Today's HD Poster
-            </button>
-          </div>
-        `;
-      }).join("");
-
-      const allSection = document.getElementById("client-all-today-section");
-      const allGrid = document.getElementById("client-all-today-grid");
-      if (todaysPosters.length > 1) {
-        allSection.classList.remove("hidden");
-        document.getElementById("client-today-count-pill").textContent = `${todaysPosters.length} Posters Today`;
-        allGrid.innerHTML = todaysPosters.map((p, pIdx) => `
-          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col gap-2.5">
-            <div class="flex items-center justify-between text-xs font-bold text-slate-700">
-              <span>Today's Poster #${pIdx + 1}</span>
-              <span class="text-slate-400">${formatDisplayDate(liveTodayStr)}</span>
-            </div>
-            <div class="relative w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-200 border border-slate-300">
-              <img src="${p.dataUrl}" alt="Poster ${pIdx + 1}" class="w-full h-full object-cover" />
-              ${leader.png1 ? `<img src="${leader.png1}" alt="Frame 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ''}
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <button onclick="downloadCompositeHD('${leader.id}', 'png1', ${pIdx})"
-                class="py-2 px-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition">
-                <i class="fa-solid fa-download mr-1"></i> Frame 1 HD
-              </button>
-              <button onclick="downloadCompositeHD('${leader.id}', 'png2', ${pIdx})"
-                class="py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
-                <i class="fa-solid fa-download mr-1"></i> Frame 2 HD
-              </button>
-            </div>
-          </div>
-        `).join("");
-      } else {
-        allSection.classList.add("hidden");
-      }
-
-      const oscaFrame = document.getElementById("client-osca-website-frame");
-      if (oscaFrame && oscaFrame.getAttribute("src") !== OSCA_OFFICIAL_WEBSITE) {
-        oscaFrame.src = OSCA_OFFICIAL_WEBSITE;
-      }
-
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    function activateManagerView() {
-      activeClientLeaderId = null;
-      document.documentElement.classList.remove("is-client-link", "client-ready");
-      const url = new URL(window.location.href);
-      url.searchParams.delete("leader");
-      window.history.replaceState({}, "", url.toString());
-
-      document.getElementById("client-view").classList.add("hidden");
-      document.getElementById("client-preview-exit").classList.add("hidden");
-
-      if (!isAdminUnlocked()) {
-        document.documentElement.classList.add("admin-locked");
-        return;
-      }
-
-      document.documentElement.classList.remove("admin-locked");
-      document.getElementById("admin-view").classList.remove("hidden");
-      document.getElementById("admin-header-controls").classList.remove("hidden");
-      document.getElementById("bottom-search-bar").classList.remove("hidden");
-      document.getElementById("mode-badge").innerHTML =
-        `<i class="fa-solid fa-shield-halved text-[10px]"></i> Admin Control Panel`;
-    }
-
-    function exitClientPreview() {
-      isPreviewingFromAdmin = false;
-      activateManagerView();
-    }
-
-    /*************************************************************************
-     * 12. ALL-LEADERS NEW TAB VIEW (?view=leaders)
-     *************************************************************************/
-    function openAllLeadersNewTab() {
-      saveStateToDB();
-      const url = new URL(getBasePortalUrl());
-      url.search = "";
-      url.hash = "";
-      url.searchParams.set("view", "leaders");
-      if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) {
-        url.searchParams.set("gdrive", appState.gdriveUrl);
-      }
-      const newWin = window.open(url.toString(), "_blank");
-      if (!newWin) {
-        window.history.pushState({}, "", url.toString());
-        activateAllLeadersDirectoryTab();
-        showToast("Opened Leader View directory!", "info");
-      }
-    }
-
-    function activateAllLeadersDirectoryTab() {
-      if (!isAdminUnlocked()) {
-        document.documentElement.classList.add("admin-locked");
-        return;
-      }
-      activeClientLeaderId = null;
-      document.documentElement.classList.remove("is-client-link", "client-ready", "admin-locked");
-      document.getElementById("client-view").classList.add("hidden");
-      document.getElementById("client-preview-exit").classList.add("hidden");
-      document.getElementById("admin-view").classList.remove("hidden");
-      document.getElementById("admin-header-controls").classList.remove("hidden");
-      document.getElementById("bottom-search-bar").classList.remove("hidden");
-
-      const calendarSec = document.getElementById("calendar-section");
-      if (calendarSec) calendarSec.classList.add("hidden");
-
-      document.getElementById("mode-badge").innerHTML =
-        `<i class="fa-solid fa-users-viewfinder text-[10px]"></i> All Leaders View (#1–#${appState.leaders.length})`;
-
-      const lvBtn = document.getElementById("leader-view-btn");
-      if (lvBtn) {
-        lvBtn.innerHTML = `<i class="fa-regular fa-calendar-days"></i><span>Back to Calendar</span>`;
-        lvBtn.onclick = () => {
-          const url = new URL(getBasePortalUrl());
-          url.search = "";
-          window.history.replaceState({}, "", url.toString());
-          if (calendarSec) calendarSec.classList.remove("hidden");
-          lvBtn.innerHTML = `<i class="fa-solid fa-users-viewfinder"></i><span>Leader View</span><i class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-90"></i>`;
-          lvBtn.onclick = openAllLeadersNewTab;
-          activateManagerView();
-        };
-      }
-
-      renderLeadersBatch();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    /*************************************************************************
-     * 13. GOOGLE DRIVE MULTI-FILE CLOUD SYNC & CROSS-DEVICE MERGE ENGINE
-     *************************************************************************/
-    function openGDriveModal() {
-      document.getElementById("gdrive-url-input").value = appState.gdriveUrl;
-      updateGDriveStatus();
-      const modal = document.getElementById("gdrive-modal");
-      modal.classList.remove("hidden");
-      modal.classList.add("flex");
-    }
-
-    function closeGDriveModal() {
-      const modal = document.getElementById("gdrive-modal");
-      modal.classList.add("hidden");
-      modal.classList.remove("flex");
-    }
-
-    function updateGDriveStatus() {
-      const dot = document.getElementById("gdrive-dot");
-      const statusEl = document.getElementById("gdrive-status-text");
-      if (appState.gdriveUrl) {
-        dot.className = "w-2 h-2 rounded-full bg-emerald-400";
-        if (statusEl) statusEl.textContent = "Status: Connected to Google Drive (Phone + Laptop Auto-Sync Active)";
-      } else {
-        dot.className = "w-2 h-2 rounded-full bg-amber-400";
-        if (statusEl) statusEl.textContent = "Status: Not connected (Paste your Google Apps Script /exec URL above)";
-      }
-    }
-
-    async function saveGDriveUrl() {
-      const val = document.getElementById("gdrive-url-input").value.trim();
-      appState.gdriveUrl = val;
-      localStorage.setItem("osca_gdrive_url", val);
-      saveStateToDB();
-      updateGDriveStatus();
-      if (val) {
-        await manualFullCloudRefreshAndSync();
-      } else {
-        showToast("Google Drive URL cleared.", "info");
-      }
-    }
-
-    function copyCrossDeviceAdminLink() {
-      if (!appState.gdriveUrl) {
-        showToast("Please connect your Google Apps Script URL first.", "error");
-        return;
-      }
-      const url = new URL(getBasePortalUrl());
-      url.search = "";
-      url.hash = "";
-      url.searchParams.set("gdrive", appState.gdriveUrl);
-
-      const tempInput = document.createElement("input");
-      tempInput.value = url.toString();
-      document.body.appendChild(tempInput);
-      tempInput.select();
-      document.execCommand("copy");
-      tempInput.remove();
-      showToast("Cross-Device Link copied! Open once on your other device.", "success");
-    }
-
-    function copyAppsScriptCode() {
-      const el = document.getElementById("apps-script-code");
-      el.select();
-      document.execCommand("copy");
-      showToast("Google Apps Script code copied!", "success");
-    }
-
-    async function postToDriveWithRetry(payloadObj, retries = 3) {
-      for (let attempt = 1; attempt <= retries; attempt++) {
-        try {
-          await fetch(appState.gdriveUrl, {
-            method: "POST",
-            mode: "no-cors",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payloadObj)
-          });
-          return true;
-        } catch (err) {
-          if (attempt === retries) throw err;
-          await new Promise(r => setTimeout(r, 600 * attempt));
-        }
-      }
-      return false;
-    }
-
-    /**
-     * Pulls remote state first so phone & laptop uploads merge cleanly,
-     * then pushes any local uploads to Google Drive.
-     */
-    async function manualFullCloudRefreshAndSync() {
-      if (!appState.gdriveUrl) {
-        openGDriveModal();
-        showToast("Paste your Google Apps Script /exec URL to connect Phone & Laptop.", "info");
-        return;
-      }
-      showToast("Syncing between Phone, Laptop & Google Drive...", "info");
-      await loadFromGoogleDrive(false);
-      await syncNowToCloud(false);
-    }
-
-    async function syncNowToCloud(silent = false) {
-      saveStateToDB();
-      if (!appState.gdriveUrl) {
-        if (!silent) showToast("Saved locally! Connect Google Drive URL to sync across devices.", "info");
-        return;
-      }
-      if (isSyncingNow) {
-        pendingSyncAfterCurrent = true;
-        return;
-      }
-      isSyncingNow = true;
-      setSyncPillVisible(true, "Uploading to Drive...");
-
-      const progressEl = document.getElementById("sync-progress-text");
-      try {
-        await loadFromGoogleDrive(false);
-
-        const assetsToUpload = [];
-        const compactPostersByDate = {};
-
-        Object.keys(appState.postersByDate).forEach((dateKey) => {
-          compactPostersByDate[dateKey] = (appState.postersByDate[dateKey] || []).map((p) => {
-            if (p.dataUrl && p.dataUrl.startsWith("data:")) {
-              assetsToUpload.push({ assetId: p.id, dataUrl: p.dataUrl });
-              return { id: p.id, name: p.name, uploadedAt: p.uploadedAt || Date.now(), isAssetRef: true };
-            }
-            return p;
-          });
-        });
-
-        const compactLeaders = appState.leaders.map((l) => {
-          const copy = {
-            id: l.id,
-            number: l.number,
-            name: l.name,
-            phone: l.phone,
-            customShareLink: l.customShareLink || "",
-            png1: l.png1,
-            png1Id: l.png1Id,
-            png2: l.png2,
-            png2Id: l.png2Id,
-            bill: l.bill,
-            updatedAt: l.updatedAt || 0
-          };
-          if (copy.png1 && copy.png1.startsWith("data:")) {
-            const aid = copy.png1Id || `png1_${copy.id}`;
-            copy.png1Id = aid;
-            assetsToUpload.push({ assetId: aid, dataUrl: copy.png1 });
-            copy.png1 = "__ASSET_REF__";
-          }
-          if (copy.png2 && copy.png2.startsWith("data:")) {
-            const aid = copy.png2Id || `png2_${copy.id}`;
-            copy.png2Id = aid;
-            assetsToUpload.push({ assetId: aid, dataUrl: copy.png2 });
-            copy.png2 = "__ASSET_REF__";
-          }
-          if (copy.bill && copy.bill.dataUrl && copy.bill.dataUrl.startsWith("data:")) {
-            const aid = copy.bill.id || `bill_${copy.id}`;
-            assetsToUpload.push({ assetId: aid, dataUrl: copy.bill.dataUrl });
-            copy.bill = { id: aid, name: copy.bill.name, type: copy.bill.type, isAssetRef: true };
-          }
-          return copy;
-        });
-
-        for (let i = 0; i < assetsToUpload.length; i++) {
-          if (progressEl) {
-            progressEl.classList.remove("hidden");
-            progressEl.textContent = `Syncing ${i + 1}/${assetsToUpload.length} HD files to Drive...`;
-          }
-          setSyncPillVisible(true, `Syncing ${i + 1}/${assetsToUpload.length}...`);
-          await postToDriveWithRetry({
-            action: "saveAsset",
-            assetId: assetsToUpload[i].assetId,
-            dataUrl: assetsToUpload[i].dataUrl
-          });
-        }
-
-        await postToDriveWithRetry({
-          action: "saveState",
-          payload: {
-            postersByDate: compactPostersByDate,
-            leaders: compactLeaders,
-            savedAt: Date.now()
-          }
-        });
-
-        if (progressEl) progressEl.classList.add("hidden");
-        if (!silent) showToast("Synced! Available on Phone & Laptop now.", "success");
-      } catch (err) {
-        console.error(err);
-        if (progressEl) progressEl.classList.add("hidden");
-        if (!silent) showToast("Drive sync failed. Check Apps Script URL & deployment.", "error");
-      } finally {
-        isSyncingNow = false;
-        setSyncPillVisible(false);
-        if (pendingSyncAfterCurrent) {
-          pendingSyncAfterCurrent = false;
-          syncNowToCloud(true);
-        }
-      }
-    }
-
-    async function fetchDriveAsset(assetId) {
-      if (!appState.gdriveUrl || !assetId) return null;
-      try {
-        const res = await fetch(`${appState.gdriveUrl}?action=getAsset&id=${encodeURIComponent(assetId)}&t=${Date.now()}`, {
-          cache: "no-store"
-        });
-        if (!res.ok) return null;
-        const data = await res.json();
-        return data && data.dataUrl ? data.dataUrl : null;
-      } catch (e) {
-        return null;
-      }
-    }
-
-    async function restoreFromDriveManual() {
-      if (!appState.gdriveUrl) {
-        showToast("Enter and connect your Google Apps Script URL first.", "error");
-        return;
-      }
-      showToast("Fetching latest posters & PNGs from Google Drive...", "info");
-      await loadFromGoogleDrive(true);
-    }
-
-    async function loadFromGoogleDrive(notify = false) {
-      if (!appState.gdriveUrl || isPullingNow) return false;
-      isPullingNow = true;
-      if (notify) setSyncPillVisible(true, "Loading from Drive...");
-
-      try {
-        const res = await fetch(`${appState.gdriveUrl}?action=getState&t=${Date.now()}`, {
-          cache: "no-store"
-        });
-        if (!res.ok) return false;
-        const data = await res.json();
-        if (!data || (!data.postersByDate && !data.leaders)) return false;
-
-        let changed = false;
-
-        if (data.postersByDate) {
-          const allDates = new Set([
-            ...Object.keys(appState.postersByDate),
-            ...Object.keys(data.postersByDate)
-          ]);
-
-          for (const dateKey of allDates) {
-            const existingForDate = appState.postersByDate[dateKey] || [];
-            const remoteForDate = data.postersByDate[dateKey] || [];
-            const mergedList = [];
-            const seenIds = new Set();
-
-            for (const item of remoteForDate) {
-              if (!item || !item.id || seenIds.has(item.id)) continue;
-              const cached = existingForDate.find(x => x.id === item.id && x.dataUrl && !x.isAssetRef);
-              if (cached) {
-                mergedList.push(cached);
-                seenIds.add(item.id);
-              } else if (item.isAssetRef || !item.dataUrl) {
-                const fetchedUrl = await fetchDriveAsset(item.id);
-                if (fetchedUrl) {
-                  mergedList.push({ id: item.id, name: item.name, dataUrl: fetchedUrl, uploadedAt: item.uploadedAt || Date.now() });
-                  seenIds.add(item.id);
-                  changed = true;
-                }
-              } else {
-                mergedList.push(item);
-                seenIds.add(item.id);
-                changed = true;
-              }
-            }
-
-            for (const localItem of existingForDate) {
-              if (localItem && localItem.id && !seenIds.has(localItem.id) && localItem.dataUrl) {
-                mergedList.push(localItem);
-                seenIds.add(localItem.id);
-              }
-            }
-
-            if (mergedList.length !== existingForDate.length) {
-              changed = true;
-            }
-            appState.postersByDate[dateKey] = mergedList;
-          }
-        }
-
-        if (Array.isArray(data.leaders) && data.leaders.length > 0) {
-          const existingMap = new Map(appState.leaders.map(l => [l.id, l]));
-          const hydratedLeaders = [];
-
-          for (const item of data.leaders) {
-            const prev = existingMap.get(item.id) || {};
-            const localIsNewer = (prev.updatedAt || 0) > (item.updatedAt || 0);
-
-            let png1 = localIsNewer && prev.png1 ? prev.png1 : item.png1;
-            let png1Id = localIsNewer && prev.png1Id ? prev.png1Id : item.png1Id;
-            if (png1 === "__ASSET_REF__") {
-              png1 = (prev.png1Id === png1Id && prev.png1) ? prev.png1 : await fetchDriveAsset(png1Id);
-              if (png1) changed = true;
-            } else if (!png1 && prev.png1) {
-              png1 = prev.png1;
-              png1Id = prev.png1Id;
-            }
-
-            let png2 = localIsNewer && prev.png2 ? prev.png2 : item.png2;
-            let png2Id = localIsNewer && prev.png2Id ? prev.png2Id : item.png2Id;
-            if (png2 === "__ASSET_REF__") {
-              png2 = (prev.png2Id === png2Id && prev.png2) ? prev.png2 : await fetchDriveAsset(png2Id);
-              if (png2) changed = true;
-            } else if (!png2 && prev.png2) {
-              png2 = prev.png2;
-              png2Id = prev.png2Id;
-            }
-
-            let bill = localIsNewer && prev.bill ? prev.bill : item.bill;
-            if (bill && bill.isAssetRef) {
-              const bUrl = (prev.bill && prev.bill.id === bill.id && prev.bill.dataUrl)
-                ? prev.bill.dataUrl
-                : await fetchDriveAsset(bill.id);
-              bill = bUrl ? { id: bill.id, name: bill.name, type: bill.type, dataUrl: bUrl } : null;
-              if (bill) changed = true;
-            }
-
-            const chosenName = localIsNewer ? (prev.name || item.name) : (item.name || prev.name);
-            const chosenPhone = localIsNewer ? (prev.phone || item.phone) : (item.phone || prev.phone);
-            const chosenLink = localIsNewer ? (prev.customShareLink || item.customShareLink || "") : (item.customShareLink || prev.customShareLink || "");
-
-            if (chosenName !== prev.name || chosenPhone !== prev.phone || png1 !== prev.png1 || png2 !== prev.png2) {
-              changed = true;
-            }
-
-            hydratedLeaders.push({
-              id: item.id,
-              number: item.number,
-              name: chosenName,
-              phone: chosenPhone,
-              customShareLink: chosenLink,
-              png1: png1 || null,
-              png1Id: png1Id || null,
-              png2: png2 || null,
-              png2Id: png2Id || null,
-              bill: bill || null,
-              updatedAt: Math.max(prev.updatedAt || 0, item.updatedAt || 0)
-            });
-          }
-          appState.leaders = hydratedLeaders;
-        }
-
-        ensureLeaderSlots();
-        saveStateToDB();
-        if (changed || notify) {
-          if (activeClientLeaderId) {
-            enterClientSharedView(activeClientLeaderId);
-          } else if (isAdminUnlocked()) {
-            renderCalendar();
-            renderLeadersBatch();
-          }
-        }
-        if (notify) showToast("All posters & PNG frames refreshed from Google Drive!", "success");
-        return true;
-      } catch (err) {
-        if (notify) showToast("Could not refresh from Google Drive.", "error");
-        return false;
-      } finally {
-        isPullingNow = false;
-        if (notify) setSyncPillVisible(false);
-      }
-    }
-
-    function startBackgroundCloudPolling() {
-      if (autoPollInterval) clearInterval(autoPollInterval);
-      autoPollInterval = setInterval(() => {
-        if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow) {
-          loadFromGoogleDrive(false);
-        }
-      }, 25000);
-    }
-
-    /*************************************************************************
-     * 14. UTILITIES & INITIALIZATION
-     *************************************************************************/
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    window.addEventListener("DOMContentLoaded", async () => {
-      refreshLiveDateIfChanged();
-      document.getElementById("header-today-date").textContent = `Today: ${formatDisplayDate(liveTodayStr)}`;
-
-      const params = new URLSearchParams(window.location.search);
-      const urlGdrive = params.get("gdrive");
-      if (urlGdrive) {
-        appState.gdriveUrl = urlGdrive.trim();
-        localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
-      }
-
-      await loadStateFromDB();
-      ensureLeaderSlots();
-      updateGDriveStatus();
-
-      const sharedLeaderParam = params.get("leader");
-      const viewModeParam = params.get("view");
-
-      if (urlGdrive && !sharedLeaderParam && viewModeParam !== "leaders") {
-        const cleanUrl = new URL(window.location.href);
-        cleanUrl.searchParams.delete("gdrive");
-        window.history.replaceState({}, "", cleanUrl.toString());
-      }
-
-      if (sharedLeaderParam) {
-        isPreviewingFromAdmin = false;
-        activeClientLeaderId = resolveLeaderByParam(sharedLeaderParam)?.id || sharedLeaderParam;
-        if (appState.gdriveUrl) {
-          await loadFromGoogleDrive(false);
-        }
-        enterClientSharedView(sharedLeaderParam);
-        startLivePosterSlider();
-        startBackgroundCloudPolling();
-      } else if (!isAdminUnlocked()) {
-        document.documentElement.classList.add("admin-locked");
-        setTimeout(() => {
-          const pwdInput = document.getElementById("admin-password-input");
-          if (pwdInput) pwdInput.focus();
-        }, 80);
-      } else if (viewModeParam === "leaders") {
-        renderCalendar();
-        renderLeadersBatch();
-        startLivePosterSlider();
-        activateAllLeadersDirectoryTab();
-        startBackgroundCloudPolling();
-        if (appState.gdriveUrl) {
-          await loadFromGoogleDrive(false);
-        }
-      } else {
-        renderCalendar();
-        renderLeadersBatch();
-        startLivePosterSlider();
-        activateManagerView();
-        startBackgroundCloudPolling();
-        if (appState.gdriveUrl) {
-          await loadFromGoogleDrive(false);
-        }
-      }
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        refreshLiveDateIfChanged();
-        if (appState.gdriveUrl && !isSyncingNow && !isPullingNow && (activeClientLeaderId || isAdminUnlocked())) {
-          loadFromGoogleDrive(false);
-        }
-      }
-    });
-
-    window.addEventListener("focus", () => {
-      refreshLiveDateIfChanged();
-      if (appState.gdriveUrl && !isSyncingNow && !isPullingNow && (activeClientLeaderId || isAdminUnlocked())) {
-        loadFromGoogleDrive(false);
-      }
-    });
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>

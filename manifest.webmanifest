@@ -1,0 +1,37 @@
+{
+  "id": "./",
+  "name": "Osca India Political Social Media Studio",
+  "short_name": "OSCA Studio",
+  "description": "Manage daily 4:5 political posters, leader PNG frames, HD downloads, and Google Drive cloud sync.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#090f20",
+  "background_color": "#090f20",
+  "categories": ["productivity", "business", "utilities"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "All 500 Leaders Directory",
+      "short_name": "Leaders",
+      "description": "Open the numbered #1-#500 Leaders Directory",
+      "url": "./?view=leaders",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
