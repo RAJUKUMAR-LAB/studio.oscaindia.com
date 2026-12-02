@@ -267,6 +267,17 @@ function lockAdminPanel() {
   window.addEventListener(evtName, touchAdminSessionActivity, { passive: true });
 });
 
+setInterval(() => {
+  if (
+    typeof activeClientLeaderId !== "undefined" &&
+    !activeClientLeaderId &&
+    sessionStorage.getItem("osca_admin_unlocked") === "true" &&
+    !isAdminUnlocked()
+  ) {
+    lockAdminPanel();
+  }
+}, 30000);
+
 /*************************************************************************
  * 1. CONSTANTS, PROMO DATA & LIVE SYSTEM DATE ENGINE
  *************************************************************************/
@@ -327,9 +338,25 @@ const OSCA_OFFICIAL_SIGNATURE_DARK_URL =
 // Once pasted here, Phone, Laptop, PC & all Leader Links sync automatically with zero setup!
 const DEFAULT_GDRIVE_URL = "";
 
+function sanitizeSafeUrl(rawUrl, allowMediaData = false) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  const lower = s.toLowerCase();
+  if (/^(javascript|vbscript|file):/.test(lower)) return "";
+  if (lower.startsWith("data:")) {
+    if (allowMediaData && /^data:(image|video|application\/pdf)\//i.test(lower)) {
+      return s;
+    }
+    return "";
+  }
+  if (lower.startsWith("blob:") && allowMediaData) return s;
+  if (/^https?:\/\//i.test(lower)) return s;
+  return "";
+}
+
 function resolveInitialGDriveUrl() {
   const saved = (localStorage.getItem("osca_gdrive_url") || "").trim();
-  if (saved) return saved;
+  if (saved && /^https:\/\/script\.google\.com\/macros\//i.test(saved)) return saved;
   if (DEFAULT_GDRIVE_URL && DEFAULT_GDRIVE_URL.trim()) {
     localStorage.setItem("osca_gdrive_url", DEFAULT_GDRIVE_URL.trim());
     return DEFAULT_GDRIVE_URL.trim();
@@ -457,15 +484,13 @@ let remoteApiVersion = Number(
 );
 function normalizeQualityMode(val) {
   const s = String(val || "").trim().toLowerCase();
-  if (s === "hq" || s === "high" || s === "4") return "hq";
-  if (s === "1") return 1;
-  return 2;
+  if (s === "1" || s === "normal") return 1;
+  return "hq";
 }
 let downloadQualityScale = normalizeQualityMode(
-  localStorage.getItem("osca_download_quality_scale") || "2",
+  localStorage.getItem("osca_download_quality_scale") || "hq",
 );
-let downloadEnhanceEnabled =
-  localStorage.getItem("osca_download_enhance") !== "0";
+let downloadEnhanceEnabled = downloadQualityScale === "hq";
 
 const syncedAssetIds = new Set();
 const dbCachedAssetIds = new Set();
@@ -608,7 +633,7 @@ function normalizeImageUrl(rawUrl) {
   if (fileId) {
     return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
   }
-  return url;
+  return sanitizeSafeUrl(url, true);
 }
 
 function normalizeReelVideoUrl(rawUrl) {
@@ -618,7 +643,7 @@ function normalizeReelVideoUrl(rawUrl) {
   if (fileId) {
     return `https://drive.google.com/uc?export=download&id=${fileId}`;
   }
-  return url;
+  return sanitizeSafeUrl(url, true);
 }
 
 /*************************************************************************
@@ -658,12 +683,19 @@ function restoreStateMetaBackup() {
     const meta = JSON.parse(rawMeta);
     if (!meta) return;
     const delSet = new Set(Array.isArray(meta.deletedAssetIds) ? meta.deletedAssetIds : []);
+    const canRecoverFromDrive = Boolean(appState.gdriveUrl || resolveInitialGDriveUrl());
     if (meta.postersByDate) {
       const cleanedPosters = {};
       Object.keys(meta.postersByDate).forEach((dk) => {
-        const list = (meta.postersByDate[dk] || []).filter(
-          (p) => p && p.id && !delSet.has(p.id) && (!p.isLocalAsset || p.dataUrl),
-        );
+        const list = (meta.postersByDate[dk] || [])
+          .map((p) => {
+            if (!p || !p.id || delSet.has(p.id)) return null;
+            if (p.isLocalAsset && !p.dataUrl) {
+              return canRecoverFromDrive ? { ...p, isLocalAsset: undefined, isAssetRef: true } : null;
+            }
+            return p;
+          })
+          .filter(Boolean);
         if (list.length > 0) cleanedPosters[dk] = list;
       });
       appState.postersByDate = cleanedPosters;
@@ -671,9 +703,15 @@ function restoreStateMetaBackup() {
     if (meta.reelsByDate) {
       const cleanedReels = {};
       Object.keys(meta.reelsByDate).forEach((dk) => {
-        const list = (meta.reelsByDate[dk] || []).filter(
-          (r) => r && r.id && !delSet.has(r.id) && (!r.isLocalAsset || r.dataUrl),
-        );
+        const list = (meta.reelsByDate[dk] || [])
+          .map((r) => {
+            if (!r || !r.id || delSet.has(r.id)) return null;
+            if (r.isLocalAsset && !r.dataUrl) {
+              return canRecoverFromDrive ? { ...r, isLocalAsset: undefined, isAssetRef: true } : null;
+            }
+            return r;
+          })
+          .filter(Boolean);
         if (list.length > 0) cleanedReels[dk] = list;
       });
       appState.reelsByDate = cleanedReels;
@@ -682,34 +720,27 @@ function restoreStateMetaBackup() {
       appState.leaders = meta.leaders.map((l) => {
         if (!l) return l;
         const copy = { ...l };
-        if (copy.png1 === "__LOCAL_ASSET__" || (copy.png1Id && delSet.has(copy.png1Id))) {
-          copy.png1 = null;
-          copy.png1Id = null;
-        }
-        if (copy.png2 === "__LOCAL_ASSET__" || (copy.png2Id && delSet.has(copy.png2Id))) {
-          copy.png2 = null;
-          copy.png2Id = null;
-        }
-        if (copy.reel1Png === "__LOCAL_ASSET__" || (copy.reel1PngId && delSet.has(copy.reel1PngId))) {
-          copy.reel1Png = null;
-          copy.reel1PngId = null;
-        }
-        if (copy.reel2Png === "__LOCAL_ASSET__" || (copy.reel2PngId && delSet.has(copy.reel2PngId))) {
-          copy.reel2Png = null;
-          copy.reel2PngId = null;
-        }
-        if (copy.bill && ((copy.bill.isLocalAsset && !copy.bill.dataUrl) || (copy.bill.id && delSet.has(copy.bill.id)))) {
+        ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+          const idKey = `${pk}Id`;
+          if (copy[idKey] && delSet.has(copy[idKey])) {
+            copy[pk] = null;
+            copy[idKey] = null;
+          } else if (copy[pk] === "__LOCAL_ASSET__" || (!copy[pk] && copy[idKey])) {
+            copy[pk] = canRecoverFromDrive && copy[idKey] ? "__ASSET_REF__" : null;
+          }
+        });
+        if (copy.bill && copy.bill.id && delSet.has(copy.bill.id)) {
           copy.bill = null;
+        } else if (copy.bill && copy.bill.isLocalAsset && !copy.bill.dataUrl) {
+          copy.bill = canRecoverFromDrive && copy.bill.id ? { ...copy.bill, isLocalAsset: undefined, isAssetRef: true } : null;
         }
-        if (copy.reel && ((copy.reel.isLocalAsset && !copy.reel.dataUrl) || (copy.reel.id && delSet.has(copy.reel.id)))) {
-          copy.reel = null;
-        }
-        if (copy.reel1 && ((copy.reel1.isLocalAsset && !copy.reel1.dataUrl) || (copy.reel1.id && delSet.has(copy.reel1.id)))) {
-          copy.reel1 = null;
-        }
-        if (copy.reel2 && ((copy.reel2.isLocalAsset && !copy.reel2.dataUrl) || (copy.reel2.id && delSet.has(copy.reel2.id)))) {
-          copy.reel2 = null;
-        }
+        ["reel", "reel1", "reel2"].forEach((rk) => {
+          if (copy[rk] && copy[rk].id && delSet.has(copy[rk].id)) {
+            copy[rk] = null;
+          } else if (copy[rk] && copy[rk].isLocalAsset && !copy[rk].dataUrl) {
+            copy[rk] = canRecoverFromDrive && copy[rk].id ? { ...copy[rk], isLocalAsset: undefined, isAssetRef: true } : null;
+          }
+        });
         return copy;
       });
     }
@@ -774,6 +805,9 @@ async function loadStateFromDB() {
               ? stateReq.result.deletedAssetIds
               : [],
           );
+          const canDriveRecover = Boolean(
+            cfgReq.result || appState.gdriveUrl || DEFAULT_GDRIVE_URL.trim(),
+          );
           const rawPosters = stateReq.result.postersByDate || {};
           const hydratedPosters = {};
           Object.keys(rawPosters).forEach((dateKey) => {
@@ -782,9 +816,8 @@ async function loadStateFromDB() {
                 if (!p || !p.id || dbDelSet.has(p.id)) return null;
                 if (p.isLocalAsset && !p.dataUrl) {
                   const cachedData = assetsMap.get(p.id);
-                  return cachedData
-                    ? { ...p, dataUrl: cachedData, isLocalAsset: undefined }
-                    : null;
+                  if (cachedData) return { ...p, dataUrl: cachedData, isLocalAsset: undefined };
+                  return canDriveRecover ? { ...p, isLocalAsset: undefined, isAssetRef: true } : null;
                 }
                 return p;
               })
@@ -801,9 +834,8 @@ async function loadStateFromDB() {
                 if (!r || !r.id || dbDelSet.has(r.id)) return null;
                 if (r.isLocalAsset && !r.dataUrl) {
                   const cachedData = assetsMap.get(r.id);
-                  return cachedData
-                    ? { ...r, dataUrl: cachedData, isLocalAsset: undefined }
-                    : null;
+                  if (cachedData) return { ...r, dataUrl: cachedData, isLocalAsset: undefined };
+                  return canDriveRecover ? { ...r, isLocalAsset: undefined, isAssetRef: true } : null;
                 }
                 return r;
               })
@@ -815,37 +847,26 @@ async function loadStateFromDB() {
           appState.leaders = (stateReq.result.leaders || []).map((l) => {
             if (!l) return l;
             const copy = { ...l };
-            if (copy.png1Id && dbDelSet.has(copy.png1Id)) {
-              copy.png1 = null;
-              copy.png1Id = null;
-            } else if (copy.png1 === "__LOCAL_ASSET__" && copy.png1Id) {
-              copy.png1 = assetsMap.get(copy.png1Id) || null;
-            }
-            if (copy.png2Id && dbDelSet.has(copy.png2Id)) {
-              copy.png2 = null;
-              copy.png2Id = null;
-            } else if (copy.png2 === "__LOCAL_ASSET__" && copy.png2Id) {
-              copy.png2 = assetsMap.get(copy.png2Id) || null;
-            }
-            if (copy.reel1PngId && dbDelSet.has(copy.reel1PngId)) {
-              copy.reel1Png = null;
-              copy.reel1PngId = null;
-            } else if (copy.reel1Png === "__LOCAL_ASSET__" && copy.reel1PngId) {
-              copy.reel1Png = assetsMap.get(copy.reel1PngId) || null;
-            }
-            if (copy.reel2PngId && dbDelSet.has(copy.reel2PngId)) {
-              copy.reel2Png = null;
-              copy.reel2PngId = null;
-            } else if (copy.reel2Png === "__LOCAL_ASSET__" && copy.reel2PngId) {
-              copy.reel2Png = assetsMap.get(copy.reel2PngId) || null;
-            }
+            ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+              const idKey = `${pk}Id`;
+              if (copy[idKey] && dbDelSet.has(copy[idKey])) {
+                copy[pk] = null;
+                copy[idKey] = null;
+              } else if (copy[pk] === "__LOCAL_ASSET__" && copy[idKey]) {
+                copy[pk] = assetsMap.get(copy[idKey]) || (canDriveRecover ? "__ASSET_REF__" : null);
+              } else if (!copy[pk] && copy[idKey]) {
+                copy[pk] = assetsMap.get(copy[idKey]) || (canDriveRecover ? "__ASSET_REF__" : null);
+              }
+            });
             if (copy.bill && copy.bill.id && dbDelSet.has(copy.bill.id)) {
               copy.bill = null;
             } else if (copy.bill && copy.bill.isLocalAsset && !copy.bill.dataUrl) {
               const billData = assetsMap.get(copy.bill.id);
               copy.bill = billData
                 ? { ...copy.bill, dataUrl: billData, isLocalAsset: undefined }
-                : null;
+                : canDriveRecover && copy.bill.id
+                  ? { ...copy.bill, isLocalAsset: undefined, isAssetRef: true }
+                  : null;
             }
             if (copy.reel && copy.reel.id && dbDelSet.has(copy.reel.id)) {
               copy.reel = null;
@@ -853,7 +874,9 @@ async function loadStateFromDB() {
               const reelData = assetsMap.get(copy.reel.id);
               copy.reel = reelData
                 ? { ...copy.reel, dataUrl: reelData, isLocalAsset: undefined }
-                : null;
+                : canDriveRecover && copy.reel.id
+                  ? { ...copy.reel, isLocalAsset: undefined, isAssetRef: true }
+                  : null;
             }
             if (copy.reel1 && copy.reel1.id && dbDelSet.has(copy.reel1.id)) {
               copy.reel1 = null;
@@ -861,7 +884,9 @@ async function loadStateFromDB() {
               const r1Data = assetsMap.get(copy.reel1.id);
               copy.reel1 = r1Data
                 ? { ...copy.reel1, dataUrl: r1Data, isLocalAsset: undefined }
-                : null;
+                : canDriveRecover && copy.reel1.id
+                  ? { ...copy.reel1, isLocalAsset: undefined, isAssetRef: true }
+                  : null;
             }
             if (!copy.reel1 && copy.reel) copy.reel1 = copy.reel;
             if (copy.reel2 && copy.reel2.id && dbDelSet.has(copy.reel2.id)) {
@@ -870,7 +895,9 @@ async function loadStateFromDB() {
               const r2Data = assetsMap.get(copy.reel2.id);
               copy.reel2 = r2Data
                 ? { ...copy.reel2, dataUrl: r2Data, isLocalAsset: undefined }
-                : null;
+                : canDriveRecover && copy.reel2.id
+                  ? { ...copy.reel2, isLocalAsset: undefined, isAssetRef: true }
+                  : null;
             }
             return copy;
           });
@@ -1044,19 +1071,39 @@ function saveStateToDB() {
     return copy;
   });
 
+  const isClientCtx = Boolean(activeClientLeaderId) && !isAdminUnlocked();
   const compactSnapshot = {
     postersByDate: compactPosters,
     reelsByDate: compactReels,
-    leaders: compactLeaders,
+    leaders: isClientCtx
+      ? compactLeaders
+          .filter((l) => l && (l.id === activeClientLeaderId || String(l.number) === String(activeClientLeaderId)))
+          .map((l) => ({ ...l, phone: "", portalPassword: "", customShareLink: "" }))
+      : compactLeaders,
     deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500),
     deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-500),
     updatedAt: Date.now(),
   };
 
+  // Never store plaintext passwords or personal phone/address numbers in unencrypted localStorage backups
+  const redactedMetaBackup = {
+    ...compactSnapshot,
+    leaders: (compactSnapshot.leaders || []).map((l) =>
+      l
+        ? {
+            ...l,
+            phone: "",
+            address: "",
+            portalPassword: "",
+          }
+        : l,
+    ),
+  };
+
   try {
     localStorage.setItem(
       "osca_state_meta_backup",
-      JSON.stringify(compactSnapshot),
+      JSON.stringify(redactedMetaBackup),
     );
   } catch (err) {}
 
@@ -1449,25 +1496,25 @@ function getLeaderAssetDate(leader, slotKey) {
   if (slotKey === "reel1Png") {
     return (
       leader.reel1PngDate ||
-      extractDateStrFromAssetOrTs(leader.reel1PngId, leader.updatedAt)
+      extractDateStrFromAssetOrTs(leader.reel1PngId, 0)
     );
   }
   if (slotKey === "reel2Png") {
     return (
       leader.reel2PngDate ||
-      extractDateStrFromAssetOrTs(leader.reel2PngId, leader.updatedAt)
+      extractDateStrFromAssetOrTs(leader.reel2PngId, 0)
     );
   }
   if (slotKey === "png1") {
     return (
       leader.png1Date ||
-      extractDateStrFromAssetOrTs(leader.png1Id, leader.updatedAt)
+      extractDateStrFromAssetOrTs(leader.png1Id, 0)
     );
   }
   if (slotKey === "png2") {
     return (
       leader.png2Date ||
-      extractDateStrFromAssetOrTs(leader.png2Id, leader.updatedAt)
+      extractDateStrFromAssetOrTs(leader.png2Id, 0)
     );
   }
   return "";
@@ -1605,18 +1652,7 @@ function deleteAllLibraryItemsForSelectedDate() {
     if (l.reel2 && getLeaderAssetDate(l, "reel2") === targetDate) {
       matchingLeaderOps.push({ leader: l, slot: "reel2", id: l.reel2.id });
     }
-    if (l.png1 && getLeaderAssetDate(l, "png1") === targetDate) {
-      matchingLeaderOps.push({ leader: l, slot: "png1", id: l.png1Id });
-    }
-    if (l.png2 && getLeaderAssetDate(l, "png2") === targetDate) {
-      matchingLeaderOps.push({ leader: l, slot: "png2", id: l.png2Id });
-    }
-    if (l.reel1Png && getLeaderAssetDate(l, "reel1Png") === targetDate) {
-      matchingLeaderOps.push({ leader: l, slot: "reel1Png", id: l.reel1PngId });
-    }
-    if (l.reel2Png && getLeaderAssetDate(l, "reel2Png") === targetDate) {
-      matchingLeaderOps.push({ leader: l, slot: "reel2Png", id: l.reel2PngId });
-    }
+    // Note: Permanent Leader PNG Frames (png1/png2/reel1Png/reel2Png) are NEVER wiped by deleting a calendar date's posters/reels!
   });
 
   const totalCount =
@@ -2703,10 +2739,16 @@ function buildReadOnlyLeaderCardHtml(leader, activePosterSrc, totalSlides) {
         </div>
         ${
           anyTodayReel
-            ? `<button type="button" onclick="downloadBothLeaderReelsHQ('${leader.id}')"
-                 class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
-                 <i class="fa-solid fa-gem"></i> Download Both HQ MP4
-               </button>`
+            ? `<div class="grid grid-cols-2 sm:flex items-center gap-2">
+                 <button type="button" onclick="downloadBothLeaderReelsNormal('${leader.id}')"
+                   class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition">
+                   <i class="fa-solid fa-download text-cyan-400"></i> Normal Both MP4
+                 </button>
+                 <button type="button" onclick="downloadBothLeaderReelsHQ('${leader.id}')"
+                   class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
+                   <i class="fa-solid fa-gem"></i> Highest Both MP4
+                 </button>
+               </div>`
             : ""
         }
       </div>
@@ -2738,8 +2780,6 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
         (leader.bill.dataUrl || "").startsWith("data:application/pdf")),
   );
   const billHref = billReady ? getRenderSrc(leader.bill.dataUrl) : "";
-  const activeBothShort =
-    downloadQualityScale === "hq" ? "HQ Both" : `${downloadQualityScale}x Both`;
   return `
     <article id="card-${leader.id}" data-leader-number="${leader.number}"
       class="leader-card glass-card rounded-2xl shadow-lg border ${isDeleted ? "border-red-500/40 bg-red-950/20" : "border-slate-800"} overflow-hidden transition-all">
@@ -2947,24 +2987,21 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
           <i class="fa-solid fa-images text-cyan-400"></i> PNG Frame 1 &amp; Frame 2
         </span>
         <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-          <label class="app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
+          <label class="col-span-2 sm:col-span-1 app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
             <i class="fa-solid fa-cloud-arrow-up"></i>
             <span>Upload Both (1 &amp; 2)</span>
             <input type="file" accept="image/png,image/*" multiple class="hidden" onchange="handleLeaderBothPngUpload(event, '${leader.id}')" />
           </label>
-          <button onclick="downloadBothLeaderFramesHD('${leader.id}')"
-            class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
-            <i class="fa-solid fa-download"></i>
-            <span class="dynamic-dl-both-label">${activeBothShort}${downloadEnhanceEnabled ? " ✨" : ""}</span>
+          <button type="button" onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 1, enhance: false })"
+            class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition">
+            <i class="fa-solid fa-download text-cyan-400"></i>
+            <span>Normal Both</span>
           </button>
-          <div class="col-span-2 sm:col-span-1 flex items-center justify-end gap-1">
-            <button onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 2, enhance: true })"
-              title="Download Both Frames in Enhanced 2x Ultra HD"
-              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-bold transition">2x Both</button>
-            <button onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 'hq', enhance: true })"
-              title="Download Both Frames in Highest Quality (Up to 10 MB PNG)"
-              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold transition">High Quality Both</button>
-          </div>
+          <button type="button" onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 'hq', enhance: true })"
+            class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
+            <i class="fa-solid fa-gem"></i>
+            <span>Highest Both</span>
+          </button>
         </div>
       </div>
 
@@ -3139,29 +3176,23 @@ function renderPngFrameCard(
         </button>
       </div>
 
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <label class="cursor-pointer flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition text-center">
+      <div class="mt-3 space-y-2">
+        <label class="app-tap w-full cursor-pointer flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition text-center">
           <i class="fa-solid fa-image text-cyan-400"></i>
           <span>${pngData ? "Change PNG" : "Upload PNG"}</span>
           <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
         </label>
 
-        <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}')"
-          class="app-tap flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
-          <i class="fa-solid fa-download"></i>
-          <span class="dynamic-dl-label">${downloadQualityScale === "hq" ? "Download HQ" : `Download ${downloadQualityScale}x`}${downloadEnhanceEnabled ? " ✨" : ""}</span>
-        </button>
-      </div>
-
-      <div class="mt-1.5 grid grid-cols-2 gap-1.5">
-        <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 2, enhance: true })"
-          class="app-tap py-1.5 px-2 rounded-lg bg-slate-800/90 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-400/40 text-slate-200 text-[11px] font-bold transition">
-          <i class="fa-solid fa-wand-magic-sparkles text-emerald-400 mr-1"></i> 2x Ultra HD
-        </button>
-        <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })"
-          class="app-tap py-1.5 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-bold transition">
-          <i class="fa-solid fa-gem text-cyan-300 mr-1"></i> High Quality (10 MB)
-        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })"
+            class="app-tap py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-download text-cyan-400"></i> Download Normal
+          </button>
+          <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })"
+            class="app-tap py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-xs">
+            <i class="fa-solid fa-gem"></i> Download Highest
+          </button>
+        </div>
       </div>
 
       <div class="mt-2 flex items-center gap-1.5">
@@ -3318,18 +3349,24 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
         </label>
       </div>
 
-      <button type="button" onclick="downloadLeaderReelSlotHQ('${leader.id}', '${slotKey}')"
-        class="app-tap mt-2 w-full py-2.5 px-3 rounded-xl ${videoReady ? "bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold shadow-xs" : "bg-slate-800/80 text-slate-400 border border-slate-700 font-semibold"} text-xs transition flex items-center justify-center gap-1.5">
-        <i class="fa-solid fa-gem"></i>
-        <span>${pngReady && videoReady ? "Download HQ MP4 (Video + PNG)" : "Download High Quality MP4"}</span>
-      </button>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <button type="button" onclick="downloadLeaderReelSlotNormal('${leader.id}', '${slotKey}')"
+          class="app-tap py-2 px-3 rounded-xl ${videoReady ? "bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-download text-cyan-400"></i> Normal MP4
+        </button>
+        <button type="button" onclick="downloadLeaderReelSlotHQ('${leader.id}', '${slotKey}')"
+          class="app-tap py-2 px-3 rounded-xl ${videoReady ? "bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold shadow-xs" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-gem"></i>
+          <span>${pngReady && videoReady ? "Highest (Video+PNG)" : "Highest MP4"}</span>
+        </button>
+      </div>
       <p id="reel-dl-status-${leader.id}-${slotKey}" class="text-[10px] text-slate-400 text-center mt-1 truncate min-h-[14px]">
         ${
           videoReady
             ? `${escapeHtml(activeVideo.name || "Reel_4x5.mp4")}${pngReady ? " + PNG Overlay Ready" : ""}`
             : pngReady
               ? "PNG Overlay ready — upload MP4 video above"
-              : "1080×1350 (4:5 Size) • High Quality MP4"
+              : "1080×1350 (4:5 Size) • Normal &amp; Highest MP4"
         }
       </p>
 
@@ -3360,16 +3397,21 @@ function renderLeaderReelSection(leader) {
             : `<span class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold uppercase">4:5 REEL EMPTY</span>`
         }
       </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        <label class="app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
+      <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <label class="col-span-2 sm:col-span-1 app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
           <i class="fa-solid fa-cloud-arrow-up"></i>
           <span>Upload Both MP4s (1 &amp; 2)</span>
           <input type="file" accept="video/mp4,video/quicktime,video/*" multiple class="hidden" onchange="handleLeaderBothReelUpload(event, '${leader.id}')" />
         </label>
+        <button type="button" onclick="downloadBothLeaderReelsNormal('${leader.id}')"
+          class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition">
+          <i class="fa-solid fa-download text-cyan-400"></i>
+          <span>Normal Both MP4</span>
+        </button>
         <button type="button" onclick="downloadBothLeaderReelsHQ('${leader.id}')"
-          class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
+          class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
           <i class="fa-solid fa-gem"></i>
-          <span>Download Both HQ MP4</span>
+          <span>Highest Both MP4</span>
         </button>
       </div>
     </div>
@@ -3986,6 +4028,21 @@ async function downloadLeaderReelSlotHQ(leaderId, slotKey = "reel1") {
   }
 }
 
+async function downloadBothLeaderReelsNormal(leaderId) {
+  const leader = appState.leaders.find((l) => l.id === leaderId);
+  if (!leader) return;
+  const slots = [];
+  if (getEffectiveReelVideoForSlot(leader, "reel1").reel) slots.push("reel1");
+  if (getEffectiveReelVideoForSlot(leader, "reel2").reel) slots.push("reel2");
+  if (!slots.length) {
+    showToast("Upload MP4 video in Reel 1 or Reel 2 first.", "info");
+    return;
+  }
+  for (const s of slots) {
+    await downloadLeaderReelSlotNormal(leaderId, s);
+  }
+}
+
 async function downloadBothLeaderReelsHQ(leaderId) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
@@ -4008,6 +4065,11 @@ function downloadLeaderReelMp4(leaderId) {
 function downloadClientReelMp4() {
   if (!activeClientLeaderId) return;
   return downloadLeaderReelSlotHQ(activeClientLeaderId, "reel1");
+}
+
+function downloadBothClientReelsNormal() {
+  if (!activeClientLeaderId) return;
+  return downloadBothLeaderReelsNormal(activeClientLeaderId);
 }
 
 function downloadBothClientReelsHQ() {
@@ -4100,16 +4162,23 @@ function toggleLeaderCardPassword(leaderId) {
 }
 
 function generateLeaderPortalPassword(leaderId) {
-  const pin = String(Math.floor(100000 + Math.random() * 900000));
+  let pin = "";
+  if (window.crypto && window.crypto.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    pin = String(100000 + (arr[0] % 900000));
+  } else {
+    pin = String(Math.floor(100000 + Math.random() * 900000));
+  }
   const inp = document.getElementById(`leader-pw-${leaderId}`);
   if (inp) {
     inp.value = pin;
-    inp.type = "text";
+    inp.type = "password";
     const icon = document.getElementById(`leader-pw-eye-${leaderId}`);
-    if (icon) icon.className = "fa-regular fa-eye-slash";
+    if (icon) icon.className = "fa-regular fa-eye";
   }
   updateLeaderPersonalField(leaderId, "portalPassword", pin, inp);
-  showToast(`Generated Portal Password for #${leaderId}: ${pin}`, "info");
+  showToast("Generated secure Portal PIN (tap eye icon to view).", "info");
 }
 
 async function saveLeaderDetails(leaderId) {
@@ -4143,7 +4212,7 @@ async function saveLeaderDetails(leaderId) {
   renderSavedLibrary();
   if (appState.gdriveUrl) syncNowToCloud(false);
   showToast(
-    `Saved #${leader.number} (${leader.name})${leader.portalPassword ? ` • Portal PIN: ${leader.portalPassword}` : ""}! Link uses leader's name.`,
+    `Saved #${leader.number} (${leader.name})${leader.portalPasswordHash ? " • Password Protected" : ""}!`,
     "success",
   );
 }
@@ -5549,6 +5618,12 @@ function closeBillCustomizerModal() {
   if (!modal) return;
   modal.classList.add("hidden");
   modal.classList.remove("flex");
+  activeBillLeaderId = null;
+  const thumbEl = document.getElementById("bill-cust-source-thumb");
+  if (thumbEl) {
+    thumbEl.src = "";
+    thumbEl.classList.add("hidden");
+  }
 }
 
 async function handleBillCustomizerPhotoPick(event) {
@@ -5884,86 +5959,42 @@ function formatExportByteSize(bytes) {
     : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`;
 }
 
-function getDownloadQualityLabel(
-  scale = downloadQualityScale,
-  enhance = downloadEnhanceEnabled,
-) {
+function getDownloadQualityLabel(scale = downloadQualityScale) {
   const mode = normalizeQualityMode(scale);
-  const dims =
-    mode === "hq"
-      ? "High Quality (Max 10 MB • 3240×4050)"
-      : mode === 2
-        ? "2x Ultra HD (2160×2700)"
-        : "1x Standard HD (1080×1350)";
-  return `${dims} • ${enhance ? "Clarity Enhance ON" : "Standard Smooth"}`;
+  return mode === "hq"
+    ? "Highest Quality (Max 10 MB • 3240×4050)"
+    : "Normal Quality (1080×1350 Standard HD)";
 }
 
 function syncDownloadQualityControlsUI() {
-  const isTwoOptionLeaderView = Boolean(
-    activeClientLeaderId || isLeaderDirectoryReadOnly,
-  );
-  const rawMode = normalizeQualityMode(downloadQualityScale);
-  const activeMode =
-    isTwoOptionLeaderView && rawMode === 2 ? "hq" : rawMode;
-  const specText = isTwoOptionLeaderView
-    ? activeMode === "hq"
-      ? "Highest Quality (Max 10 MB • 3240×4050 Ultra Crisp)"
-      : "Normal Quality (1080×1350 Standard HD)"
-    : getDownloadQualityLabel(activeMode, downloadEnhanceEnabled);
+  const activeMode = normalizeQualityMode(downloadQualityScale);
+  const specText = getDownloadQualityLabel(activeMode);
   document.querySelectorAll(".admin-quality-spec").forEach((el) => {
     el.textContent = specText;
   });
   document.querySelectorAll(".quality-scale-btn").forEach((btn) => {
     const btnMode = normalizeQualityMode(btn.getAttribute("data-quality-btn"));
     const active = btnMode === activeMode;
-    const isAdminOnly = btn.classList.contains("admin-only-quality-btn");
-    btn.className = `${isAdminOnly ? "admin-only-quality-btn " : ""}${isAdminOnly && isLeaderDirectoryReadOnly ? "hidden " : ""}quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-[11px] sm:text-xs font-bold border transition ${
+    btn.className = `quality-scale-btn app-tap px-3 py-1.5 rounded-xl sm:rounded-lg text-[11px] sm:text-xs font-bold border transition ${
       active
         ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs font-extrabold"
         : "bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800"
     }`;
-  });
-  document.querySelectorAll(".enhance-toggle-btn").forEach((btn) => {
-    const isAdminOnly = btn.classList.contains("admin-only-quality-btn");
-    btn.className = `${isAdminOnly ? "admin-only-quality-btn " : ""}${isAdminOnly && isLeaderDirectoryReadOnly ? "hidden " : ""}enhance-toggle-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-[11px] sm:text-xs font-bold border transition ${
-      downloadEnhanceEnabled
-        ? "bg-cyan-400 text-slate-950 border-cyan-300 shadow-xs font-extrabold"
-        : "bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800"
-    }`;
-    btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Enhance: ${downloadEnhanceEnabled ? "ON" : "OFF"}`;
-  });
-
-  const sparkle = downloadEnhanceEnabled ? " ✨" : "";
-  const shortTag = activeMode === "hq" ? "Highest" : activeMode === 1 ? "Normal" : `${activeMode}x`;
-  document.querySelectorAll(".dynamic-dl-label").forEach((el) => {
-    el.textContent = `Download ${shortTag}${sparkle}`;
-  });
-  document.querySelectorAll(".dynamic-dl-both-label").forEach((el) => {
-    el.textContent = `${shortTag} Both${sparkle}`;
   });
 }
 
 function setDownloadQualityScale(scale) {
   const normalized = normalizeQualityMode(scale);
   downloadQualityScale = normalized;
+  downloadEnhanceEnabled = normalized === "hq";
   localStorage.setItem("osca_download_quality_scale", String(normalized));
+  localStorage.setItem("osca_download_enhance", downloadEnhanceEnabled ? "1" : "0");
   syncDownloadQualityControlsUI();
   showToast(`Download quality set to ${getDownloadQualityLabel()}`, "info");
 }
 
 function toggleDownloadEnhance() {
-  downloadEnhanceEnabled = !downloadEnhanceEnabled;
-  localStorage.setItem(
-    "osca_download_enhance",
-    downloadEnhanceEnabled ? "1" : "0",
-  );
-  syncDownloadQualityControlsUI();
-  showToast(
-    downloadEnhanceEnabled
-      ? "Clarity & Edge Enhance ON for downloads!"
-      : "Clarity & Edge Enhance turned OFF.",
-    "info",
-  );
+  setDownloadQualityScale(downloadQualityScale === "hq" ? 1 : "hq");
 }
 
 function computeSafeExportDimensions(
@@ -6382,11 +6413,11 @@ async function downloadCompositeHD(
       ? normalizeQualityMode(options.scale)
       : normalizeQualityMode(downloadQualityScale);
   const enhance =
-    options.enhance !== undefined ? Boolean(options.enhance) : downloadEnhanceEnabled;
+    options.enhance !== undefined ? Boolean(options.enhance) : mode === "hq";
 
   try {
     showToast(
-      `Enhancing & preparing ${mode === "hq" ? "High Quality (Max 10 MB)" : `${mode}x`} ${enhance ? "Clarity " : ""}PNG poster...`,
+      `Preparing ${mode === "hq" ? "Highest Quality (Max 10 MB)" : "Normal Quality (1080×1350)"} PNG poster...`,
       "info",
     );
     const exp = await renderCompositeExport(leader, slotKey, chosenPoster, {
@@ -6396,7 +6427,7 @@ async function downloadCompositeHD(
     triggerBlobDownload(exp.blob, buildExportFilename(leader, slotKey, idx, exp));
     const sizeLabel = formatExportByteSize(exp.blob.size);
     showToast(
-      `Downloaded ${exp.scale === "hq" ? "High Quality" : `${exp.scale}x`} (${exp.width}×${exp.height} • ${sizeLabel}) ${exp.enhanced ? "Enhanced " : ""}PNG!`,
+      `Downloaded ${exp.scale === "hq" ? "Highest Quality" : "Normal Quality"} (${exp.width}×${exp.height} • ${sizeLabel}) PNG!`,
       "success",
     );
   } catch (err) {
@@ -6427,7 +6458,7 @@ async function downloadBothLeaderFramesHD(
       ? normalizeQualityMode(options.scale)
       : normalizeQualityMode(downloadQualityScale);
   const enhance =
-    options.enhance !== undefined ? Boolean(options.enhance) : downloadEnhanceEnabled;
+    options.enhance !== undefined ? Boolean(options.enhance) : mode === "hq";
 
   const slots = [];
   if (leader.png1) slots.push("png1");
@@ -6436,7 +6467,7 @@ async function downloadBothLeaderFramesHD(
 
   try {
     showToast(
-      `Enhancing & preparing ${slots.length === 2 ? "Frame 1 & 2" : "Frame 1"} in ${mode === "hq" ? "High Quality (Max 10 MB)" : `${mode}x HD`}...`,
+      `Preparing ${slots.length === 2 ? "Frame 1 & 2" : "Frame 1"} in ${mode === "hq" ? "Highest Quality (Max 10 MB)" : "Normal Quality (1080×1350)"}...`,
       "info",
     );
     const exportsList = await Promise.all(
@@ -6458,11 +6489,11 @@ async function downloadBothLeaderFramesHD(
     });
     const firstExp = exportsList[0];
     const sizeLabel = formatExportByteSize(firstExp.blob.size);
-    const modePrefix = firstExp.scale === "hq" ? "High Quality" : `${firstExp.scale}x`;
+    const modePrefix = firstExp.scale === "hq" ? "Highest Quality" : "Normal Quality";
     showToast(
       slots.length === 2
         ? `Downloaded both frames in ${modePrefix} (${firstExp.width}×${firstExp.height} • ${sizeLabel})!`
-        : `Downloaded ${modePrefix} (${firstExp.width}×${firstExp.height} • ${sizeLabel}) HD PNG!`,
+        : `Downloaded ${modePrefix} (${firstExp.width}×${firstExp.height} • ${sizeLabel}) PNG!`,
       "success",
     );
   } catch (err) {
@@ -6570,13 +6601,27 @@ function jumpToFirstSearchResult() {
 function hydrateSingleLeaderOnDemand(leaderId) {
   if (!appState.gdriveUrl) return;
   const leader = appState.leaders.find((l) => l.id === leaderId);
-  if (!leader) return;
+  if (!leader || isLeaderMarkedDeleted(leader)) return;
+  const delSet = new Set(appState.deletedAssetIds || []);
   const tasks = [];
-  if (leader.png1 === "__ASSET_REF__" && leader.png1Id)
-    tasks.push({ slot: "png1", assetId: leader.png1Id });
-  if (leader.png2 === "__ASSET_REF__" && leader.png2Id)
-    tasks.push({ slot: "png2", assetId: leader.png2Id });
-  if (leader.bill && leader.bill.isAssetRef && leader.bill.id) {
+  ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+    const vid = leader[`${pk}Id`];
+    if (vid && !delSet.has(vid) && !isLoadedAssetValue(leader[pk])) {
+      tasks.push({ slot: pk, assetId: vid });
+    }
+  });
+  ["reel1", "reel2"].forEach((rk) => {
+    const rObj = getLeaderReelSlotData(leader, rk);
+    if (rObj && rObj.id && !delSet.has(rObj.id) && !isLoadedAssetValue(rObj.dataUrl)) {
+      tasks.push({ slot: rk, assetId: rObj.id, billMeta: rObj });
+    }
+  });
+  if (
+    leader.bill &&
+    leader.bill.id &&
+    !delSet.has(leader.bill.id) &&
+    !isLoadedAssetValue(leader.bill.dataUrl)
+  ) {
     tasks.push({
       slot: "bill",
       assetId: leader.bill.id,
@@ -7224,6 +7269,11 @@ function closeShareModal() {
   const modal = document.getElementById("share-modal");
   modal.classList.add("hidden");
   modal.classList.remove("flex");
+  activeShareLeaderId = null;
+  const linkInp = document.getElementById("share-link-input");
+  const msgInp = document.getElementById("share-message-input");
+  if (linkInp) linkInp.value = "";
+  if (msgInp) msgInp.value = "";
 }
 
 function copyShareLink() {
@@ -7359,6 +7409,12 @@ function submitClientPortalPassword(event) {
     sessionStorage.setItem(`osca_client_auth_${leader.id}`, expectedHash);
     if (errorEl) errorEl.classList.add("hidden");
     if (input) input.value = "";
+    if (appState.gdriveUrl) {
+      loadClientFastFromDrive(paramLeader, {
+        isBackground: true,
+        pwHash: expectedHash,
+      });
+    }
     enterClientSharedView(paramLeader);
     showToast("Leader Portal unlocked!", "success");
   } else {
@@ -7382,10 +7438,30 @@ function submitClientPortalPassword(event) {
   }
 }
 
+function scrubLockedClientDomContainers() {
+  ["client-frames-container", "client-all-today-grid", "client-reels-container", "client-daily-videos-container"].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (el) el.innerHTML = "";
+  });
+  const billMetaEl = document.getElementById("client-bill-meta-text");
+  const addrEl = document.getElementById("client-leader-address");
+  const phoneEl = document.getElementById("client-leader-phone");
+  if (billMetaEl) billMetaEl.textContent = "";
+  if (addrEl) {
+    addrEl.textContent = "";
+    addrEl.classList.add("hidden");
+  }
+  if (phoneEl) {
+    phoneEl.textContent = "";
+    phoneEl.classList.add("hidden");
+  }
+}
+
 function lockClientPortal() {
   if (!activeClientLeaderId) return;
   sessionStorage.removeItem(`osca_client_auth_${activeClientLeaderId}`);
   isPreviewingFromAdmin = false;
+  scrubLockedClientDomContainers();
   const params = new URLSearchParams(window.location.search);
   const leaderParam = params.get("leader") || activeClientLeaderId;
   enterClientSharedView(leaderParam);
@@ -7466,8 +7542,7 @@ function enterClientSharedView(leaderParam, options = {}) {
 
   if (!isClientPortalUnlocked(leader)) {
     if (activeContent) activeContent.classList.add("hidden");
-    if (framesEl) framesEl.innerHTML = "";
-    if (gridEl) gridEl.innerHTML = "";
+    scrubLockedClientDomContainers();
     if (clientBillSection) clientBillSection.classList.add("hidden");
     if (lockScreen) lockScreen.classList.remove("hidden");
     const lockNameEl = document.getElementById("client-lock-leader-name");
@@ -7709,16 +7784,16 @@ function enterClientSharedView(leaderParam, options = {}) {
                     ${hasR1Png ? `<img src="${r1PngSrc}" decoding="async" alt="Video PNG Overlay" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
                   </div>
                   <div class="grid ${hasR1Png ? "grid-cols-2" : "grid-cols-1"} gap-1.5">
+                    <button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'raw')" class="app-tap py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1">
+                      <i class="fa-solid fa-download text-cyan-400"></i> Normal MP4
+                    </button>
                     ${
                       hasR1Png
                         ? `<button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'reel1')" class="app-tap py-2 px-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[11px] font-extrabold transition flex items-center justify-center gap-1">
-                             <i class="fa-solid fa-gem"></i> Video + PNG
+                             <i class="fa-solid fa-gem"></i> Highest (Video+PNG)
                            </button>`
                         : ""
                     }
-                    <button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'raw')" class="app-tap py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1">
-                      <i class="fa-solid fa-download text-cyan-400"></i> ${hasR1Png ? "Raw MP4" : "Download HQ MP4"}
-                    </button>
                   </div>
                   <p id="client-daily-vid-status-${vr.id}" class="text-[10px] text-slate-400 truncate text-center">
                     ${escapeHtml(vr.name || "Today_4x5_Reel.mp4")}
@@ -7758,18 +7833,24 @@ function enterClientSharedView(leaderParam, options = {}) {
   ]
     .map((slotKey, idx) => {
       const pngData = leader[slotKey];
+      const pngId = leader[`${slotKey}Id`];
       const pngReady = isLoadedAssetValue(pngData);
+      const pngPending =
+        !pngReady &&
+        (pngData === "__ASSET_REF__" ||
+          pngData === "__LOCAL_ASSET__" ||
+          Boolean(pngId && !(appState.deletedAssetIds || []).includes(pngId)));
       const pngSrc = pngReady ? getRenderSrc(pngData) : "";
       return `
       <div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col">
         <div class="flex items-center justify-between mb-3 gap-2">
           <span class="font-display font-bold text-sm text-white flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : "bg-amber-400"}"></span>
+            <span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
             PNG Frame ${idx + 1}
           </span>
           <div class="flex items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold">
-              ${pngReady ? "Frame Ready" : "No Frame"}
+            <span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold">
+              ${pngReady ? "Frame Ready" : pngPending ? "Loading PNG..." : "No Frame"}
             </span>
             <span class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
               ${(slideIndex % todaysPosters.length) + 1}/${todaysPosters.length}
@@ -7782,7 +7863,11 @@ function enterClientSharedView(leaderParam, options = {}) {
           ${
             pngReady
               ? `<img src="${pngSrc}" decoding="async" alt="Leader Frame" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
-              : ""
+              : pngPending
+                ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2 text-center border border-sky-400/30">
+                     <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading PNG Frame ${idx + 1} from Drive...</p>
+                   </div>`
+                : ""
           }
           <button onclick="manualSlidePoster(-1)" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center">
             <i class="fa-solid fa-chevron-left"></i>
@@ -7795,11 +7880,11 @@ function enterClientSharedView(leaderParam, options = {}) {
         <div class="mt-3 grid grid-cols-2 gap-2">
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })"
             class="app-tap py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5">
-            <i class="fa-solid fa-download text-cyan-400"></i> Normal
+            <i class="fa-solid fa-download text-cyan-400"></i> Download Normal
           </button>
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })"
             class="app-tap py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 shadow">
-            <i class="fa-solid fa-gem"></i> Highest
+            <i class="fa-solid fa-gem"></i> Download Highest
           </button>
         </div>
       </div>
@@ -7925,6 +8010,9 @@ function enterClientSharedView(leaderParam, options = {}) {
 
   syncAutoSlideButtonsUI();
   syncDownloadQualityControlsUI();
+  if (appState.gdriveUrl) {
+    hydrateSingleLeaderOnDemand(leader.id);
+  }
   scheduleDeferredOscaWebsiteLoad();
 
   if (!options.preserveScroll) {
@@ -8610,8 +8698,41 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
           if (merged.reel2 && merged.reel2.id && deletedSet.has(merged.reel2.id)) {
             merged.reel2 = null;
           }
+          // Never drop local non-deleted PNG/Media slots that aren't present in stale remote state
+          ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+            const idKey = `${pk}Id`;
+            if (!merged[pk] && localL[pk] && (!localL[idKey] || !deletedSet.has(localL[idKey]))) {
+              merged[pk] = localL[pk];
+              merged[idKey] = localL[idKey] || merged[idKey] || null;
+              if (localL[`${pk}Date`]) merged[`${pk}Date`] = localL[`${pk}Date`];
+            }
+          });
           compactLeaders[i] = merged;
           needsBackgroundPull = true;
+        } else if (remoteL && !remoteL.isDeleted) {
+          // Local is newer (e.g. edited name/phone/bill), but rescue any non-deleted remote PNG/Reel/Bill missing locally
+          ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+            const idKey = `${pk}Id`;
+            if (!localL[pk] && !localL[idKey] && remoteL[pk] && (!remoteL[idKey] || !deletedSet.has(remoteL[idKey]))) {
+              localL[pk] = remoteL[pk];
+              localL[idKey] = remoteL[idKey] || null;
+              if (remoteL[`${pk}Date`]) localL[`${pk}Date`] = remoteL[`${pk}Date`];
+              needsBackgroundPull = true;
+            }
+          });
+          if (!localL.bill && remoteL.bill && (!remoteL.bill.id || !deletedSet.has(remoteL.bill.id))) {
+            localL.bill = remoteL.bill;
+            needsBackgroundPull = true;
+          }
+          if (!localL.reel1 && remoteL.reel1 && (!remoteL.reel1.id || !deletedSet.has(remoteL.reel1.id))) {
+            localL.reel1 = remoteL.reel1;
+            localL.reel = remoteL.reel1;
+            needsBackgroundPull = true;
+          }
+          if (!localL.reel2 && remoteL.reel2 && (!remoteL.reel2.id || !deletedSet.has(remoteL.reel2.id))) {
+            localL.reel2 = remoteL.reel2;
+            needsBackgroundPull = true;
+          }
         }
       });
     }
@@ -8852,6 +8973,31 @@ function upsertClientLeaderInState(remoteLeader) {
       String(l.number) === String(remoteLeader.number),
   );
   const prev = idx !== -1 ? appState.leaders[idx] : {};
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const pickLeaderSlotAsset = (slotProp) => {
+    const idProp = `${slotProp}Id`;
+    const rVal = remoteLeader[slotProp];
+    const rId = remoteLeader[idProp];
+    const pVal = prev[slotProp];
+    const pId = prev[idProp];
+    if (rId && delSet.has(rId)) return { val: null, id: null };
+    if (isLoadedAssetValue(rVal)) return { val: rVal, id: rId || pId || null };
+    if (rId && !delSet.has(rId)) {
+      if (isLoadedAssetValue(pVal) && pId === rId) return { val: pVal, id: pId };
+      return { val: "__ASSET_REF__", id: rId };
+    }
+    if (isLoadedAssetValue(pVal) && (!pId || !delSet.has(pId))) {
+      return { val: pVal, id: pId || null };
+    }
+    if (pId && !delSet.has(pId)) {
+      return { val: pVal || "__ASSET_REF__", id: pId };
+    }
+    return { val: null, id: null };
+  };
+  const mPng1 = pickLeaderSlotAsset("png1");
+  const mPng2 = pickLeaderSlotAsset("png2");
+  const mR1Png = pickLeaderSlotAsset("reel1Png");
+  const mR2Png = pickLeaderSlotAsset("reel2Png");
   const merged = {
     id: remoteLeader.id || prev.id || String(remoteLeader.number),
     number: remoteLeader.number || prev.number,
@@ -8874,34 +9020,18 @@ function upsertClientLeaderInState(remoteLeader) {
             ? sha256Hex(remoteLeader.portalPassword)
             : ""),
     customShareLink: remoteLeader.customShareLink || prev.customShareLink || "",
-    png1:
-      remoteLeader.png1 !== undefined ? remoteLeader.png1 : prev.png1 || null,
-    png1Id:
-      remoteLeader.png1Id !== undefined
-        ? remoteLeader.png1Id
-        : prev.png1Id || null,
-    png2:
-      remoteLeader.png2 !== undefined ? remoteLeader.png2 : prev.png2 || null,
-    png2Id:
-      remoteLeader.png2Id !== undefined
-        ? remoteLeader.png2Id
-        : prev.png2Id || null,
-    reel1Png:
-      remoteLeader.reel1Png !== undefined
-        ? remoteLeader.reel1Png
-        : prev.reel1Png || null,
-    reel1PngId:
-      remoteLeader.reel1PngId !== undefined
-        ? remoteLeader.reel1PngId
-        : prev.reel1PngId || null,
-    reel2Png:
-      remoteLeader.reel2Png !== undefined
-        ? remoteLeader.reel2Png
-        : prev.reel2Png || null,
-    reel2PngId:
-      remoteLeader.reel2PngId !== undefined
-        ? remoteLeader.reel2PngId
-        : prev.reel2PngId || null,
+    png1: mPng1.val,
+    png1Id: mPng1.id,
+    png1Date: remoteLeader.png1Date || prev.png1Date || "",
+    png2: mPng2.val,
+    png2Id: mPng2.id,
+    png2Date: remoteLeader.png2Date || prev.png2Date || "",
+    reel1Png: mR1Png.val,
+    reel1PngId: mR1Png.id,
+    reel1PngDate: remoteLeader.reel1PngDate || prev.reel1PngDate || "",
+    reel2Png: mR2Png.val,
+    reel2PngId: mR2Png.id,
+    reel2PngDate: remoteLeader.reel2PngDate || prev.reel2PngDate || "",
     reel:
       (remoteLeader.reel1 && remoteLeader.reel1.dataUrl && remoteLeader.reel1) ||
       (remoteLeader.reel && remoteLeader.reel.dataUrl && remoteLeader.reel) ||
@@ -8963,7 +9093,12 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
       urlParams.get("id") ||
       (matchedLocal && matchedLocal.id) ||
       leaderParam;
-    const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&id=${encodeURIComponent(driveLookupId)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1&t=${Date.now()}`;
+    const authPwHash =
+      options.pwHash ||
+      sessionStorage.getItem(`osca_client_auth_${driveLookupId}`) ||
+      (matchedLocal ? sessionStorage.getItem(`osca_client_auth_${matchedLocal.id}`) : "") ||
+      "";
+    const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&id=${encodeURIComponent(driveLookupId)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
     const data = await fetchJsonWithTimeout(
       fastUrl,
       { cache: "no-store" },
@@ -9010,6 +9145,14 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
     let extraPosterRefs = [];
 
     if (data.fastBundle) {
+      if (data.lockedByServer && data.leader) {
+        unmarkLeaderDeleted(data.leader.number || data.leader.id);
+        upsertClientLeaderInState(data.leader);
+        ensureLeaderSlots();
+        saveStateToDB();
+        enterClientSharedView(leaderParam, { preserveScroll: isBg });
+        return true;
+      }
       if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) {
         wipeLeaderSlotAsDeleted(
           leaderParam,
@@ -9045,7 +9188,27 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
         }
 
         unmarkLeaderDeleted(data.leader.number || data.leader.id);
-        upsertClientLeaderInState(data.leader);
+        const fastMerged = upsertClientLeaderInState(data.leader);
+        if (fastMerged) {
+          const fastAssetFetches = [];
+          ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+            const vid = data.leader[`${pk}Id`] || fastMerged[`${pk}Id`];
+            if (
+              vid &&
+              !deletedSet.has(vid) &&
+              (!isLoadedAssetValue(fastMerged[pk]) || fastMerged[`${pk}Id`] !== vid)
+            ) {
+              fastAssetFetches.push(
+                fetchDriveAsset(vid).then((url) => {
+                  if (url) applyLeaderAssetToMemory(fastMerged, pk, vid, url);
+                }),
+              );
+            }
+          });
+          if (fastAssetFetches.length > 0) {
+            await Promise.all(fastAssetFetches);
+          }
+        }
       } else if (deletedLeaderSet.has(cleanedParam)) {
         wipeLeaderSlotAsDeleted(cleanedParam, Date.now());
         ensureLeaderSlots();
@@ -9204,67 +9367,17 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
         : null;
 
       if (remoteLeader && mergedLeader) {
-        if (
-          remoteLeader.png1 === "__ASSET_REF__" &&
-          remoteLeader.png1Id &&
-          !deletedSet.has(remoteLeader.png1Id)
-        ) {
+        ["png1", "png2", "reel1Png", "reel2Png"].forEach((pk) => {
+          const vid = remoteLeader[`${pk}Id`] || mergedLeader[`${pk}Id`];
           if (
-            !mergedLeader.png1 ||
-            mergedLeader.png1Id !== remoteLeader.png1Id
+            vid &&
+            !deletedSet.has(vid) &&
+            (!isLoadedAssetValue(mergedLeader[pk]) ||
+              mergedLeader[`${pk}Id`] !== vid)
           ) {
             initialFetches.push(
-              fetchDriveAsset(remoteLeader.png1Id).then((url) => {
-                if (url)
-                  applyLeaderAssetToMemory(
-                    mergedLeader,
-                    "png1",
-                    remoteLeader.png1Id,
-                    url,
-                  );
-              }),
-            );
-          }
-        }
-        if (
-          remoteLeader.png2 === "__ASSET_REF__" &&
-          remoteLeader.png2Id &&
-          !deletedSet.has(remoteLeader.png2Id)
-        ) {
-          if (
-            !mergedLeader.png2 ||
-            mergedLeader.png2Id !== remoteLeader.png2Id
-          ) {
-            initialFetches.push(
-              fetchDriveAsset(remoteLeader.png2Id).then((url) => {
-                if (url)
-                  applyLeaderAssetToMemory(
-                    mergedLeader,
-                    "png2",
-                    remoteLeader.png2Id,
-                    url,
-                  );
-              }),
-            );
-          }
-        }
-        ["reel1Png", "reel2Png"].forEach((rpk) => {
-          if (
-            remoteLeader[rpk] === "__ASSET_REF__" &&
-            remoteLeader[`${rpk}Id`] &&
-            !deletedSet.has(remoteLeader[`${rpk}Id`]) &&
-            (!mergedLeader[rpk] ||
-              mergedLeader[`${rpk}Id`] !== remoteLeader[`${rpk}Id`])
-          ) {
-            initialFetches.push(
-              fetchDriveAsset(remoteLeader[`${rpk}Id`]).then((url) => {
-                if (url)
-                  applyLeaderAssetToMemory(
-                    mergedLeader,
-                    rpk,
-                    remoteLeader[`${rpk}Id`],
-                    url,
-                  );
+              fetchDriveAsset(vid).then((url) => {
+                if (url) applyLeaderAssetToMemory(mergedLeader, pk, vid, url);
               }),
             );
           }
@@ -9780,77 +9893,39 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
         const isPriorityLeader = idx < renderedLeaderLimit;
         const leaderMissingAssets = [];
 
-        let png1 = localIsNewer && prev.png1 ? prev.png1 : item.png1;
-        let png1Id = localIsNewer && prev.png1Id ? prev.png1Id : item.png1Id;
-        if (png1Id && deletedSet.has(png1Id)) {
-          png1 = null;
-          png1Id = null;
-        } else if (png1 === "__ASSET_REF__") {
-          if (prev.png1Id === png1Id && isLoadedAssetValue(prev.png1)) {
-            png1 = prev.png1;
-            syncedAssetIds.add(png1Id);
-          } else {
-            // Keep "__ASSET_REF__" until downloaded so syncNowToCloud never overwrites it with null
-            png1 = "__ASSET_REF__";
-            leaderMissingAssets.push({ slot: "png1", assetId: png1Id });
-          }
-        } else if (
-          !png1 &&
-          isLoadedAssetValue(prev.png1) &&
-          prev.png1Id &&
-          !deletedSet.has(prev.png1Id) &&
-          !syncedAssetIds.has(prev.png1Id)
-        ) {
-          png1 = prev.png1;
-          png1Id = prev.png1Id;
-        }
-
-        let png2 = localIsNewer && prev.png2 ? prev.png2 : item.png2;
-        let png2Id = localIsNewer && prev.png2Id ? prev.png2Id : item.png2Id;
-        if (png2Id && deletedSet.has(png2Id)) {
-          png2 = null;
-          png2Id = null;
-        } else if (png2 === "__ASSET_REF__") {
-          if (prev.png2Id === png2Id && isLoadedAssetValue(prev.png2)) {
-            png2 = prev.png2;
-            syncedAssetIds.add(png2Id);
-          } else {
-            png2 = "__ASSET_REF__";
-            leaderMissingAssets.push({ slot: "png2", assetId: png2Id });
-          }
-        } else if (
-          !png2 &&
-          isLoadedAssetValue(prev.png2) &&
-          prev.png2Id &&
-          !deletedSet.has(prev.png2Id) &&
-          !syncedAssetIds.has(prev.png2Id)
-        ) {
-          png2 = prev.png2;
-          png2Id = prev.png2Id;
-        }
-
-        const mergeReelPng = (prop) => {
+        const mergeCloudLeaderPngSlot = (prop) => {
           const idProp = `${prop}Id`;
-          let val = localIsNewer && prev[prop] ? prev[prop] : item[prop] || null;
+          let val = localIsNewer && isLoadedAssetValue(prev[prop]) ? prev[prop] : item[prop] || null;
           let vid = localIsNewer && prev[idProp] ? prev[idProp] : item[idProp] || null;
+          if (!vid && prev[idProp] && !deletedSet.has(prev[idProp])) {
+            vid = prev[idProp];
+          }
           if (vid && deletedSet.has(vid)) {
             return { val: null, vid: null };
           }
-          if (val === "__ASSET_REF__") {
-            if (prev[idProp] === vid && isLoadedAssetValue(prev[prop])) {
-              syncedAssetIds.add(vid);
-              return { val: prev[prop], vid };
+          if (val === "__ASSET_REF__" || val === "__LOCAL_ASSET__" || (!isLoadedAssetValue(val) && vid)) {
+            if (isLoadedAssetValue(prev[prop]) && (!vid || prev[idProp] === vid)) {
+              if (vid) syncedAssetIds.add(vid);
+              return { val: prev[prop], vid: prev[idProp] || vid };
             }
-            leaderMissingAssets.push({ slot: prop, assetId: vid });
-            return { val: "__ASSET_REF__", vid };
+            if (vid) {
+              leaderMissingAssets.push({ slot: prop, assetId: vid });
+              return { val: "__ASSET_REF__", vid };
+            }
           }
-          if (!val && isLoadedAssetValue(prev[prop]) && prev[idProp] && !deletedSet.has(prev[idProp]) && !syncedAssetIds.has(prev[idProp])) {
-            return { val: prev[prop], vid: prev[idProp] };
+          if (!val && isLoadedAssetValue(prev[prop]) && (!prev[idProp] || !deletedSet.has(prev[idProp]))) {
+            return { val: prev[prop], vid: prev[idProp] || null };
           }
-          return { val, vid };
+          return { val: val || null, vid: vid || null };
         };
-        const r1pMerged = mergeReelPng("reel1Png");
-        const r2pMerged = mergeReelPng("reel2Png");
+        const png1Merged = mergeCloudLeaderPngSlot("png1");
+        const png2Merged = mergeCloudLeaderPngSlot("png2");
+        const png1 = png1Merged.val;
+        const png1Id = png1Merged.vid;
+        const png2 = png2Merged.val;
+        const png2Id = png2Merged.vid;
+        const r1pMerged = mergeCloudLeaderPngSlot("reel1Png");
+        const r2pMerged = mergeCloudLeaderPngSlot("reel2Png");
 
         const mergeReelSlot = (rk) => {
           const prevSlot = rk === "reel1" ? prev.reel1 || prev.reel : prev.reel2;
@@ -10116,7 +10191,7 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
           const bRes = await runWithConcurrency(
             backgroundLeaderBundles,
             2,
-            (b) => executeLeaderBundle(b, false),
+            (b) => executeLeaderBundle(b, true),
           );
           if (bRes.some(Boolean)) bgUpdated = true;
         }
@@ -10382,7 +10457,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const sharedLeaderParam = params.get("leader");
   const viewModeParam = params.get("view");
 
-  if (urlGdrive && !sharedLeaderParam && viewModeParam !== "leaders") {
+  if (urlGdrive) {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("gdrive");
     window.history.replaceState({}, "", cleanUrl.toString());
@@ -10400,7 +10475,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       ),
     );
     const hasCachedFrames = Boolean(
-      resolved && (resolved.png1 || resolved.png2),
+      resolved &&
+        (isLoadedAssetValue(resolved.png1) || isLoadedAssetValue(resolved.png2)),
     );
 
     if (

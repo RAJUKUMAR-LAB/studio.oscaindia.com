@@ -27,9 +27,9 @@
   ],
   "shortcuts": [
     {
-      "name": "All 500 Leaders Directory",
-      "short_name": "Leaders",
-      "description": "Open the numbered #1-#500 Leaders Directory",
+      "name": "Leader View (Current Day)",
+      "short_name": "Leader View",
+      "description": "View & download today's Posters, MP4 Reels & Official Bill PDFs (Read-Only)",
       "url": "./?view=leaders",
       "icons": [
         {

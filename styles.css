@@ -29,6 +29,7 @@ html.admin-locked:not(.is-client-link) #admin-lock-screen {
 }
 
 :root {
+  color-scheme: dark;
   --bg-deep: #070a12;
   --bg-panel: #0a0f1c;
   --bg-card: rgba(14, 21, 38, 0.85);
@@ -39,6 +40,8 @@ html.admin-locked:not(.is-client-link) #admin-lock-screen {
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -49,8 +52,27 @@ body {
   color: #f1f5f9;
 }
 
+img,
+video {
+  max-width: 100%;
+}
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #00f0ff;
+  outline-offset: 2px;
+}
+
 .glass-clean {
-  background: rgba(10, 15, 28, 0.88);
+  background: rgba(10, 15, 28, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-color: var(--border-subtle);
@@ -63,14 +85,25 @@ body {
   -webkit-backdrop-filter: blur(12px);
 }
 
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-clean,
+  .glass-card {
+    background: #0b1120;
+  }
+}
+
 .studio-brand-logo {
   filter: drop-shadow(0 2px 8px rgba(0, 240, 255, 0.18));
   transition: filter 0.25s ease, transform 0.25s ease;
 }
 
 .gradient-accent-text {
+  display: inline-block;
+  color: #38bdf8;
   background: linear-gradient(135deg, #00f0ff 0%, #38bdf8 35%, #c084fc 70%, #00f0ff 100%);
+  background-clip: text;
   -webkit-background-clip: text;
+  color: transparent;
   -webkit-text-fill-color: transparent;
 }
 
@@ -101,10 +134,31 @@ body {
   aspect-ratio: 4 / 5;
 }
 
-/* Skip off-screen layout and paint work across 500 leader cards */
+/* Keep layout/style containment on cards without breaking offscreen text/scroll */
 .leader-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1180px;
+  contain: layout style;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .whatsapp-pulse,
+  .leader-highlight,
+  .popdown-animate,
+  .shake-error {
+    animation: none !important;
+  }
+}
+
+@media print {
+  #admin-lock-screen,
+  #client-lock-screen,
+  #bottom-search-bar,
+  #mobile-app-nav,
+  input[type="password"] {
+    display: none !important;
+  }
 }
 
 @keyframes pulseRing {
