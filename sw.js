@@ -1,4 +1,4 @@
-const OSCA_SW_CACHE = "osca-studio-app-v2";
+const OSCA_SW_CACHE = "osca-studio-app-v3";
 const OSCA_CORE_ASSETS = [
   "./",
   "./index.html",
@@ -6,11 +6,7 @@ const OSCA_CORE_ASSETS = [
   "./app.js",
   "./route-guard.js",
   "./tailwind-config.js",
-  "./manifest.webmanifest",
-  "./logo-oscaindia.png",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./apple-touch-icon.png"
+  "./manifest.webmanifest"
 ];
 
 self.addEventListener("install", (event) => {

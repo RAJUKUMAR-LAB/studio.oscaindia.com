@@ -2,7 +2,7 @@
   "id": "./",
   "name": "OSCA INDIA — Political Social Media Studio",
   "short_name": "OSCA INDIA",
-  "description": "Manage daily 4:5 political posters, leader PNG frames, HD downloads, and Google Drive cloud sync.",
+  "description": "Manage daily 4:5 political posters, leader PNG frames, High Quality (up to 10 MB) downloads, custom PDF bills, and Google Drive cloud sync.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -13,13 +13,13 @@
   "categories": ["productivity", "business", "utilities"],
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w192-h192-c-rp",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png",
+      "src": "https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w512-h512-c-rp",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
@@ -31,7 +31,13 @@
       "short_name": "Leaders",
       "description": "Open the numbered #1-#500 Leaders Directory",
       "url": "./?view=leaders",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w192-h192-c-rp",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

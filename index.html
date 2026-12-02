@@ -14,33 +14,34 @@
       content="black-translucent"
     />
     <meta name="apple-mobile-web-app-title" content="OSCA INDIA" />
-    <title>OSCA INDIA — Political Social Media Studio</title>
+    <title>OSCA INDIA — Political Social Media Manager &amp; Studio</title>
 
-    <!-- PWA App Manifest & Icons -->
+    <!-- PWA App Manifest & Direct Official OSCA INDIA Icons -->
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="logo-oscaindia.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w64" />
+    <link rel="icon" type="image/png" sizes="16x16" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w32" />
+    <link rel="shortcut icon" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w64" />
+    <link rel="apple-touch-icon" sizes="180x180" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w180" />
 
     <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-    <script src="route-guard.js"></script>
+    <script src="route-guard.js?v=3.0" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=3.0" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
     <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
     <link rel="dns-prefetch" href="https://script.google.com" />
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Plus Jakarta Sans, Space Grotesk & Noto Sans Devanagari -->
+    <!-- Google Fonts matching oscaindia.com (Plus Jakarta Sans, Space Grotesk & Noto Sans Devanagari) -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <!-- Font Awesome Icons -->
@@ -49,10 +50,10 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
     />
 
-    <script src="tailwind-config.js"></script>
+    <script src="tailwind-config.js" charset="UTF-8"></script>
   </head>
   <body
-    class="bg-[#070a12] text-slate-100 font-sans antialiased selection:bg-cyan-500 selection:text-black pb-28 md:pb-24"
+    class="bg-[#070a12] text-slate-100 selection:bg-cyan-500 selection:text-black font-sans antialiased pb-28 md:pb-24"
   >
     <!-- =====================================================================
        CLIENT INSTANT LOADING SCREEN (Shown immediately on ?leader= links)
@@ -62,9 +63,11 @@
       class="hidden fixed inset-0 z-50 flex-col items-center justify-center bg-[#070a12] px-4 text-center"
     >
       <img
-        src="logo-oscaindia.png"
+        src="https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-=w240"
         alt="OSCA INDIA Logo"
-        class="h-16 sm:h-20 w-auto object-contain mb-4 studio-brand-logo animate-pulse"
+        width="140"
+        height="48"
+        class="h-14 w-auto object-contain mb-4 animate-pulse studio-brand-logo"
       />
       <p
         id="client-loading-status"
@@ -72,8 +75,8 @@
       >
         Loading 1st Poster &amp; Your PNG Frames...
       </p>
-      <p class="text-xs text-cyan-400 font-semibold mt-1 tracking-wide">
-        OSCA INDIA • Political Social Media Manager
+      <p class="text-xs text-cyan-400 mt-1">
+        OSCA INDIA — Political Social Media Manager And Advisor
       </p>
     </div>
 
@@ -93,7 +96,7 @@
       class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4"
     >
       <div
-        class="studio-surface rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800"
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800 text-slate-100"
       >
         <div class="flex items-center gap-3 text-red-400 mb-3">
           <div
@@ -136,7 +139,7 @@
       class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4"
     >
       <div
-        class="studio-surface rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800 popdown-animate"
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800 popdown-animate"
       >
         <div
           class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 mb-4"
@@ -144,7 +147,7 @@
           <div class="flex items-center gap-2.5">
             <div
               id="promo-modal-icon"
-              class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-lg shrink-0"
+              class="w-10 h-10 rounded-xl bg-cyan-400/15 text-cyan-400 border border-cyan-400/30 flex items-center justify-center text-lg shrink-0"
             >
               <i class="fa-solid fa-bullhorn"></i>
             </div>
@@ -152,19 +155,19 @@
               id="promo-modal-title"
               class="font-bold text-white font-display text-base leading-snug"
             >
-              OSCA INDIA Service
+              Osca India Service
             </h3>
           </div>
           <button
             onclick="closePromoPopupModal()"
-            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
         <div
           id="promo-modal-body"
-          class="text-sm sm:text-base text-slate-200 font-semibold leading-relaxed whitespace-pre-line bg-[#070a12] p-4 rounded-xl border border-slate-800 mb-5"
+          class="text-sm sm:text-base text-slate-200 font-semibold leading-relaxed whitespace-pre-line bg-[#0e1526] p-4 rounded-xl border border-slate-800 mb-5"
         ></div>
         <div class="flex flex-col sm:flex-row gap-2.5">
           <a
@@ -172,14 +175,14 @@
             href="https://wa.me/917321066208"
             target="_blank"
             rel="noopener noreferrer"
-            class="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition shadow"
+            class="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition shadow"
           >
             <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us:
             7321066208
           </a>
           <button
             onclick="closePromoPopupModal()"
-            class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-semibold transition"
+            class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold transition"
           >
             Close
           </button>
@@ -195,14 +198,14 @@
       class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
     >
       <div
-        class="studio-surface rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-8 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto"
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-8 border border-slate-800 text-slate-100 my-4 max-h-[90dvh] overflow-y-auto"
       >
         <div
           class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4"
         >
           <div class="flex items-center gap-3">
             <div
-              class="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xl shrink-0"
+              class="w-11 h-11 rounded-xl bg-cyan-400/15 text-cyan-400 border border-cyan-400/30 flex items-center justify-center text-xl shrink-0"
             >
               <i class="fa-brands fa-google-drive"></i>
             </div>
@@ -220,7 +223,7 @@
           </div>
           <button
             onclick="closeGDriveModal()"
-            class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300"
+            class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
@@ -238,7 +241,7 @@
               <p class="text-xs text-emerald-200/80 mt-0.5">
                 Upload from Phone or Laptop — everything merges and syncs
                 automatically to Google Drive
-                (<strong>Osca_India_Political_Assets</strong>) so every device
+                (<strong class="text-white">Osca_India_Political_Assets</strong>) so every device
                 stays updated without repeating settings.
               </p>
             </div>
@@ -253,17 +256,17 @@
                 id="gdrive-url-input"
                 type="url"
                 placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl bg-[#070a12] border border-slate-700 text-white placeholder-slate-500 focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400 outline-none text-sm"
+                class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-cyan-500/30 focus:border-cyan-400 outline-none text-sm"
               />
               <button
                 onclick="saveGDriveUrl()"
-                class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition shrink-0"
+                class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold transition shrink-0"
               >
                 <i class="fa-solid fa-link mr-1.5"></i> Connect &amp; Sync
               </button>
               <button
                 onclick="restoreFromDriveManual()"
-                class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition shrink-0"
+                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition shrink-0"
               >
                 <i class="fa-solid fa-cloud-arrow-down mr-1.5"></i> Refresh from
                 Drive
@@ -271,7 +274,7 @@
               <button
                 onclick="scanDriveByDateAndName()"
                 title="Scan Drive folders/files by Date &amp; Leader Name"
-                class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold transition shrink-0"
+                class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-bold transition shrink-0"
               >
                 <i class="fa-solid fa-magnifying-glass-arrow-right mr-1.5"></i>
                 Scan Date &amp; Name
@@ -285,7 +288,7 @@
               </p>
               <button
                 onclick="copyCrossDeviceAdminLink()"
-                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 transition"
+                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-300 border border-cyan-400/30 transition"
               >
                 <i class="fa-solid fa-laptop mr-1"></i> Copy One-Click
                 Cross-Device Link
@@ -305,7 +308,7 @@
               >
               <button
                 onclick="copyAppsScriptCode()"
-                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-cyan-300 border border-slate-700 hover:bg-slate-700 transition"
+                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition"
               >
                 <i class="fa-regular fa-copy mr-1"></i> Copy Script Code
               </button>
@@ -315,12 +318,12 @@
             >
               <li>
                 Open <strong>script.google.com</strong> (signed in as
-                <strong class="text-slate-200">Tanishq.i.sunil@gmail.com</strong>) &rarr; Click
-                <strong class="text-slate-200">New Project</strong>.
+                <strong>Tanishq.i.sunil@gmail.com</strong>) &rarr; Click
+                <strong>New Project</strong>.
               </li>
               <li>
                 Paste the code below &rarr; Click
-                <strong class="text-slate-200">Deploy &rarr; New Deployment &rarr; Web App</strong>.
+                <strong>Deploy &rarr; New Deployment &rarr; Web App</strong>.
               </li>
               <li>
                 Set <em>Execute as: Me</em> and
@@ -333,7 +336,7 @@
               id="apps-script-code"
               readonly
               rows="8"
-              class="w-full font-mono text-xs bg-[#070a12] text-emerald-300 p-3 rounded-xl border border-slate-800 focus:outline-none"
+              class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none"
             >
 var OSCA_API_VERSION = 2;
 
@@ -512,60 +515,127 @@ function scanAndRecoverStateFromDrive(folder) {
   try { stateObj = JSON.parse(raw) || {}; } catch (err) { stateObj = {}; }
 
   var postersByDate = stateObj.postersByDate || {};
+  var reelsByDate = stateObj.reelsByDate || {};
   var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
-  var deletedIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
+  var deletedIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds.slice(-1500) : [];
   var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+
+  var isDeletedId = function(id) {
+    return Boolean(id && deletedIds.indexOf(id) !== -1);
+  };
 
   var knownPosterIds = {};
   for (var dk in postersByDate) {
+    var cleanArr = [];
     var arr = postersByDate[dk] || [];
     for (var pi = 0; pi < arr.length; pi++) {
-      if (arr[pi] && arr[pi].id) knownPosterIds[arr[pi].id] = true;
+      if (arr[pi] && arr[pi].id && !isDeletedId(arr[pi].id)) {
+        cleanArr.push(arr[pi]);
+        knownPosterIds[arr[pi].id] = true;
+      }
     }
+    if (cleanArr.length > 0) postersByDate[dk] = cleanArr;
+    else delete postersByDate[dk];
   }
+
+  var knownReelIds = {};
+  for (var rk in reelsByDate) {
+    var cleanReels = [];
+    var rArr = reelsByDate[rk] || [];
+    for (var ri = 0; ri < rArr.length; ri++) {
+      if (rArr[ri] && rArr[ri].id && !isDeletedId(rArr[ri].id)) {
+        cleanReels.push(rArr[ri]);
+        knownReelIds[rArr[ri].id] = true;
+      }
+    }
+    if (cleanReels.length > 0) reelsByDate[rk] = cleanReels;
+    else delete reelsByDate[rk];
+  }
+
   var knownLeaderAssets = {};
   for (var li = 0; li < leaders.length; li++) {
     var l = leaders[li];
+    if (!l) continue;
+    if (l.png1Id && isDeletedId(l.png1Id)) { l.png1 = null; l.png1Id = null; }
+    if (l.png2Id && isDeletedId(l.png2Id)) { l.png2 = null; l.png2Id = null; }
+    if (l.bill && l.bill.id && isDeletedId(l.bill.id)) { l.bill = null; }
+    if (l.reel && l.reel.id && isDeletedId(l.reel.id)) { l.reel = null; }
     if (l.png1Id) knownLeaderAssets[l.png1Id] = true;
     if (l.png2Id) knownLeaderAssets[l.png2Id] = true;
+    if (l.png1Id) knownLeaderAssets[l.png1Id] = true;
+    if (l.png2Id) knownLeaderAssets[l.png2Id] = true;
+    if (l.reel1PngId) knownLeaderAssets[l.reel1PngId] = true;
+    if (l.reel2PngId) knownLeaderAssets[l.reel2PngId] = true;
     if (l.bill && l.bill.id) knownLeaderAssets[l.bill.id] = true;
+    if (l.reel && l.reel.id) knownLeaderAssets[l.reel.id] = true;
+    if (l.reel1 && l.reel1.id) knownLeaderAssets[l.reel1.id] = true;
+    if (l.reel2 && l.reel2.id) knownLeaderAssets[l.reel2.id] = true;
   }
 
   function addPosterIfNew(dateKey, posterObj) {
     if (!dateKey || !posterObj || !posterObj.id) return;
-    if (deletedIds.indexOf(posterObj.id) !== -1 || knownPosterIds[posterObj.id]) return;
+    if (isDeletedId(posterObj.id) || knownPosterIds[posterObj.id]) return;
     if (!postersByDate[dateKey]) postersByDate[dateKey] = [];
     postersByDate[dateKey].push(posterObj);
     knownPosterIds[posterObj.id] = true;
   }
 
+  function addDateReelIfNew(dateKey, reelObj) {
+    if (!dateKey || !reelObj || !reelObj.id) return;
+    if (isDeletedId(reelObj.id) || knownReelIds[reelObj.id]) return;
+    if (!reelsByDate[dateKey]) reelsByDate[dateKey] = [];
+    reelsByDate[dateKey].push(reelObj);
+    knownReelIds[reelObj.id] = true;
+  }
+
   var rootFiles = folder.getFiles();
   while (rootFiles.hasNext()) {
     var f = rootFiles.next();
+    if (f.isTrashed && f.isTrashed()) continue;
     var fname = f.getName();
     if (fname === "osca_state.json") continue;
 
     if (fname.indexOf("asset_") === 0 && fname.slice(-4) === ".txt") {
       var assetId = fname.slice(6, -4);
-      if (deletedIds.indexOf(assetId) !== -1) continue;
+      if (isDeletedId(assetId)) continue;
 
-      var lm = assetId.match(/^(png1|png2|bill)_(.+?)_(\d+)$/);
+      var lm = assetId.match(/^(png1|png2|bill|reel|reel1|reel2|reel1Png|reel2Png)_(.+?)_(\d+)$/);
       if (lm && !knownLeaderAssets[assetId]) {
         var slot = lm[1];
         var lidNum = parseInt(String(lm[2]).replace(/^leader_/i, ""), 10);
         if (lidNum >= 1 && deletedLeaderIds.indexOf(String(lidNum)) === -1) {
           var targetL = findOrCreateLeaderGAS(leaders, lidNum, "");
+          var assetTs = parseInt(lm[3], 10) || f.getDateCreated().getTime();
+          var assetDateStr = dateFromTimestampGAS(assetTs);
           if (!targetL.isDeleted) {
             if (slot === "png1" && !targetL.png1) {
-              targetL.png1 = "__ASSET_REF__"; targetL.png1Id = assetId; targetL.updatedAt = parseInt(lm[3], 10) || Date.now();
+              targetL.png1 = "__ASSET_REF__"; targetL.png1Id = assetId; targetL.png1Date = assetDateStr; targetL.updatedAt = assetTs;
             } else if (slot === "png2" && !targetL.png2) {
-              targetL.png2 = "__ASSET_REF__"; targetL.png2Id = assetId; targetL.updatedAt = parseInt(lm[3], 10) || Date.now();
+              targetL.png2 = "__ASSET_REF__"; targetL.png2Id = assetId; targetL.png2Date = assetDateStr; targetL.updatedAt = assetTs;
+            } else if (slot === "reel1Png" && !targetL.reel1Png) {
+              targetL.reel1Png = "__ASSET_REF__"; targetL.reel1PngId = assetId; targetL.reel1PngDate = assetDateStr; targetL.updatedAt = assetTs;
+            } else if (slot === "reel2Png" && !targetL.reel2Png) {
+              targetL.reel2Png = "__ASSET_REF__"; targetL.reel2PngId = assetId; targetL.reel2PngDate = assetDateStr; targetL.updatedAt = assetTs;
             } else if (slot === "bill" && !targetL.bill) {
               targetL.bill = { id: assetId, name: "Restored Bill", type: "application/octet-stream", isAssetRef: true };
+            } else if ((slot === "reel" || slot === "reel1") && !targetL.reel1) {
+              targetL.reel1 = { id: assetId, name: "Restored_Reel1_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
+              targetL.reel = targetL.reel1;
+            } else if (slot === "reel2" && !targetL.reel2) {
+              targetL.reel2 = { id: assetId, name: "Restored_Reel2_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
             }
           }
           knownLeaderAssets[assetId] = true;
         }
+        continue;
+      }
+
+      if (assetId.indexOf("date_reel_") === 0 && !knownReelIds[assetId]) {
+        var drm = assetId.match(/^date_reel_(\d{4}-\d{2}-\d{2})_(\d{10,13})/);
+        var rDate = (drm && drm[1]) || dateFromTimestampGAS(drm ? parseInt(drm[2], 10) : f.getDateCreated().getTime());
+        addDateReelIfNew(rDate, {
+          id: assetId, name: "Restored_Reel_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: rDate, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true
+        });
         continue;
       }
 
@@ -580,9 +650,10 @@ function scanAndRecoverStateFromDrive(folder) {
     }
 
     var mime = f.getMimeType() || "";
+    var driveAid = "drive_" + f.getId();
+    if (isDeletedId(driveAid)) continue;
+    var fDate = normalizeDateStrGAS(fname);
     if (mime.indexOf("image/") === 0) {
-      var driveAid = "drive_" + f.getId();
-      var fDate = normalizeDateStrGAS(fname);
       if (fDate) {
         if (!knownPosterIds[driveAid]) {
           var val = nativeFileToAssetUrlGAS(folder, f, driveAid);
@@ -596,35 +667,50 @@ function scanAndRecoverStateFromDrive(folder) {
         if (matchedL && !matchedL.isDeleted && deletedLeaderIds.indexOf(String(matchedL.number)) === -1 && !knownLeaderAssets[driveAid]) {
           var isSecond = /(?:png2|frame\s*2|_2\b)/i.test(baseName);
           var lVal = nativeFileToAssetUrlGAS(folder, f, driveAid);
+          var fDateCreated = dateFromTimestampGAS(f.getDateCreated().getTime());
           if (isSecond && !matchedL.png2) {
-            matchedL.png2 = lVal; matchedL.png2Id = driveAid; knownLeaderAssets[driveAid] = true;
+            matchedL.png2 = lVal; matchedL.png2Id = driveAid; matchedL.png2Date = fDateCreated; knownLeaderAssets[driveAid] = true;
           } else if (!matchedL.png1) {
-            matchedL.png1 = lVal; matchedL.png1Id = driveAid; knownLeaderAssets[driveAid] = true;
+            matchedL.png1 = lVal; matchedL.png1Id = driveAid; matchedL.png1Date = fDateCreated; knownLeaderAssets[driveAid] = true;
           } else if (!matchedL.png2) {
-            matchedL.png2 = lVal; matchedL.png2Id = driveAid; knownLeaderAssets[driveAid] = true;
+            matchedL.png2 = lVal; matchedL.png2Id = driveAid; matchedL.png2Date = fDateCreated; knownLeaderAssets[driveAid] = true;
           }
         }
       }
+    } else if (mime.indexOf("video/") === 0 || /\.mp4$/i.test(fname)) {
+      var rDateFallback = fDate || dateFromTimestampGAS(f.getDateCreated().getTime());
+      var rvVal = nativeFileToAssetUrlGAS(folder, f, driveAid);
+      addDateReelIfNew(rDateFallback, rvVal === "__ASSET_REF__"
+        ? { id: driveAid, name: fname, type: mime || "video/mp4", width: 1080, height: 1350, dateKey: rDateFallback, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true }
+        : { id: driveAid, name: fname, type: mime || "video/mp4", width: 1080, height: 1350, dateKey: rDateFallback, dataUrl: rvVal, uploadedAt: f.getDateCreated().getTime() });
     }
   }
 
   var subFolders = folder.getFolders();
   while (subFolders.hasNext()) {
     var sf = subFolders.next();
+    if (sf.isTrashed && sf.isTrashed()) continue;
     var sfName = sf.getName();
     var folderDate = normalizeDateStrGAS(sfName);
     if (folderDate) {
       var dFiles = sf.getFiles();
       while (dFiles.hasNext()) {
         var df = dFiles.next();
-        if ((df.getMimeType() || "").indexOf("image/") === 0) {
-          var dAid = "drive_" + df.getId();
-          if (!knownPosterIds[dAid] && deletedIds.indexOf(dAid) === -1) {
-            var dVal = nativeFileToAssetUrlGAS(folder, df, dAid);
-            addPosterIfNew(folderDate, dVal === "__ASSET_REF__"
-              ? { id: dAid, name: df.getName(), uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
-              : { id: dAid, name: df.getName(), dataUrl: dVal, uploadedAt: df.getDateCreated().getTime() });
-          }
+        if (df.isTrashed && df.isTrashed()) continue;
+        var dfMime = df.getMimeType() || "";
+        var dfName = df.getName();
+        var dAid = "drive_" + df.getId();
+        if (isDeletedId(dAid)) continue;
+        if (dfMime.indexOf("image/") === 0 && !knownPosterIds[dAid]) {
+          var dVal = nativeFileToAssetUrlGAS(folder, df, dAid);
+          addPosterIfNew(folderDate, dVal === "__ASSET_REF__"
+            ? { id: dAid, name: dfName, uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
+            : { id: dAid, name: dfName, dataUrl: dVal, uploadedAt: df.getDateCreated().getTime() });
+        } else if ((dfMime.indexOf("video/") === 0 || /\.mp4$/i.test(dfName)) && !knownReelIds[dAid]) {
+          var drVal = nativeFileToAssetUrlGAS(folder, df, dAid);
+          addDateReelIfNew(folderDate, drVal === "__ASSET_REF__"
+            ? { id: dAid, name: dfName, type: dfMime || "video/mp4", width: 1080, height: 1350, dateKey: folderDate, uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
+            : { id: dAid, name: dfName, type: dfMime || "video/mp4", width: 1080, height: 1350, dateKey: folderDate, dataUrl: drVal, uploadedAt: df.getDateCreated().getTime() });
         }
       }
     } else {
@@ -633,10 +719,12 @@ function scanAndRecoverStateFromDrive(folder) {
         var lFiles = sf.getFiles();
         while (lFiles.hasNext()) {
           var lf = lFiles.next();
+          if (lf.isTrashed && lf.isTrashed()) continue;
           var lMime = lf.getMimeType() || "";
           var lName = lf.getName();
           var lAid = "drive_" + lf.getId();
-          if (knownLeaderAssets[lAid] || deletedIds.indexOf(lAid) !== -1) continue;
+          if (knownLeaderAssets[lAid] || isDeletedId(lAid)) continue;
+          var lDate = dateFromTimestampGAS(lf.getDateCreated().getTime());
           if (/bill/i.test(lName) || lMime === "application/pdf") {
             if (!folderLeader.bill) {
               var bVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
@@ -645,14 +733,22 @@ function scanAndRecoverStateFromDrive(folder) {
                 : { id: lAid, name: lName, type: lMime, dataUrl: bVal };
               knownLeaderAssets[lAid] = true;
             }
+          } else if (lMime.indexOf("video/") === 0 || /\.mp4$/i.test(lName)) {
+            if (!folderLeader.reel) {
+              var rvLVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
+              folderLeader.reel = rvLVal === "__ASSET_REF__"
+                ? { id: lAid, name: lName, type: lMime || "video/mp4", width: 1080, height: 1350, dateKey: lDate, uploadedAt: lf.getDateCreated().getTime(), isAssetRef: true }
+                : { id: lAid, name: lName, type: lMime || "video/mp4", width: 1080, height: 1350, dateKey: lDate, dataUrl: rvLVal, uploadedAt: lf.getDateCreated().getTime() };
+              knownLeaderAssets[lAid] = true;
+            }
           } else if (lMime.indexOf("image/") === 0) {
             var imgVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
             if (/(?:png2|frame\s*2|_2\b)/i.test(lName) && !folderLeader.png2) {
-              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; knownLeaderAssets[lAid] = true;
+              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; folderLeader.png2Date = lDate; knownLeaderAssets[lAid] = true;
             } else if (!folderLeader.png1) {
-              folderLeader.png1 = imgVal; folderLeader.png1Id = lAid; knownLeaderAssets[lAid] = true;
+              folderLeader.png1 = imgVal; folderLeader.png1Id = lAid; folderLeader.png1Date = lDate; knownLeaderAssets[lAid] = true;
             } else if (!folderLeader.png2) {
-              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; knownLeaderAssets[lAid] = true;
+              folderLeader.png2 = imgVal; folderLeader.png2Id = lAid; folderLeader.png2Date = lDate; knownLeaderAssets[lAid] = true;
             }
           }
         }
@@ -663,13 +759,15 @@ function scanAndRecoverStateFromDrive(folder) {
   var recovered = {
     apiVersion: OSCA_API_VERSION,
     postersByDate: postersByDate,
+    reelsByDate: reelsByDate,
     leaders: leaders,
-    deletedAssetIds: deletedIds,
+    deletedAssetIds: deletedIds.slice(-1500),
     deletedLeaderIds: Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [],
     savedAt: Date.now()
   };
   var outStr = JSON.stringify(recovered);
   writeTextFile(folder, "osca_state.json", outStr);
+  clearCacheKeyChunks("osca_state");
   cachePutLarge("osca_state", outStr);
   return recovered;
 }
@@ -702,9 +800,15 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     assetPrefixes.push("asset_png1_" + lnum + "_");
     assetPrefixes.push("asset_png2_" + lnum + "_");
     assetPrefixes.push("asset_bill_" + lnum + "_");
+    assetPrefixes.push("asset_reel_" + lnum + "_");
+    assetPrefixes.push("asset_reel1_" + lnum + "_");
+    assetPrefixes.push("asset_reel2_" + lnum + "_");
+    assetPrefixes.push("asset_reel1Png_" + lnum + "_");
+    assetPrefixes.push("asset_reel2Png_" + lnum + "_");
     assetPrefixes.push("asset_png1_leader_" + lnum + "_");
     assetPrefixes.push("asset_png2_leader_" + lnum + "_");
     assetPrefixes.push("asset_bill_leader_" + lnum + "_");
+    assetPrefixes.push("asset_reel_leader_" + lnum + "_");
   }
 
   var files = folder.getFiles();
@@ -771,12 +875,17 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
       number: numInt,
       name: "",
       phone: "",
+      address: "",
+      portalPassword: "",
+      portalPasswordHash: "",
       customShareLink: "",
       png1: null,
       png1Id: null,
       png2: null,
       png2Id: null,
+      reel: null,
       bill: null,
+      billMeta: null,
       isDeleted: true,
       deletedAt: nowTs,
       updatedAt: nowTs
@@ -791,6 +900,7 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
       if (leaders[i].png1Id && deletedAssetIds.indexOf(leaders[i].png1Id) === -1) deletedAssetIds.push(leaders[i].png1Id);
       if (leaders[i].png2Id && deletedAssetIds.indexOf(leaders[i].png2Id) === -1) deletedAssetIds.push(leaders[i].png2Id);
       if (leaders[i].bill && leaders[i].bill.id && deletedAssetIds.indexOf(leaders[i].bill.id) === -1) deletedAssetIds.push(leaders[i].bill.id);
+      if (leaders[i].reel && leaders[i].reel.id && deletedAssetIds.indexOf(leaders[i].reel.id) === -1) deletedAssetIds.push(leaders[i].reel.id);
       leaders[i] = makeDeletedLeaderEntry(lnum || leaders[i].id, parseInt(lnum, 10) || leaders[i].number);
       found = true;
     }
@@ -801,14 +911,100 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
 
   stateObj.apiVersion = OSCA_API_VERSION;
   stateObj.leaders = leaders;
-  stateObj.deletedAssetIds = deletedAssetIds.slice(-500);
+  stateObj.deletedAssetIds = deletedAssetIds.slice(-1500);
   stateObj.deletedLeaderIds = deletedLeaderIds.slice(-500);
   stateObj.savedAt = nowTs;
 
   var updatedStr = JSON.stringify(stateObj);
   writeTextFile(folder, "osca_state.json", updatedStr);
+  clearCacheKeyChunks("osca_state");
   cachePutLarge("osca_state", updatedStr);
   return Object.keys(trashedIds).length;
+}
+
+function deleteAssetsFromDriveAtomic(folder, rawIds) {
+  var idMap = {};
+  var idList = [];
+  for (var i = 0; i < (rawIds || []).length; i++) {
+    var aid = String(rawIds[i] || "").trim();
+    if (!aid || idMap[aid]) continue;
+    idMap[aid] = true;
+    idList.push(aid);
+  }
+  if (idList.length === 0) return 0;
+
+  var trashedCount = 0;
+  for (var k = 0; k < idList.length; k++) {
+    var curId = idList[k];
+    var files = folder.getFilesByName("asset_" + curId + ".txt");
+    while (files.hasNext()) {
+      files.next().setTrashed(true);
+      trashedCount++;
+    }
+    if (curId.indexOf("drive_") === 0) {
+      try {
+        var driveFile = DriveApp.getFileById(curId.slice(6));
+        if (driveFile && (!driveFile.isTrashed || !driveFile.isTrashed())) {
+          driveFile.setTrashed(true);
+          trashedCount++;
+        }
+      } catch (e) {}
+    }
+    clearCacheKeyChunks("ast_" + curId);
+  }
+
+  var rawState = readTextFile(folder, "osca_state.json") || "{}";
+  var stateObj = {};
+  try { stateObj = JSON.parse(rawState) || {}; } catch (err) { stateObj = {}; }
+
+  var delIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
+  for (var x = 0; x < idList.length; x++) {
+    if (delIds.indexOf(idList[x]) === -1) delIds.push(idList[x]);
+  }
+  stateObj.deletedAssetIds = delIds.slice(-1500);
+
+  if (stateObj.postersByDate) {
+    for (var dk in stateObj.postersByDate) {
+      var list = stateObj.postersByDate[dk] || [];
+      var filtered = [];
+      for (var p = 0; p < list.length; p++) {
+        if (list[p] && list[p].id && !idMap[list[p].id]) filtered.push(list[p]);
+      }
+      if (filtered.length > 0) stateObj.postersByDate[dk] = filtered;
+      else delete stateObj.postersByDate[dk];
+    }
+  }
+  if (stateObj.reelsByDate) {
+    for (var rk in stateObj.reelsByDate) {
+      var rlist = stateObj.reelsByDate[rk] || [];
+      var rfiltered = [];
+      for (var rp = 0; rp < rlist.length; rp++) {
+        if (rlist[rp] && rlist[rp].id && !idMap[rlist[rp].id]) rfiltered.push(rlist[rp]);
+      }
+      if (rfiltered.length > 0) stateObj.reelsByDate[rk] = rfiltered;
+      else delete stateObj.reelsByDate[rk];
+    }
+  }
+  if (Array.isArray(stateObj.leaders)) {
+    for (var li = 0; li < stateObj.leaders.length; li++) {
+      var ld = stateObj.leaders[li];
+      if (!ld) continue;
+      if (ld.png1Id && idMap[ld.png1Id]) { ld.png1 = null; ld.png1Id = null; ld.updatedAt = Date.now(); }
+      if (ld.png2Id && idMap[ld.png2Id]) { ld.png2 = null; ld.png2Id = null; ld.updatedAt = Date.now(); }
+      if (ld.reel1PngId && idMap[ld.reel1PngId]) { ld.reel1Png = null; ld.reel1PngId = null; ld.updatedAt = Date.now(); }
+      if (ld.reel2PngId && idMap[ld.reel2PngId]) { ld.reel2Png = null; ld.reel2PngId = null; ld.updatedAt = Date.now(); }
+      if (ld.bill && ld.bill.id && idMap[ld.bill.id]) { ld.bill = null; ld.updatedAt = Date.now(); }
+      if (ld.reel && ld.reel.id && idMap[ld.reel.id]) { ld.reel = null; ld.updatedAt = Date.now(); }
+      if (ld.reel1 && ld.reel1.id && idMap[ld.reel1.id]) { ld.reel1 = null; ld.updatedAt = Date.now(); }
+      if (ld.reel2 && ld.reel2.id && idMap[ld.reel2.id]) { ld.reel2 = null; ld.updatedAt = Date.now(); }
+    }
+  }
+  stateObj.savedAt = Date.now();
+  var outStr = JSON.stringify(stateObj);
+  writeTextFile(folder, "osca_state.json", outStr);
+  clearCacheKeyChunks("osca_state");
+  cachePutLarge("osca_state", outStr);
+  return trashedCount;
 }
 
 function doPost(e) {
@@ -829,6 +1025,7 @@ function doPost(e) {
       data.payload.apiVersion = OSCA_API_VERSION;
       var batchJson = JSON.stringify(data.payload);
       writeTextFile(folder, "osca_state.json", batchJson);
+      clearCacheKeyChunks("osca_state");
       cachePutLarge("osca_state", batchJson);
     }
     return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, savedAssets: assets.length });
@@ -837,16 +1034,19 @@ function doPost(e) {
     writeAssetFast(folder, data.assetId, data.dataUrl);
     return jsonOut({ status: "ok", assetId: data.assetId });
   }
+  if (data.action === "deleteAssetsBatch" && Array.isArray(data.assetIds)) {
+    var batchCount = deleteAssetsFromDriveAtomic(folder, data.assetIds);
+    return jsonOut({ status: "deleted_batch", trashedAssets: batchCount });
+  }
   if (data.action === "deleteAsset" && data.assetId) {
-    var files = folder.getFilesByName("asset_" + data.assetId + ".txt");
-    while (files.hasNext()) { files.next().setTrashed(true); }
-    clearCacheKeyChunks("ast_" + data.assetId);
+    deleteAssetsFromDriveAtomic(folder, [data.assetId]);
     return jsonOut({ status: "deleted" });
   }
   if (data.action === "saveState") {
     data.payload.apiVersion = OSCA_API_VERSION;
     var jsonStr = JSON.stringify(data.payload);
     writeTextFile(folder, "osca_state.json", jsonStr);
+    clearCacheKeyChunks("osca_state");
     cachePutLarge("osca_state", jsonStr);
     return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, savedAt: Date.now() });
   }
@@ -870,6 +1070,7 @@ function doGet(e) {
       stateObj = scanAndRecoverStateFromDrive(folder);
     }
     var reqId = String(e.parameter.id).replace(/^leader_/i, "");
+    var reqSlug = reqId.toLowerCase().trim();
     var dateKey = e.parameter.date || "";
     var firstOnly = e.parameter.firstOnly === "1";
     var leaders = stateObj.leaders || [];
@@ -878,7 +1079,8 @@ function doGet(e) {
     var leader = null;
     for (var i = 0; i < leaders.length; i++) {
       var lNum = String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, "");
-      if (String(leaders[i].id) === reqId || lNum === reqId) {
+      var lSlug = String(leaders[i].name || "").toLowerCase().trim().replace(/[\s_]+/g, "-").replace(/[^a-z0-9\u0900-\u097F-]+/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
+      if (String(leaders[i].id) === reqId || lNum === reqId || (reqSlug && lSlug === reqSlug)) {
         leader = leaders[i];
         break;
       }
@@ -900,12 +1102,52 @@ function doGet(e) {
     if (!leader && leaders.length > 0 && !/^\d+$/.test(reqId)) leader = leaders[0];
     var outLeader = null;
     if (leader) {
+      var outBill = null;
+      if (leader.bill && leader.bill.id) {
+        var resolvedBillUrl = leader.bill.isAssetRef ? readAssetFast(folder, leader.bill.id) : leader.bill.dataUrl;
+        if (resolvedBillUrl) {
+          outBill = { id: leader.bill.id, name: leader.bill.name, type: leader.bill.type, dataUrl: resolvedBillUrl };
+        }
+      }
+      var resolveLeaderReelObj = function(rObj) {
+        if (!rObj || !rObj.id) return null;
+        var rUrl = rObj.isAssetRef ? readAssetFast(folder, rObj.id) : rObj.dataUrl;
+        if (!rUrl) return null;
+        return {
+          id: rObj.id,
+          name: rObj.name,
+          type: rObj.type || "video/mp4",
+          width: rObj.width || 1080,
+          height: rObj.height || 1350,
+          size: rObj.size || 0,
+          dateKey: rObj.dateKey || "",
+          dataUrl: rUrl
+        };
+      };
+      var outReel1 = resolveLeaderReelObj(leader.reel1 || leader.reel);
+      var outReel2 = resolveLeaderReelObj(leader.reel2);
+      var pwHash = leader.portalPasswordHash || "";
+      if (!pwHash && leader.portalPassword) {
+        var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(leader.portalPassword), Utilities.Charset.UTF_8);
+        pwHash = rawBytes.map(function(b) { var h = (b < 0 ? b + 256 : b).toString(16); return h.length === 1 ? "0" + h : h; }).join("");
+      }
       outLeader = {
         id: leader.id, number: leader.number, name: leader.name, phone: leader.phone,
+        address: leader.address || "",
+        hasPassword: Boolean(pwHash),
+        portalPasswordHash: pwHash,
         customShareLink: leader.customShareLink || "", updatedAt: leader.updatedAt || 0,
         png1Id: leader.png1Id || null, png2Id: leader.png2Id || null,
         png1: leader.png1 === "__ASSET_REF__" ? readAssetFast(folder, leader.png1Id) : leader.png1,
-        png2: leader.png2 === "__ASSET_REF__" ? readAssetFast(folder, leader.png2Id) : leader.png2
+        png2: leader.png2 === "__ASSET_REF__" ? readAssetFast(folder, leader.png2Id) : leader.png2,
+        reel1PngId: leader.reel1PngId || null, reel2PngId: leader.reel2PngId || null,
+        reel1Png: leader.reel1Png === "__ASSET_REF__" ? readAssetFast(folder, leader.reel1PngId) : leader.reel1Png,
+        reel2Png: leader.reel2Png === "__ASSET_REF__" ? readAssetFast(folder, leader.reel2PngId) : leader.reel2Png,
+        reel: outReel1,
+        reel1: outReel1,
+        reel2: outReel2,
+        bill: outBill,
+        billMeta: leader.billMeta || null
       };
     }
     var dayList = (stateObj.postersByDate && dateKey && stateObj.postersByDate[dateKey]) ? stateObj.postersByDate[dateKey] : [];
@@ -920,6 +1162,18 @@ function doGet(e) {
       var url = (item.isAssetRef || !item.dataUrl) ? readAssetFast(folder, item.id) : item.dataUrl;
       outPosters.push({ id: item.id, name: item.name, uploadedAt: item.uploadedAt, dataUrl: url || "" });
     }
+    var reelDayList = (stateObj.reelsByDate && dateKey && stateObj.reelsByDate[dateKey]) ? stateObj.reelsByDate[dateKey] : [];
+    var activeReels = [];
+    for (var rd = 0; rd < reelDayList.length; rd++) {
+      if (reelDayList[rd] && deletedIds.indexOf(reelDayList[rd].id) === -1) activeReels.push(reelDayList[rd]);
+    }
+    var outReels = [];
+    var rLimit = firstOnly ? Math.min(1, activeReels.length) : activeReels.length;
+    for (var rp = 0; rp < rLimit; rp++) {
+      var rItem = activeReels[rp];
+      var rUrl = (rItem.isAssetRef || !rItem.dataUrl) ? readAssetFast(folder, rItem.id) : rItem.dataUrl;
+      outReels.push({ id: rItem.id, name: rItem.name, type: rItem.type || "video/mp4", width: rItem.width || 1080, height: rItem.height || 1350, dateKey: rItem.dateKey || dateKey, uploadedAt: rItem.uploadedAt, dataUrl: rUrl || "" });
+    }
     return jsonOut({
       fastBundle: true,
       apiVersion: OSCA_API_VERSION,
@@ -927,6 +1181,8 @@ function doGet(e) {
       leader: outLeader,
       todayPosters: outPosters,
       todayPosterRefs: activeDay,
+      todayReels: outReels,
+      todayReelRefs: activeReels,
       totalTodayCount: activeDay.length,
       deletedAssetIds: deletedIds,
       deletedLeaderIds: deletedLeaderIds
@@ -958,16 +1214,18 @@ function doGet(e) {
       class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
     >
       <div
-        class="studio-surface rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto popdown-animate"
+        class="bg-[#0a0f1c] rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-800 text-slate-100 my-4 max-h-[90dvh] overflow-y-auto popdown-animate"
       >
         <div
           class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3.5 mb-4"
         >
           <div class="flex items-center gap-3 min-w-0">
             <img
-              src="logo-oscaindia.png"
-              alt="OSCA INDIA Logo"
-              class="h-12 w-auto object-contain rounded-xl bg-[#070a12] p-1.5 border border-slate-800 shrink-0 studio-brand-logo"
+              src="https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-=w240"
+              alt="OSCA INDIA Official Logo"
+              width="48"
+              height="48"
+              class="h-11 w-auto rounded-xl object-contain bg-[#0e1526] p-1 border border-slate-700 shrink-0 studio-brand-logo"
             />
             <div class="min-w-0">
               <h3
@@ -975,14 +1233,14 @@ function doGet(e) {
               >
                 OSCA INDIA App
               </h3>
-              <p class="text-xs text-slate-400 truncate">
+              <p class="text-xs text-cyan-400 truncate">
                 Android • iPhone • Desktop Web App
               </p>
             </div>
           </div>
           <button
             onclick="closeInstallAppModal()"
-            class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0 app-tap"
+            class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0 app-tap"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
@@ -990,14 +1248,14 @@ function doGet(e) {
 
         <div class="space-y-4">
           <div
-            class="flex items-center justify-between gap-2 bg-[#070a12] border border-slate-800 rounded-2xl px-3.5 py-2.5"
+            class="flex items-center justify-between gap-2 bg-[#0e1526] border border-slate-800 rounded-2xl px-3.5 py-2.5"
           >
-            <span class="text-xs font-semibold text-slate-400"
+            <span class="text-xs font-semibold text-slate-300"
               >App Status:</span
             >
             <span
               id="pwa-install-status-pill"
-              class="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold"
+              class="px-2.5 py-1 rounded-full bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 text-[11px] font-bold"
               >Ready to Install</span
             >
           </div>
@@ -1005,34 +1263,34 @@ function doGet(e) {
           <button
             id="pwa-native-install-btn"
             onclick="triggerPwaInstall()"
-            class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display font-extrabold text-sm sm:text-base shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2.5 app-tap"
+            class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-display font-extrabold text-sm sm:text-base shadow-lg transition flex items-center justify-center gap-2.5 app-tap"
           >
             <i class="fa-solid fa-mobile-screen-button text-lg"></i>
             <span>Download &amp; Install App</span>
           </button>
 
           <div class="space-y-2.5 text-xs text-slate-300">
-            <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+            <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
               <p
                 class="font-bold text-emerald-300 flex items-center gap-1.5 mb-1"
               >
                 <i class="fa-brands fa-android text-emerald-400 text-sm"></i>
                 Android (Chrome / Edge)
               </p>
-              <p class="text-emerald-200/80 leading-relaxed">
+              <p class="text-emerald-200/85 leading-relaxed">
                 Tap <strong>Download &amp; Install App</strong> above, or open
-                Chrome menu (<code class="font-mono font-bold">⋮</code>) &rarr;
+                Chrome menu (<code class="font-mono font-bold text-white">⋮</code>) &rarr;
                 <strong>Install app</strong> /
                 <strong>Add to Home screen</strong>.
               </p>
             </div>
 
-            <div class="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25">
+            <div class="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30">
               <p class="font-bold text-cyan-300 flex items-center gap-1.5 mb-1">
                 <i class="fa-brands fa-apple text-white text-sm"></i> iPhone
                 / iPad (Safari)
               </p>
-              <p class="text-cyan-100/80 leading-relaxed">
+              <p class="text-cyan-100/85 leading-relaxed">
                 Open in <strong>Safari</strong>, tap the
                 <strong>Share</strong> icon (<i
                   class="fa-solid fa-arrow-up-from-bracket"
@@ -1041,7 +1299,7 @@ function doGet(e) {
               </p>
             </div>
 
-            <div class="p-3 rounded-xl bg-[#070a12] border border-slate-800">
+            <div class="p-3 rounded-xl bg-[#0e1526] border border-slate-800">
               <p
                 class="font-bold text-white flex items-center gap-1.5 mb-1"
               >
@@ -1057,9 +1315,9 @@ function doGet(e) {
 
           <button
             onclick="copyLiveAppInstallLink()"
-            class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 app-tap"
+            class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition flex items-center justify-center gap-2 app-tap"
           >
-            <i class="fa-regular fa-copy text-cyan-400"></i> Copy App Link to Open on Phone
+            <i class="fa-regular fa-copy"></i> Copy App Link to Open on Phone
           </button>
         </div>
       </div>
@@ -1073,14 +1331,14 @@ function doGet(e) {
       class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
     >
       <div
-        class="studio-surface rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto"
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-6 border border-slate-800 text-slate-100 my-4 max-h-[90dvh] overflow-y-auto"
       >
         <div
           class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4"
         >
           <div class="flex items-center gap-2.5">
             <div
-              class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center"
+              class="w-10 h-10 rounded-xl bg-cyan-400/15 text-cyan-400 border border-cyan-400/30 flex items-center justify-center"
             >
               <i class="fa-solid fa-share-nodes text-lg"></i>
             </div>
@@ -1098,21 +1356,21 @@ function doGet(e) {
           </div>
           <button
             onclick="closeShareModal()"
-            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
 
         <div
-          class="bg-cyan-500/10 border border-cyan-500/25 rounded-xl p-3 text-xs text-cyan-100 mb-4 flex items-start gap-2.5"
+          class="bg-cyan-500/10 border border-cyan-500/30 rounded-xl p-3 text-xs text-cyan-200 mb-4 flex items-start gap-2.5"
         >
           <i class="fa-solid fa-lock text-cyan-400 mt-0.5"></i>
           <div>
-            <strong class="text-cyan-300">Permanent Dynamic Daily Lock:</strong> Leader will ONLY see
+            <strong class="text-white">Permanent Dynamic Daily Lock:</strong> Leader will ONLY see
             today's poster (<span
               id="share-today-label"
-              class="font-bold text-white"
+              class="font-bold text-cyan-300"
             ></span
             >) with both PNG frames. Future &amp; past dates stay strictly
             locked, and clicking this exact same link tomorrow automatically
@@ -1123,7 +1381,7 @@ function doGet(e) {
         <div class="flex items-center justify-between mb-1.5">
           <label
             for="share-link-input"
-            class="block text-xs font-semibold text-slate-400 uppercase tracking-wider"
+            class="block text-xs font-semibold text-slate-300 uppercase tracking-wider"
             >Leader's Permanent Daily Link (Editable)</label
           >
           <button
@@ -1139,13 +1397,13 @@ function doGet(e) {
             type="text"
             oninput="onShareLinkEdited(this.value)"
             placeholder="Edit or paste custom leader link..."
-            class="flex-1 min-w-0 px-3 py-2.5 bg-[#070a12] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 rounded-xl text-xs font-mono text-slate-100 placeholder-slate-500 outline-none"
+            class="flex-1 min-w-0 px-3 py-2.5 bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 rounded-xl text-xs font-mono text-slate-100 outline-none"
           />
           <div class="grid grid-cols-2 sm:flex gap-2 shrink-0">
             <button
               onclick="saveCustomShareLink()"
               title="Save Edited Link"
-              class="px-3.5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition shrink-0"
+              class="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition shrink-0"
             >
               <i class="fa-solid fa-check mr-1"></i> Save
             </button>
@@ -1158,65 +1416,493 @@ function doGet(e) {
           </div>
         </div>
 
+        <div
+          id="share-password-status-box"
+          class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <span
+              id="share-password-pill"
+              class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold"
+            >
+              <i class="fa-solid fa-shield-halved mr-1"></i> Password Protected
+            </span>
+            <span
+              id="share-password-value-preview"
+              class="text-xs font-mono text-slate-300 truncate"
+            ></span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <label
+              id="share-include-password-wrap"
+              class="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-cyan-300"
+            >
+              <input
+                id="share-include-password"
+                type="checkbox"
+                onchange="onShareIncludePasswordToggled()"
+                class="rounded border-slate-600 bg-slate-950 text-cyan-400"
+              />
+              <span>Include Password in Message</span>
+            </label>
+            <button
+              type="button"
+              id="share-copy-password-btn"
+              onclick="copyLeaderPortalPassword()"
+              class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition"
+            >
+              <i class="fa-solid fa-key mr-1 text-cyan-400"></i> Copy PIN
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="share-bill-status-box"
+          class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              id="share-bill-pill"
+              class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold"
+            >
+              <i class="fa-solid fa-file-invoice mr-1"></i> Bill: Rs. 0 (Not Generated)
+            </span>
+            <span
+              id="share-bill-meta-preview"
+              class="text-xs text-slate-300 truncate max-w-[260px]"
+            ></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <label
+              id="share-include-bill-wrap"
+              class="hidden items-center gap-1.5 cursor-pointer text-xs font-semibold text-emerald-300 bg-slate-950/90 px-2.5 py-1.5 rounded-lg border border-emerald-500/30"
+            >
+              <input
+                id="share-include-bill"
+                type="checkbox"
+                onchange="onShareOptionToggled()"
+                class="accent-emerald-400 w-3.5 h-3.5"
+              />
+              <span>Include PDF Bill Info</span>
+            </label>
+            <button
+              id="share-bill-pdf-btn"
+              type="button"
+              onclick="shareLeaderBillPdfFromModal()"
+              class="hidden px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 text-xs font-extrabold transition"
+            >
+              <i class="fa-solid fa-file-pdf mr-1"></i> Share / Download PDF
+            </button>
+            <button
+              id="share-open-bill-cust-btn"
+              type="button"
+              onclick="openBillFromShareModal()"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold transition"
+            >
+              <i class="fa-solid fa-file-invoice-dollar mr-1"></i> Generate Bill PDF
+            </button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-1.5 gap-2">
+            <label
+              for="share-message-input"
+              class="block text-xs font-semibold text-slate-300 uppercase tracking-wider"
+              >Custom Share Message (Editable Full Details + Website &amp; Disclaimer)</label
+            >
+            <button
+              type="button"
+              onclick="resetShareMessage()"
+              class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline shrink-0"
+            >
+              <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Message
+            </button>
+          </div>
+          <textarea
+            id="share-message-input"
+            rows="9"
+            oninput="onShareMessageEdited(this.value)"
+            placeholder="Custom WhatsApp share message with leader link and legal disclaimer..."
+            class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 rounded-xl text-xs leading-relaxed text-slate-100 outline-none resize-y"
+          ></textarea>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            id="share-whatsapp-app-btn"
+            href="#"
+            onclick="handleWhatsAppDirectClick()"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition shadow-sm"
+          >
+            <i class="fa-brands fa-whatsapp text-lg"></i> Send via WhatsApp App
+          </a>
           <a
             id="share-whatsapp-btn"
             href="#"
             target="_blank"
             rel="noopener noreferrer"
-            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition shadow-sm"
+            onclick="handleWhatsAppDirectClick()"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold transition shadow-sm"
           >
-            <i class="fa-brands fa-whatsapp text-lg"></i> Send on WhatsApp
+            <i class="fa-solid fa-up-right-from-square"></i> Send via WhatsApp Web
           </a>
           <button
-            id="preview-client-btn"
-            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-sm font-extrabold transition shadow-sm"
+            type="button"
+            onclick="copyShareMessage()"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-sm font-extrabold transition shadow-sm"
           >
-            <i class="fa-solid fa-eye"></i> Preview Client View
+            <i class="fa-regular fa-copy"></i> Copy Full Message
+          </button>
+          <button
+            id="preview-client-btn"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-sm font-bold transition shadow-sm"
+          >
+            <i class="fa-solid fa-eye text-cyan-400"></i> Preview Client
           </button>
         </div>
+        <p class="mt-2.5 text-[11px] text-slate-400 text-center">
+          Direct WhatsApp App / Web send preserves all emojis &amp; Hindi text cleanly and auto-copies the message as backup.
+        </p>
       </div>
     </div>
 
     <!-- =====================================================================
-       TOP STICKY HEADER
+       BILL CUSTOMIZER & OFFICIAL PDF GENERATOR MODAL
   ====================================================================== -->
-    <header
-      class="sticky top-0 z-40 safe-top glass-clean text-white shadow-lg border-x-0 border-t-0 border-b border-white/10"
+    <div
+      id="bill-customizer-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
     >
       <div
-        class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-6 border border-cyan-500/30 text-slate-100 my-4 max-h-[92dvh] overflow-y-auto"
       >
-        <!-- Left: OSCA INDIA Logo + Brand Lockup + Mode Badge + Live Date -->
-        <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
-          <a
-            href="./"
-            class="shrink-0 flex items-center"
-            title="OSCA INDIA Studio Home"
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div
+              class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center justify-center shrink-0"
+            >
+              <i class="fa-solid fa-file-pdf text-lg"></i>
+            </div>
+            <div class="min-w-0">
+              <h3
+                id="bill-modal-title"
+                class="font-display font-bold text-white text-sm sm:text-base truncate"
+              >
+                Customize Bill &amp; Send PDF to Leader
+              </h3>
+              <p class="text-xs text-slate-400 truncate">
+                Auto-fills leader personal details &amp; uploaded bill into an official A4 PDF invoice
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick="closeBillCustomizerModal()"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0"
           >
-            <img
-              src="logo-oscaindia.png"
-              alt="OSCA INDIA Logo"
-              class="h-10 sm:h-12 w-auto object-contain drop-shadow studio-brand-logo"
-            />
-          </a>
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleBillGenerateAndSend('send');" class="space-y-4">
+          <!-- Leader Personal Details Snapshot -->
+          <div class="rounded-xl bg-slate-900/75 border border-slate-800 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">
+                <i class="fa-solid fa-address-card mr-1"></i> Leader Personal Details (Auto-Synced)
+              </span>
+              <span class="text-[10px] text-slate-400">Included on PDF Bill</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Leader Name</label>
+                <input
+                  id="bill-cust-name"
+                  type="text"
+                  required
+                  placeholder="Enter Leader Name"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Phone / WhatsApp No.</label>
+                <input
+                  id="bill-cust-phone"
+                  type="tel"
+                  placeholder="Enter Phone No."
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-mono text-white outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Address</label>
+              <input
+                id="bill-cust-address"
+                type="text"
+                placeholder="Village / Ward, City, District, State..."
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+              />
+            </div>
+          </div>
+
+          <!-- Uploaded Bill Image Reference (if available or newly attached) -->
+          <div
+            id="bill-cust-source-box"
+            class="rounded-xl bg-slate-900/75 border border-slate-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <img
+                id="bill-cust-source-thumb"
+                alt="Uploaded Bill Preview"
+                class="hidden w-12 h-14 object-cover rounded-lg border border-slate-700 bg-slate-950 shrink-0"
+              />
+              <div class="min-w-0">
+                <p id="bill-cust-source-status" class="text-xs font-bold text-slate-200 truncate">
+                  No uploaded reference image attached
+                </p>
+                <label class="inline-flex items-center gap-1.5 mt-1 cursor-pointer text-[11px] font-semibold text-cyan-300">
+                  <input
+                    id="bill-cust-include-photo"
+                    type="checkbox"
+                    checked
+                    class="rounded border-slate-600 bg-slate-950 text-cyan-400"
+                  />
+                  <span>Include uploaded bill photo cleanly inside PDF (Page 2)</span>
+                </label>
+              </div>
+            </div>
+            <label
+              class="cursor-pointer px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 shrink-0 text-center"
+            >
+              <i class="fa-solid fa-paperclip mr-1 text-cyan-400"></i> Attach Photo
+              <input
+                type="file"
+                accept="image/*"
+                class="hidden"
+                onchange="handleBillCustomizerPhotoPick(event)"
+              />
+            </label>
+          </div>
+
+          <!-- Customized Invoice Details -->
+          <div class="rounded-xl bg-slate-900/75 border border-slate-800 p-3.5 space-y-2.5">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <i class="fa-solid fa-receipt mr-1"></i> Customize Invoice / Bill Details
+            </span>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Invoice No.</label>
+                <input
+                  id="bill-cust-invoice-no"
+                  type="text"
+                  required
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-mono text-cyan-300 outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Bill Date</label>
+                <input
+                  id="bill-cust-date"
+                  type="date"
+                  required
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Payment Status</label>
+                <select
+                  id="bill-cust-status"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-bold text-white outline-none"
+                >
+                  <option value="PAID">PAID</option>
+                  <option value="PARTIAL">PARTIAL PAID</option>
+                  <option value="PENDING">PAYMENT DUE</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label for="bill-cust-package-preset" class="block text-[11px] font-semibold text-slate-300">Package Preset</label>
+                <span
+                  id="bill-cust-gen-pill"
+                  class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold"
+                >
+                  Bill: Rs. 0 • Not Generated
+                </span>
+              </div>
+              <select
+                id="bill-cust-package-preset"
+                onchange="applyBillPackagePreset(this.value)"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-semibold text-cyan-300 outline-none"
+              >
+                <option value="Political Social Media Daily Poster & Reel Monthly Package">
+                  Political Social Media Daily Poster &amp; Reel Monthly Package
+                </option>
+                <option value="Political Social Media & Daily Poster Package">
+                  Political Social Media &amp; Daily Poster Package
+                </option>
+                <option value="Political Social Media & Daily Reel Monthly Package">
+                  Political Social Media &amp; Daily Reel Monthly Package
+                </option>
+                <option value="Poster Only Monthly Package">
+                  Poster Only Monthly Package (Only Posters)
+                </option>
+                <option value="Reel Only Monthly Package">
+                  Reel Only Monthly Package (Only Reels)
+                </option>
+                <option value="Single Poster & Reel Package">
+                  Single Poster &amp; Reel Package (Poster + Reel Together)
+                </option>
+                <option value="Single Poster">
+                  Single Poster (Only 1 Poster)
+                </option>
+                <option value="Single Reel">
+                  Single Reel (Only 1 MP4 Reel)
+                </option>
+                <option value="__custom__">Custom Package (Type Manually Below)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Service / Package Title</label>
+              <input
+                id="bill-cust-service"
+                type="text"
+                required
+                placeholder="Political Social Media Daily Poster & Reel Monthly Package"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+              />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Work Details / Description</label>
+              <textarea
+                id="bill-cust-desc"
+                rows="2"
+                placeholder="Daily 4:5 poster updates, political reels, dual PNG frame branding & WhatsApp delivery support..."
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none resize-y"
+              ></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Total Amount (Rs.)</label>
+                <input
+                  id="bill-cust-total"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value="0"
+                  placeholder="0"
+                  required
+                  oninput="updateBillBalancePreview(true)"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-mono font-bold text-white outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Paid / Advance (Rs.)</label>
+                <input
+                  id="bill-cust-paid"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value="0"
+                  placeholder="0"
+                  oninput="updateBillBalancePreview(true)"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-mono font-bold text-emerald-300 outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Balance Due</label>
+                <div
+                  id="bill-cust-balance-preview"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono font-extrabold text-cyan-300"
+                >
+                  Rs. 0
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Notes / Payment Terms</label>
+              <input
+                id="bill-cust-notes"
+                type="text"
+                placeholder="Thank you for choosing OSCA INDIA. Helpline: 7321066208"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+              />
+            </div>
+
+            <div class="rounded-xl bg-slate-950/90 border border-cyan-500/25 px-3 py-2.5 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5">
+                  <i class="fa-solid fa-signature"></i>
+                  <span>Official Signature Included in PDF</span>
+                </p>
+                <p class="text-[10px] text-slate-400 truncate">
+                  Tanishq Sunil • Founder &amp; Studio Owner (Auto-stamped on Bill)
+                </p>
+              </div>
+              <img
+                id="bill-cust-signature-preview"
+                src="https://lh3.googleusercontent.com/d/1SY3_N1qIZfB44wEv1Q3i1a9k0ZHx9TgL"
+                alt="OSCA INDIA Authorized Signature"
+                crossorigin="anonymous"
+                class="h-9 w-auto object-contain shrink-0 opacity-95"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onclick="handleBillGenerateAndSend('download')"
+              class="app-tap flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-bold transition"
+            >
+              <i class="fa-solid fa-file-arrow-down text-cyan-400"></i>
+              <span>Save &amp; Download PDF</span>
+            </button>
+            <button
+              type="submit"
+              class="app-tap flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md transition"
+            >
+              <i class="fa-brands fa-whatsapp text-base"></i>
+              <span>Generate PDF &amp; Send to Leader</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+       TOP STICKY HEADER (Matching oscaindia.com Glass Header & Logo)
+  ====================================================================== -->
+    <header
+      class="sticky top-0 z-40 safe-top glass-clean text-white shadow-xl border-b border-slate-800/80"
+    >
+      <div
+        class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+      >
+        <!-- Left: Official OSCA INDIA Logo + Title + Mode Badge + Live Date -->
+        <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+          <img
+            src="https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-=w240"
+            alt="OSCA INDIA - Political Social Media Manager"
+            width="140"
+            height="48"
+            fetchpriority="high"
+            decoding="async"
+            class="h-9 sm:h-11 w-auto object-contain studio-brand-logo shrink-0"
+          />
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span
-                class="font-display font-extrabold text-sm sm:text-lg tracking-tight text-white leading-none"
-              >
-                OSCA
-              </span>
-              <span
-                class="px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-extrabold tracking-wider bg-cyan-400/15 text-cyan-400 border border-cyan-400/30"
-              >
-                INDIA
-              </span>
-              <span
-                class="hidden sm:inline text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 tracking-wider ml-1"
-              >
-                Political Social Media Manager
-              </span>
+            <div class="flex items-center gap-1.5 sm:gap-2 leading-none">
+              <span class="font-display font-black text-base sm:text-xl tracking-tight text-white">OSCA</span>
+              <span class="px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-extrabold tracking-wider bg-cyan-400/15 text-cyan-400 border border-cyan-400/30">INDIA</span>
+              <span class="hidden md:inline text-xs font-semibold text-slate-400 truncate">— Political Social Media Manager &amp; Studio</span>
             </div>
             <div
               class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1 text-[10px] sm:text-xs text-slate-300"
@@ -1230,11 +1916,11 @@ function doGet(e) {
               </span>
               <span
                 id="header-today-date"
-                class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold"
+                class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"
               ></span>
               <span
                 id="header-sync-pill"
-                class="hidden px-2 py-0.5 rounded-md bg-cyan-950/90 text-cyan-300 border border-cyan-500/40 font-semibold"
+                class="hidden px-2 py-0.5 rounded-md bg-cyan-950/80 text-cyan-200 border border-cyan-500/40 font-semibold"
               >
                 <i class="fa-solid fa-rotate fa-spin mr-1"></i> Syncing...
               </span>
@@ -1250,7 +1936,7 @@ function doGet(e) {
             id="install-app-header-btn"
             onclick="openInstallAppModal()"
             title="Download &amp; Install Mobile/Desktop App"
-            class="hide-when-installed app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm shadow-cyan-500/20 transition"
+            class="hide-when-installed app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm transition"
           >
             <i class="fa-solid fa-mobile-screen-button"></i>
             <span>Download App</span>
@@ -1263,7 +1949,7 @@ function doGet(e) {
             <button
               onclick="openGDriveModal()"
               title="Google Drive Sync Setup"
-              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#0e1526] hover:bg-slate-800 border border-white/10 text-xs sm:text-sm font-semibold text-white transition"
+              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-semibold text-white transition"
             >
               <i class="fa-brands fa-google-drive text-cyan-400"></i>
               <span class="hidden sm:inline">Google Drive</span>
@@ -1276,7 +1962,7 @@ function doGet(e) {
             <button
               onclick="manualFullCloudRefreshAndSync()"
               title="Sync & Fetch Latest from Phone/Laptop"
-              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-sm"
+              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition shadow-sm"
             >
               <i class="fa-solid fa-arrows-rotate"></i>
               <span class="hidden sm:inline">Sync All Devices</span>
@@ -1286,7 +1972,7 @@ function doGet(e) {
               id="leader-view-btn"
               onclick="openAllLeadersNewTab()"
               title="Open All 500 Leaders in New Tab"
-              class="hidden md:flex app-tap items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs sm:text-sm font-bold transition shadow-sm"
+              class="hidden md:flex app-tap items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-bold transition shadow-sm"
             >
               <i class="fa-solid fa-users-viewfinder"></i>
               <span>Leader View</span>
@@ -1308,7 +1994,7 @@ function doGet(e) {
           <div id="client-preview-exit" class="hidden flex items-center gap-2">
             <button
               onclick="exitClientPreview()"
-              class="app-tap flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+              class="app-tap flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-bold shadow transition"
             >
               <i class="fa-solid fa-arrow-left"></i>
               <span>Back to Admin</span>
@@ -1327,18 +2013,18 @@ function doGet(e) {
     >
       <div
         id="admin-lock-card"
-        class="w-full max-w-md studio-surface rounded-3xl shadow-2xl border border-white/10 p-6 sm:p-8"
+        class="w-full max-w-md glass-card rounded-3xl shadow-2xl border border-cyan-500/25 p-6 sm:p-8"
       >
         <div class="flex flex-col items-center text-center mb-6">
-          <img
-            src="logo-oscaindia.png"
-            alt="OSCA INDIA Logo"
-            class="h-14 sm:h-16 w-auto object-contain mb-3 studio-brand-logo"
-          />
-          <span
-            class="px-3 py-1 rounded-full bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 text-[11px] font-bold uppercase tracking-wider mb-2"
+          <div
+            class="w-14 h-14 rounded-2xl bg-slate-900 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/10 mb-3"
           >
-            Admin Access Protected
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <span
+            class="px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold uppercase tracking-wider mb-2"
+          >
+            High-Security SHA-256 Protected
           </span>
           <h2
             class="font-display font-extrabold text-xl sm:text-2xl text-white"
@@ -1361,7 +2047,7 @@ function doGet(e) {
             </label>
             <div class="relative">
               <i
-                class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400/80 text-sm"
+                class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"
               ></i>
               <input
                 id="admin-password-input"
@@ -1370,7 +2056,7 @@ function doGet(e) {
                 autocomplete="current-password"
                 placeholder="Enter admin password..."
                 required
-                class="w-full pl-10 pr-11 py-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition"
+                class="w-full pl-10 pr-11 py-3 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition"
               />
               <button
                 type="button"
@@ -1392,7 +2078,7 @@ function doGet(e) {
 
           <button
             type="submit"
-            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
+            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
           >
             <i class="fa-solid fa-unlock-keyhole"></i>
             <span>Unlock Admin Panel</span>
@@ -1402,8 +2088,7 @@ function doGet(e) {
         <div
           class="mt-5 pt-4 border-t border-slate-800 text-center text-[11px] text-slate-400"
         >
-          Leader links (<code class="font-mono text-cyan-300">?leader=1</code>)
-          open directly for leaders without requiring admin login.
+          SHA-256 hash verified • 5 wrong attempts triggers brute-force cooldown.
         </div>
       </div>
     </section>
@@ -1415,15 +2100,15 @@ function doGet(e) {
       <!-- SECTION 1: 12-MONTH CALENDAR & DAILY 4:5 POSTER UPLOAD -->
       <section
         id="calendar-section"
-        class="studio-surface rounded-2xl shadow-lg border border-white/10 overflow-hidden"
+        class="glass-card rounded-2xl shadow-lg border border-slate-800 overflow-hidden"
       >
         <div
-          class="p-4 sm:p-6 bg-gradient-to-r from-[#0e1526] via-[#0a1020] to-[#0e1526] border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          class="p-4 sm:p-6 bg-gradient-to-r from-slate-900/90 via-navy-900/90 to-slate-900/90 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div>
             <div class="flex items-center gap-2">
               <span
-                class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xs font-bold"
+                class="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 flex items-center justify-center text-xs font-bold"
               >
                 <i class="fa-regular fa-calendar-days"></i>
               </span>
@@ -1443,17 +2128,17 @@ function doGet(e) {
           <div class="flex items-center gap-2">
             <label
               for="year-select"
-              class="text-xs font-semibold text-slate-400"
+              class="text-xs font-semibold text-slate-300"
               >Year:</label
             >
             <select
               id="year-select"
               onchange="changeYear(this.value)"
-              class="px-3 py-1.5 rounded-xl border border-slate-700 bg-[#070a12] text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+              class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-sm font-bold text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-400"
             ></select>
             <button
               onclick="jumpToToday()"
-              class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition"
+              class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition"
             >
               Today
             </button>
@@ -1461,7 +2146,7 @@ function doGet(e) {
         </div>
 
         <!-- 12-Month Grid (Jan - Dec) -->
-        <div class="px-4 pt-4 pb-2 border-b border-slate-800/80 bg-[#0a0f1c]">
+        <div class="px-4 pt-4 pb-2 border-b border-slate-800/80">
           <div
             id="months-grid"
             class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2"
@@ -1469,11 +2154,11 @@ function doGet(e) {
         </div>
 
         <!-- Dates Grid for Selected Month -->
-        <div class="p-4 sm:p-5 bg-[#070a12]/60">
+        <div class="p-4 sm:p-5 bg-navy-950/60">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3
               id="selected-month-heading"
-              class="font-bold text-sm text-white"
+              class="font-bold text-sm text-slate-100"
             >
               Select Date
             </h3>
@@ -1499,19 +2184,20 @@ function doGet(e) {
         </div>
 
         <!-- Active Date 4:5 Poster Uploader, Google Drive Image Link Input & Gallery -->
-        <div class="p-4 sm:p-6 border-t border-slate-800 bg-[#0e1526]/70 space-y-4">
+        <div class="p-4 sm:p-6 border-t border-slate-800 bg-navy-900/40 space-y-4">
           <div
-            class="flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+            id="date-uploader-bar"
+            class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 min-w-0"
           >
-            <div>
+            <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span
                   id="active-date-badge"
-                  class="px-3 py-1 rounded-lg bg-[#070a12] border border-cyan-500/30 text-cyan-300 text-xs sm:text-sm font-bold"
+                  class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-cyan-300 text-xs sm:text-sm font-bold"
                 ></span>
                 <span
                   id="active-date-today-pill"
-                  class="hidden px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
+                  class="hidden px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
                 >
                   <i class="fa-solid fa-bolt mr-1"></i> LIVE TODAY ON LEADER
                   FRAMES
@@ -1524,25 +2210,26 @@ function doGet(e) {
             </div>
 
             <div
-              class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+              class="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end min-w-0"
             >
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 w-full sm:w-auto flex-1 sm:flex-initial min-w-0">
                 <input
                   id="date-gdrive-link-input"
                   type="url"
                   placeholder="Paste Google Drive poster link..."
-                  class="px-3 py-2 rounded-xl bg-[#070a12] border border-slate-700 text-xs text-white placeholder-slate-500 w-full sm:w-60 focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400 outline-none"
+                  class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 min-w-0 flex-1 sm:w-52 focus:ring-2 focus:ring-cyan-400 outline-none"
                 />
                 <button
                   onclick="addDatePosterFromDriveLink()"
-                  class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold shrink-0 transition"
+                  class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap shrink-0 transition"
                 >
                   <i class="fa-brands fa-google-drive mr-1"></i> Add Link
                 </button>
               </div>
 
               <label
-                class="cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/15 transition shrink-0"
+                id="upload-date-posters-btn"
+                class="cursor-pointer inline-flex flex-1 sm:flex-initial items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 whitespace-nowrap transition shrink-0"
               >
                 <i class="fa-solid fa-cloud-arrow-up text-base"></i>
                 <span>Upload 4:5 Poster(s)</span>
@@ -1554,6 +2241,21 @@ function doGet(e) {
                   onchange="handleDatePosterUpload(event)"
                 />
               </label>
+
+              <label
+                id="upload-date-reels-btn"
+                class="cursor-pointer inline-flex flex-1 sm:flex-initial items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-bold whitespace-nowrap transition shrink-0"
+              >
+                <i class="fa-solid fa-film"></i>
+                <span>Upload 4:5 MP4 Reel(s)</span>
+                <input
+                  type="file"
+                  accept="video/mp4,video/quicktime,video/*"
+                  multiple
+                  class="hidden"
+                  onchange="handleDateReelUpload(event)"
+                />
+              </label>
             </div>
           </div>
 
@@ -1561,14 +2263,30 @@ function doGet(e) {
             id="date-posters-container"
             class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"
           ></div>
+
+          <div
+            id="date-reels-wrapper"
+            class="hidden pt-3 border-t border-slate-800/80 space-y-2.5"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                <i class="fa-solid fa-clapperboard"></i> Daily 4:5 MP4 Reels for Selected Date
+              </span>
+              <span id="date-reels-count" class="text-[11px] font-bold text-slate-400"></span>
+            </div>
+            <div
+              id="date-reels-container"
+              class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"
+            ></div>
+          </div>
         </div>
 
-        <!-- SAVED POSTERS & PNG LIBRARY OVERVIEW -->
-        <div class="p-4 sm:p-6 border-t border-slate-800 bg-[#070a12]/80">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <!-- SAVED POSTERS & PNG LIBRARY OVERVIEW (Filtered by Current / Selected Date + Delete Controls) -->
+        <div class="p-4 sm:p-6 border-t border-slate-800 bg-navy-950/70 space-y-3">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div class="flex items-center gap-2">
               <span
-                class="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-xs"
+                class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-xs shrink-0"
               >
                 <i class="fa-solid fa-photo-film"></i>
               </span>
@@ -1578,19 +2296,99 @@ function doGet(e) {
                 >
                   Saved Posters &amp; PNG Library
                 </h3>
-                <p class="text-[11px] text-slate-400">
-                  All saved date posters and leader PNG frames immediately
-                  visible across phone &amp; laptop
+                <p id="library-subtitle" class="text-[11px] text-slate-400">
+                  Showing all saved photos, posters, MP4 reels &amp; PNGs strictly for selected date
                 </p>
               </div>
             </div>
-            <span
-              id="library-summary-badge"
-              class="px-3 py-1 rounded-full bg-[#0e1526] border border-slate-700 text-xs font-bold text-cyan-300"
-            >
-              0 Posters • 0 Leader PNGs
-            </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                id="library-summary-badge"
+                class="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs font-bold text-cyan-300"
+              >
+                0 Posters • 0 Reels • 0 PNGs
+              </span>
+              <button
+                id="lib-delete-date-btn"
+                type="button"
+                onclick="deleteAllLibraryItemsForSelectedDate()"
+                class="app-tap px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-red-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <i class="fa-solid fa-trash-can"></i>
+                <span>Delete Date Data</span>
+              </button>
+            </div>
           </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input
+                id="library-date-filter"
+                type="date"
+                onchange="setLibraryFilterDate(this.value)"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 text-xs font-bold text-white outline-none"
+              />
+              <button
+                id="lib-mode-date-btn"
+                type="button"
+                onclick="setLibraryFilterMode('date')"
+                class="app-tap px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 text-xs font-extrabold transition"
+              >
+                Current Date
+              </button>
+              <button
+                type="button"
+                onclick="setLibraryToday()"
+                class="app-tap px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold transition"
+              >
+                Today
+              </button>
+              <button
+                id="lib-mode-all-btn"
+                type="button"
+                onclick="setLibraryFilterMode('all')"
+                class="app-tap px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+              >
+                All Dates
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-lib-cat="all"
+                onclick="setLibraryTypeFilter('all')"
+                class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-bold transition"
+              >
+                All
+              </button>
+              <button
+                type="button"
+                data-lib-cat="posters"
+                onclick="setLibraryTypeFilter('posters')"
+                class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
+              >
+                Photos / Posters
+              </button>
+              <button
+                type="button"
+                data-lib-cat="reels"
+                onclick="setLibraryTypeFilter('reels')"
+                class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
+              >
+                MP4 Reels
+              </button>
+              <button
+                type="button"
+                data-lib-cat="pngs"
+                onclick="setLibraryTypeFilter('pngs')"
+                class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
+              >
+                Leader PNGs
+              </button>
+            </div>
+          </div>
+
           <div
             id="saved-library-grid"
             class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-[420px] overflow-y-auto pr-1"
@@ -1601,7 +2399,7 @@ function doGet(e) {
       <!-- SECTION 2: 500 NUMBERED LEADERS DIRECTORY HEADER -->
       <section
         id="leaders-directory-header"
-        class="studio-surface rounded-2xl shadow-lg border border-white/10 p-4 sm:p-6"
+        class="glass-card rounded-2xl shadow-lg border border-slate-800 p-4 sm:p-6"
       >
         <div
           class="flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -1611,37 +2409,39 @@ function doGet(e) {
               class="font-display font-bold text-lg sm:text-xl text-white flex flex-wrap items-center gap-2"
             >
               <i class="fa-solid fa-users-rectangle text-cyan-400"></i>
-              <span>Leaders Directory (#1 – #500)</span>
+              <span id="leaders-dir-title">Leaders Directory (#1 – #500)</span>
               <span
                 id="leader-count-badge"
-                class="px-2.5 py-0.5 rounded-full bg-cyan-400/15 border border-cyan-400/30 text-cyan-300 text-xs font-bold"
+                class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"
                 >500 Slots</span
               >
             </h2>
-            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+            <p id="leaders-dir-subtitle" class="text-xs sm:text-sm text-slate-400 mt-0.5">
               Numbered #1 to #500. Left: Leader Name | Right: Phone + Delete |
               Below: Bill Box + 2 PNG Frame Sliders (HD Export) + Permanent
               Daily Share Link.
             </p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
+          <div id="leaders-dir-actions" class="flex flex-wrap items-center gap-2">
             <button
+              id="add-leader-slot-btn"
               onclick="addNewLeaderSlot()"
-              class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-sm"
+              class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-md shadow-cyan-500/20"
             >
               <i class="fa-solid fa-user-plus mr-1"></i> + Add Slot
             </button>
             <button
+              id="load-all-leaders-btn"
               onclick="renderAllLeadersImmediately()"
-              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-semibold transition"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition"
             >
               <i class="fa-solid fa-layer-group mr-1 text-cyan-400"></i> Load All #1–#500
             </button>
             <button
               onclick="toggleAutoSlide()"
               id="autoslide-toggle-btn"
-              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition"
+              class="autoslide-toggle-btn px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition"
             >
               <i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide:
               ON
@@ -1649,50 +2449,51 @@ function doGet(e) {
           </div>
         </div>
 
-        <!-- Download Quality & Real Enhancement Bar (1x / 2x / 4x + Enhance) -->
+        <!-- Download Quality & Real Enhancement Bar (1x / 2x / High Quality 10 MB + Enhance) -->
         <div
+          id="admin-quality-bar"
           class="mt-4 pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
         >
           <div class="flex items-center gap-2 text-xs">
             <span
-              class="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0"
+              class="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center shrink-0"
             >
               <i class="fa-solid fa-wand-magic-sparkles"></i>
             </span>
             <div>
-              <span class="font-bold text-slate-200"
+              <span class="font-bold text-slate-100"
                 >Download Export Quality:</span
               >
-              <span class="admin-quality-spec text-cyan-300/90 ml-1"
+              <span class="admin-quality-spec text-cyan-300 ml-1"
                 >2x Ultra HD (2160×2700) • Clarity Enhance ON</span
               >
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
+          <div id="admin-quality-buttons" class="flex flex-wrap items-center gap-1.5">
             <button
               onclick="setDownloadQualityScale(1)"
               data-quality-btn="1"
-              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700"
             >
-              1x HD
+              Normal
             </button>
             <button
               onclick="setDownloadQualityScale(2)"
               data-quality-btn="2"
-              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs"
+              class="admin-only-quality-btn quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs"
             >
               2x Ultra
             </button>
             <button
-              onclick="setDownloadQualityScale(4)"
-              data-quality-btn="4"
-              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+              onclick="setDownloadQualityScale('hq')"
+              data-quality-btn="hq"
+              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700"
             >
-              4x 4K
+              Highest (10 MB)
             </button>
             <button
               onclick="toggleDownloadEnhance()"
-              class="enhance-toggle-btn app-tap px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-cyan-500 text-slate-950 border-cyan-400 shadow-xs"
+              class="admin-only-quality-btn enhance-toggle-btn app-tap px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-cyan-400 text-slate-950 border-cyan-300 shadow-xs"
             >
               <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Enhance: ON
             </button>
@@ -1707,37 +2508,37 @@ function doGet(e) {
             <span class="font-semibold text-slate-400 mr-1">Quick Jump:</span>
             <button
               onclick="jumpToLeaderNumber(1)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #1
             </button>
             <button
               onclick="jumpToLeaderNumber(100)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #100
             </button>
             <button
               onclick="jumpToLeaderNumber(200)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #200
             </button>
             <button
               onclick="jumpToLeaderNumber(300)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #300
             </button>
             <button
               onclick="jumpToLeaderNumber(400)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #400
             </button>
             <button
               onclick="jumpToLeaderNumber(500)"
-              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
             >
               #500
             </button>
@@ -1770,9 +2571,9 @@ function doGet(e) {
       <div id="bottom-batch-footer" class="flex justify-center py-3">
         <button
           onclick="loadNextLeaderBatch()"
-          class="px-5 py-2.5 rounded-xl bg-[#0e1526] hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs sm:text-sm font-bold shadow-xs transition"
+          class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-bold shadow-md transition"
         >
-          Show Next 50 Leaders <i class="fa-solid fa-arrow-down ml-1"></i>
+          Show Next 50 Leaders <i class="fa-solid fa-arrow-down ml-1 text-cyan-400"></i>
         </button>
       </div>
     </main>
@@ -1782,12 +2583,12 @@ function doGet(e) {
   ====================================================================== -->
     <main
       id="client-view"
-      class="hidden max-w-4xl mx-auto px-3 sm:px-6 pt-6 pb-28 space-y-6"
+      class="hidden max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-4 space-y-6"
     >
       <!-- Deleted / Disabled Leader Link Screen (Shown if Leader was Deleted) -->
       <div
         id="client-deleted-banner"
-        class="hidden studio-surface rounded-3xl shadow-xl border-2 border-red-500/30 p-6 sm:p-10 text-center space-y-4"
+        class="hidden glass-card rounded-3xl shadow-2xl border border-red-500/40 p-6 sm:p-10 text-center space-y-4"
       >
         <div
           class="w-16 h-16 mx-auto rounded-2xl bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center text-3xl shadow-sm"
@@ -1813,7 +2614,7 @@ function doGet(e) {
             href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20my%20leader%20poster%20link%20is%20showing%20disabled.%20Please%20help."
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold shadow transition"
+            class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow transition"
           >
             <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us for a New
             Link: 7321066208
@@ -1821,50 +2622,198 @@ function doGet(e) {
         </div>
       </div>
 
+      <!-- High-Security Leader Portal Password Gate (?leader=...) -->
+      <div
+        id="client-lock-screen"
+        class="hidden max-w-md mx-auto glass-card rounded-3xl shadow-2xl border border-cyan-500/30 p-6 sm:p-8"
+      >
+        <div class="flex flex-col items-center text-center mb-6">
+          <div
+            class="w-14 h-14 rounded-2xl bg-slate-900 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/10 mb-3"
+          >
+            <i class="fa-solid fa-user-lock"></i>
+          </div>
+          <span
+            class="px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold uppercase tracking-wider mb-2"
+          >
+            High-Security Leader Portal
+          </span>
+          <h2
+            id="client-lock-leader-name"
+            class="font-display font-extrabold text-xl sm:text-2xl text-white"
+          >
+            Leader Poster Portal
+          </h2>
+          <p
+            id="client-lock-date-subtitle"
+            class="text-xs sm:text-sm text-slate-400 mt-1"
+          >
+            Enter your personal portal password to unlock today's posters, MP4 videos &amp; bill.
+          </p>
+        </div>
+
+        <form onsubmit="submitClientPortalPassword(event)" class="space-y-4">
+          <div>
+            <label
+              for="client-password-input"
+              class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5"
+            >
+              Leader Portal Password
+            </label>
+            <div class="relative">
+              <i
+                class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"
+              ></i>
+              <input
+                id="client-password-input"
+                type="password"
+                autocomplete="off"
+                placeholder="Enter your portal password..."
+                required
+                class="w-full pl-10 pr-11 py-3 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition"
+              />
+              <button
+                type="button"
+                onclick="toggleClientPasswordVisibility()"
+                title="Show / Hide Password"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1"
+              >
+                <i id="client-pass-eye-icon" class="fa-regular fa-eye"></i>
+              </button>
+            </div>
+            <p
+              id="client-password-error"
+              class="hidden text-xs font-semibold text-red-400 mt-1.5"
+            >
+              <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect password. Please try again.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
+          >
+            <i class="fa-solid fa-unlock-keyhole"></i>
+            <span>Unlock Today's Posters &amp; Videos</span>
+          </button>
+        </form>
+
+        <div
+          class="mt-5 pt-4 border-t border-slate-800 text-center text-[11px] text-slate-400 space-y-1.5"
+        >
+          <p>Only current live date posters &amp; MP4 videos unlock after password verification.</p>
+          <a
+            href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20need%20help%20with%20my%20Leader%20Portal%20password."
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-bold"
+          >
+            <i class="fa-brands fa-whatsapp"></i> Forgot Password? Contact Support: 7321066208
+          </a>
+        </div>
+      </div>
+
       <div id="client-active-content" class="space-y-6">
         <!-- Leader Profile & Daily Lock Status Card -->
         <div
-          class="studio-surface rounded-2xl shadow-lg border border-white/10 p-5 sm:p-6"
+          class="glass-card rounded-2xl shadow-xl border border-cyan-500/20 p-5 sm:p-6"
         >
           <div
             class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4"
           >
-            <div>
-              <span
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold mb-2"
-              >
-                <i class="fa-solid fa-calendar-check"></i> Unlocked Today's
-                Poster Only
-              </span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 mb-2">
+                <span
+                  id="client-slot-badge"
+                  class="px-2.5 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-extrabold"
+                >
+                  #1
+                </span>
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
+                >
+                  <i class="fa-solid fa-calendar-check"></i> Current Date Data Only
+                </span>
+                <span
+                  id="client-security-pill"
+                  class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold"
+                >
+                  <i class="fa-solid fa-shield-halved text-cyan-400 mr-1"></i> Daily Portal
+                </span>
+              </div>
               <h2
                 id="client-leader-name"
                 class="font-display font-extrabold text-xl sm:text-2xl text-white"
               >
                 Leader Name
               </h2>
-              <p
-                id="client-leader-phone"
-                class="text-sm text-slate-400 font-medium mt-0.5"
-              ></p>
-            </div>
-            <div
-              class="bg-[#070a12] border border-cyan-500/30 text-white px-4 py-2.5 sm:py-3 rounded-xl flex items-center justify-between sm:block text-center shrink-0"
-            >
-              <div
-                class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold"
-              >
-                Live Unlocked Date
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
+                <p
+                  id="client-leader-phone"
+                  class="hidden text-sm text-slate-300 font-medium"
+                ></p>
+                <p
+                  id="client-leader-address"
+                  class="hidden text-xs text-slate-400"
+                ></p>
               </div>
-              <div
-                id="client-today-date-box"
-                class="font-display font-bold text-sm sm:text-lg text-cyan-400"
-              ></div>
+              <p
+                id="client-leader-package-pill"
+                class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-semibold text-cyan-300"
+              >
+                <i class="fa-solid fa-crown text-amber-400"></i>
+                <span>Political Social Media Daily Poster &amp; Reel Monthly Package</span>
+              </p>
             </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <div
+                class="bg-slate-900/90 border border-cyan-500/30 text-white px-4 py-2.5 sm:py-3 rounded-xl flex items-center justify-between sm:block text-center shrink-0"
+              >
+                <div
+                  class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold"
+                >
+                  Live Unlocked Date
+                </div>
+                <div
+                  id="client-today-date-box"
+                  class="font-display font-bold text-sm sm:text-lg text-cyan-400"
+                ></div>
+              </div>
+              <button
+                id="client-lock-portal-btn"
+                type="button"
+                onclick="lockClientPortal()"
+                title="Lock Leader Portal"
+                class="hidden app-tap px-3 py-3 rounded-xl bg-red-500/15 hover:bg-red-600 border border-red-500/30 text-red-300 hover:text-white text-xs font-bold transition shrink-0"
+              >
+                <i class="fa-solid fa-lock"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Portal Content Stats & Quick Navigation Strip -->
+          <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <a href="#client-all-today-section" class="rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/40 p-2.5 transition block">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Today's Posters</p>
+              <p id="client-stat-posters" class="text-sm font-extrabold text-cyan-300 mt-0.5">0 Ready</p>
+            </a>
+            <a href="#client-reel-section" class="rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 p-2.5 transition block">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Today's MP4 Videos</p>
+              <p id="client-stat-videos" class="text-sm font-extrabold text-emerald-300 mt-0.5">0 Ready</p>
+            </a>
+            <a href="#client-frames-container" class="rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/40 p-2.5 transition block">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Leader PNG Frames</p>
+              <p id="client-stat-frames" class="text-sm font-extrabold text-sky-300 mt-0.5">Pending</p>
+            </a>
+            <a href="#client-bill-section" class="rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-amber-500/40 p-2.5 transition block">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Official Bill PDF</p>
+              <p id="client-stat-bill" class="text-sm font-extrabold text-amber-300 mt-0.5">Rs. 0 • Pending</p>
+            </a>
           </div>
 
           <!-- Strict Past & Future Date Lock Banner -->
           <div
-            class="mt-4 bg-[#070a12] border border-slate-800 text-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs"
+            class="mt-4 bg-slate-900/90 border border-slate-800 text-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs"
           >
             <div class="flex items-center gap-2.5">
               <div
@@ -1874,16 +2823,15 @@ function doGet(e) {
               </div>
               <div>
                 <p class="font-bold text-white">
-                  Past &amp; Tomorrow's Posters Are Strictly Locked
+                  Current Date Posters &amp; MP4 Videos Only
                 </p>
                 <p class="text-slate-400">
-                  Only today's live date poster is unlocked. Tomorrow's poster
-                  unlocks automatically at midnight on this exact same link.
+                  Strictly showing today's live date posters &amp; reel videos. Past and future dates stay locked; tomorrow updates automatically at midnight.
                 </p>
               </div>
             </div>
             <span
-              class="px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-mono font-bold shrink-0"
+              class="px-2.5 py-1 rounded-md bg-slate-800 border border-cyan-500/30 text-cyan-300 font-mono font-bold shrink-0"
               >DAILY LOCK</span
             >
           </div>
@@ -1892,16 +2840,16 @@ function doGet(e) {
         <!-- Mobile App Install Banner inside Leader Portal -->
         <div
           id="client-install-banner"
-          class="hide-when-installed glass-clean text-white rounded-2xl p-4 shadow-md border border-cyan-500/25 flex items-center justify-between gap-3"
+          class="hide-when-installed glass-card text-white rounded-2xl p-4 shadow-lg border border-cyan-500/30 flex items-center justify-between gap-3"
         >
           <div class="flex items-center gap-3 min-w-0">
             <img
-              src="logo-oscaindia.png"
-              alt="OSCA INDIA Logo"
-              class="h-10 w-auto object-contain rounded-xl bg-[#070a12] p-1 border border-slate-800 shrink-0 studio-brand-logo"
+              src="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w192-h192-c-rp"
+              alt="OSCA App"
+              class="w-10 h-10 rounded-xl shadow border border-cyan-500/30 bg-slate-900 shrink-0"
             />
             <div class="min-w-0">
-              <p class="font-display font-bold text-xs sm:text-sm text-white truncate">
+              <p class="font-display font-bold text-xs sm:text-sm truncate text-white">
                 Install OSCA INDIA App on Phone
               </p>
               <p class="text-[11px] text-slate-300 truncate">
@@ -1912,7 +2860,7 @@ function doGet(e) {
           <div class="flex items-center gap-1.5 shrink-0">
             <button
               onclick="openInstallAppModal()"
-              class="app-tap px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-extrabold shadow transition"
+              class="app-tap px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold shadow-md shadow-cyan-500/20 transition"
             >
               <i class="fa-solid fa-download mr-1"></i> Download App
             </button>
@@ -1926,18 +2874,91 @@ function doGet(e) {
           </div>
         </div>
 
-        <!-- Export Quality & Real Clarity Enhancement Controls (Client Portal) -->
+        <!-- Leader Official Tax Invoice / PDF Bill Download Card (Top Front Access) -->
+        <div
+          id="client-bill-section"
+          class="hidden glass-card rounded-2xl shadow-lg border border-amber-500/30 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div class="flex items-start sm:items-center gap-3 min-w-0">
+            <div
+              class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center text-lg shrink-0"
+            >
+              <i class="fa-solid fa-file-pdf"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="font-display font-bold text-sm sm:text-base text-white">
+                  Official Tax Invoice / Bill (PDF)
+                </p>
+                <span
+                  id="client-bill-status-pill"
+                  class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-extrabold uppercase"
+                >
+                  NOT GENERATED
+                </span>
+                <span
+                  id="client-bill-signed-pill"
+                  class="hidden items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold"
+                >
+                  <i class="fa-solid fa-signature"></i> Verified &amp; Signed
+                </span>
+              </div>
+              <p
+                id="client-bill-meta-text"
+                class="text-xs text-slate-300 mt-0.5 break-words"
+              >
+                Bill Amount: Rs. 0 • Bill will unlock once generated by OSCA INDIA
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+            <img
+              id="client-bill-sig-badge"
+              src="https://lh3.googleusercontent.com/d/1SY3_N1qIZfB44wEv1Q3i1a9k0ZHx9TgL"
+              alt="OSCA INDIA Authorized Signature"
+              crossorigin="anonymous"
+              class="hidden h-7 w-auto object-contain opacity-90 mr-1"
+            />
+            <span
+              id="client-bill-locked-badge"
+              class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              <i class="fa-solid fa-lock text-amber-400"></i>
+              <span>Rs. 0 • Bill Not Generated</span>
+            </span>
+            <button
+              id="client-bill-view-btn"
+              type="button"
+              onclick="viewClientBillPdf()"
+              class="hidden app-tap px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 font-bold text-xs sm:text-sm shadow transition items-center justify-center gap-1.5 shrink-0"
+            >
+              <i class="fa-solid fa-eye"></i>
+              <span>View PDF</span>
+            </button>
+            <button
+              id="client-bill-download-btn"
+              type="button"
+              onclick="downloadClientBillPdf()"
+              class="hidden app-tap flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition items-center justify-center gap-2 shrink-0"
+            >
+              <i class="fa-solid fa-file-arrow-down"></i>
+              <span>Download Bill PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Export Quality, Auto-Slide & Real Clarity Enhancement Controls (Client Portal matching Main) -->
         <div
           id="client-quality-bar"
-          class="studio-surface rounded-2xl shadow-sm border border-emerald-500/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          class="glass-card rounded-2xl shadow-md border border-cyan-500/25 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
         >
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
             <div
-              class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-slate-950 flex items-center justify-center shrink-0 shadow-xs"
+              class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-sky-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md shadow-cyan-500/20"
             >
               <i class="fa-solid fa-wand-magic-sparkles"></i>
             </div>
-            <div>
+            <div class="min-w-0">
               <p
                 class="font-display font-bold text-xs sm:text-sm text-white"
               >
@@ -1945,39 +2966,34 @@ function doGet(e) {
               </p>
               <p
                 id="client-quality-spec"
-                class="admin-quality-spec text-[11px] text-emerald-400 font-semibold"
+                class="admin-quality-spec text-[11px] text-cyan-300 font-semibold truncate"
               >
                 2x Ultra HD (2160×2700) • Clarity Enhance ON
               </p>
             </div>
           </div>
-          <div class="grid grid-cols-4 sm:flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              id="client-autoslide-toggle-btn"
+              type="button"
+              onclick="toggleAutoSlide()"
+              class="autoslide-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100"
+            >
+              <i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide: ON
+            </button>
             <button
               onclick="setDownloadQualityScale(1)"
               data-quality-btn="1"
-              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+              class="quality-scale-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700"
             >
-              1x HD
+              Normal
             </button>
             <button
-              onclick="setDownloadQualityScale(2)"
-              data-quality-btn="2"
-              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs"
+              onclick="setDownloadQualityScale('hq')"
+              data-quality-btn="hq"
+              class="quality-scale-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs font-extrabold"
             >
-              2x UHD
-            </button>
-            <button
-              onclick="setDownloadQualityScale(4)"
-              data-quality-btn="4"
-              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
-            >
-              4x 4K
-            </button>
-            <button
-              onclick="toggleDownloadEnhance()"
-              class="enhance-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-cyan-500 text-slate-950 border-cyan-400 shadow-xs"
-            >
-              <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i> Enhance
+              Highest
             </button>
           </div>
         </div>
@@ -1988,71 +3004,58 @@ function doGet(e) {
           class="grid grid-cols-1 sm:grid-cols-2 gap-5"
         ></div>
 
-        <!-- One-Tap Download Both PNG Frame 1 & 2 Together -->
+        <!-- One-Tap Download Both PNG Frame 1 & 2 Together (Normal & Highest) -->
         <div
-          class="flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-emerald-950/60 via-[#0e1526] to-cyan-950/60 border border-emerald-500/30 rounded-2xl p-4 shadow-md"
+          class="flex flex-col md:flex-row flex-wrap items-center justify-between gap-3 glass-card border border-emerald-500/30 rounded-2xl p-4 shadow-md"
         >
-          <div class="text-center sm:text-left">
+          <div class="text-center md:text-left min-w-0">
             <p
               class="font-display font-bold text-sm sm:text-base text-white"
             >
               Download Both Frame Posters Together
             </p>
-            <p id="client-extra-posters-status" class="text-xs text-slate-300">
-              Download Frame 1 + Frame 2 HD PNG together
+            <p id="client-extra-posters-status" class="text-xs text-slate-400">
+              Download Frame 1 + Frame 2 together (Normal or Highest)
             </p>
           </div>
           <div
-            class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0"
+            class="w-full md:w-auto grid grid-cols-2 sm:flex items-center justify-center md:justify-end gap-2 min-w-0"
           >
             <button
               id="client-download-both-btn"
-              onclick="downloadBothClientFramesHD()"
-              class="app-tap w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 shrink-0"
+              onclick="downloadBothClientFramesHD({ scale: 1, enhance: false })"
+              class="app-tap px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5"
             >
-              <i class="fa-solid fa-layer-group"></i>
-              <span id="client-download-both-label"
-                >Download Both 2x ✨ (Frame 1 + 2)</span
-              >
+              <i class="fa-solid fa-download text-cyan-400"></i>
+              <span id="client-download-both-label">Normal Both</span>
             </button>
-            <div class="grid grid-cols-2 gap-1.5 shrink-0">
-              <button
-                onclick="
-                  downloadBothClientFramesHD({ scale: 2, enhance: true })
-                "
-                class="app-tap px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-bold transition"
-              >
-                2x Both
-              </button>
-              <button
-                onclick="
-                  downloadBothClientFramesHD({ scale: 4, enhance: true })
-                "
-                class="app-tap px-3 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition"
-              >
-                4x 4K Both
-              </button>
-            </div>
+            <button
+              onclick="downloadBothClientFramesHD({ scale: 'hq', enhance: true })"
+              class="app-tap px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md transition flex items-center justify-center gap-1.5"
+            >
+              <i class="fa-solid fa-gem"></i>
+              <span>Highest Both</span>
+            </button>
           </div>
         </div>
 
-        <!-- All Today's Posters Individual Composite Grid (When multiple posters exist today) -->
+        <!-- All Today's Current-Date Posters (Front 10 Posters + View More Toggle) -->
         <div
           id="client-all-today-section"
-          class="hidden studio-surface rounded-2xl shadow-md border border-white/10 p-5 space-y-4"
+          class="hidden glass-card rounded-2xl shadow-lg border border-cyan-500/25 p-4 sm:p-5 space-y-4"
         >
           <div
-            class="flex items-center justify-between border-b border-slate-800 pb-3"
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3"
           >
             <div>
               <h3
-                class="font-display font-bold text-base sm:text-lg text-white"
+                class="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2"
               >
-                All Today's Posters Ready to Download
+                <i class="fa-solid fa-images text-cyan-400"></i>
+                <span>Today's 4:5 Posters (Current Date Only)</span>
               </h3>
-              <p class="text-xs text-slate-400">
-                Every poster uploaded for today combined with both of your PNG
-                frames
+              <p id="client-posters-subtext" class="text-xs text-slate-400">
+                Showing top 10 current-date posters first. Tap any poster to preview on frames or download directly.
               </p>
             </div>
             <span
@@ -2062,8 +3065,71 @@ function doGet(e) {
           </div>
           <div
             id="client-all-today-grid"
-            class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3"
           ></div>
+          <div id="client-posters-view-more-wrap" class="hidden pt-1 flex justify-center">
+            <button
+              id="client-posters-view-more-btn"
+              type="button"
+              onclick="toggleClientPostersViewMore()"
+              class="app-tap px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-extrabold transition inline-flex items-center gap-2 shadow"
+            >
+              <i class="fa-solid fa-grid-2-plus"></i>
+              <span>View More Posters</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Leader Dual MP4 Reel Studio & Today's Daily Poster Videos (Current Date Only • 4:5 Size + PNG Overlay) -->
+        <div
+          id="client-reel-section"
+          class="hidden glass-card rounded-2xl shadow-xl border border-cyan-500/30 p-4 sm:p-5 space-y-4"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center text-base shrink-0">
+                <i class="fa-solid fa-film"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="font-display font-bold text-sm sm:text-base text-white">
+                    Today's 4:5 MP4 Poster Videos &amp; Reels
+                  </p>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold uppercase">
+                    4:5 HQ MP4 READY
+                  </span>
+                </div>
+                <p id="client-reel-meta" class="text-xs text-slate-300 truncate mt-0.5">
+                  Play &amp; download High Quality 4:5 (1080×1350) MP4 Videos for today's date only
+                </p>
+              </div>
+            </div>
+            <button
+              id="client-reel-download-both-btn"
+              type="button"
+              onclick="downloadBothClientReelsHQ()"
+              class="app-tap w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition flex items-center justify-center gap-2 shrink-0"
+            >
+              <i class="fa-solid fa-download"></i>
+              <span>Download Both HQ MP4</span>
+            </button>
+          </div>
+          <div
+            id="client-reels-container"
+            class="grid grid-cols-1 sm:grid-cols-2 gap-5"
+          ></div>
+          <div id="client-daily-videos-block" class="hidden pt-3 border-t border-slate-800/80 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                <i class="fa-solid fa-clapperboard"></i> Today's Uploaded Poster Videos (Current Date Only)
+              </span>
+              <span id="client-daily-videos-count" class="text-[11px] font-bold text-slate-400"></span>
+            </div>
+            <div
+              id="client-daily-videos-container"
+              class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+            ></div>
+          </div>
         </div>
       </div>
 
@@ -2073,10 +3139,10 @@ function doGet(e) {
       <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <!-- Box 1 -->
         <div
-          class="studio-surface rounded-2xl shadow-md border border-cyan-500/25 overflow-hidden"
+          class="glass-card rounded-2xl shadow-lg border border-cyan-500/30 overflow-hidden"
         >
           <div
-            class="px-4 py-3 bg-gradient-to-r from-cyan-500/20 via-[#0e1526] to-[#0e1526] border-b border-cyan-500/20 text-white flex items-center justify-between gap-2"
+            class="px-4 py-3 bg-gradient-to-r from-cyan-500/20 to-sky-500/20 border-b border-cyan-500/25 text-white flex items-center justify-between gap-2"
           >
             <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-cyan-300">
               <i class="fa-solid fa-chart-line"></i>
@@ -2086,7 +3152,7 @@ function doGet(e) {
               <button
                 onclick="togglePromoPopdown(1)"
                 title="Popdown Toggle"
-                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition"
+                class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-[11px] font-bold transition"
               >
                 <i id="promo-chevron-1" class="fa-solid fa-chevron-up"></i>
                 Popdown
@@ -2094,7 +3160,7 @@ function doGet(e) {
               <button
                 onclick="openPromoPopupModal(1)"
                 title="Open Fullscreen Popup"
-                class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-extrabold transition"
+                class="px-2.5 py-1 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-extrabold transition"
               >
                 <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
                 Popup
@@ -2103,13 +3169,13 @@ function doGet(e) {
           </div>
           <div id="promo-body-1" class="p-4 sm:p-5 space-y-3 popdown-animate">
             <p
-              class="text-sm sm:text-base font-bold text-white leading-relaxed"
+              class="text-sm sm:text-base font-bold text-slate-100 leading-relaxed"
             >
               WhatsApp us to grow followers, views, and subscribers on Facebook,
               Instagram, and YouTube:
             </p>
             <p
-              class="text-base sm:text-lg font-extrabold text-cyan-400 font-mono"
+              class="text-base sm:text-lg font-extrabold text-emerald-400 font-mono"
             >
               📞 7321066208
             </p>
@@ -2117,7 +3183,7 @@ function doGet(e) {
               href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20grow%20followers%2C%20views%2C%20and%20subscribers%20on%20Facebook%2C%20Instagram%2C%20and%20YouTube"
               target="_blank"
               rel="noopener noreferrer"
-              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow transition"
             >
               <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us:
               7321066208
@@ -2127,12 +3193,12 @@ function doGet(e) {
 
         <!-- Box 2 -->
         <div
-          class="studio-surface rounded-2xl shadow-md border border-violet-500/25 overflow-hidden"
+          class="glass-card rounded-2xl shadow-lg border border-sky-500/30 overflow-hidden"
         >
           <div
-            class="px-4 py-3 bg-gradient-to-r from-violet-500/20 via-[#0e1526] to-[#0e1526] border-b border-violet-500/20 text-white flex items-center justify-between gap-2"
+            class="px-4 py-3 bg-gradient-to-r from-slate-900 to-navy-900 border-b border-sky-500/25 text-white flex items-center justify-between gap-2"
           >
-            <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-violet-300">
+            <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-sky-300">
               <i class="fa-solid fa-wand-magic-sparkles text-cyan-400"></i>
               <span>Custom Design &amp; Reel Service (Offer 2)</span>
             </div>
@@ -2140,7 +3206,7 @@ function doGet(e) {
               <button
                 onclick="togglePromoPopdown(2)"
                 title="Popdown Toggle"
-                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition"
+                class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-[11px] font-bold transition"
               >
                 <i id="promo-chevron-2" class="fa-solid fa-chevron-up"></i>
                 Popdown
@@ -2148,7 +3214,7 @@ function doGet(e) {
               <button
                 onclick="openPromoPopupModal(2)"
                 title="Open Fullscreen Popup"
-                class="px-2.5 py-1 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-bold transition"
+                class="px-2.5 py-1 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-extrabold transition"
               >
                 <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
                 Popup
@@ -2157,13 +3223,13 @@ function doGet(e) {
           </div>
           <div id="promo-body-2" class="p-4 sm:p-5 space-y-3 popdown-animate">
             <p
-              class="text-sm sm:text-base font-bold text-white leading-relaxed"
+              class="text-sm sm:text-base font-bold text-slate-100 leading-relaxed"
             >
               WhatsApp us for any kind of custom graphic design and reel
               creation:
             </p>
             <p
-              class="text-base sm:text-lg font-extrabold text-cyan-400 font-mono"
+              class="text-base sm:text-lg font-extrabold text-emerald-400 font-mono"
             >
               📞 7321066208
             </p>
@@ -2171,11 +3237,50 @@ function doGet(e) {
               href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20order%20custom%20graphic%20design%20and%20reel%20services"
               target="_blank"
               rel="noopener noreferrer"
-              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow transition"
             >
               <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us:
               7321066208
             </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- OSCA INDIA Studio Details, Services & Copyright/Legal Notice (Leader Section Parity) -->
+      <section class="glass-card rounded-2xl shadow-lg border border-slate-800 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <h3 class="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
+              <i class="fa-solid fa-shield-halved text-cyan-400"></i>
+              <span>OSCA INDIA — Authorized Portal &amp; Legal Terms</span>
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              Social Media Manager &amp; Advisor • Political Social Media Consultant • Google Ads &amp; Meta Ads
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <a href="tel:+916200177076" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 font-bold hover:border-cyan-400 transition">
+              <i class="fa-solid fa-phone mr-1"></i> +91 6200177076
+            </a>
+            <a href="https://wa.me/917321066208" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold hover:bg-emerald-500/25 transition">
+              <i class="fa-brands fa-whatsapp mr-1"></i> 7321066208
+            </a>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-300">
+          <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-1">
+            <p class="font-bold text-cyan-300 text-[11px] uppercase tracking-wider">Authorized Usage &amp; Copyright</p>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              © Osca India. All Rights Reserved. This permanent portal link is issued strictly for the authorized leader to download today's daily posters, reels, and official PDF bill. Unauthorized editing, branding removal, or resale is prohibited.
+            </p>
+          </div>
+          <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-1">
+            <p class="font-bold text-emerald-300 text-[11px] uppercase tracking-wider">Studio &amp; Official Contact</p>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Main Site: <a href="https://oscaindia.com/" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">oscaindia.com</a> •
+              Instagram: <a href="https://www.instagram.com/political_social_media_advisor" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">@political_social_media_advisor</a><br />
+              HQ: Bhairo Kothi, Sitamarhi, Bihar 843302
+            </p>
           </div>
         </div>
       </section>
@@ -2185,16 +3290,16 @@ function doGet(e) {
     ==================================================================== -->
       <section
         id="client-osca-website-section"
-        class="studio-surface rounded-2xl shadow-xl border border-white/10 overflow-hidden"
+        class="bg-navy-950 rounded-2xl shadow-xl border border-cyan-500/25 overflow-hidden"
       >
         <div
-          class="px-4 sm:px-5 py-3.5 glass-clean text-white border-x-0 border-t-0 border-b border-white/10 flex flex-wrap items-center justify-between gap-2"
+          class="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-2"
         >
           <div class="flex items-center gap-2.5 min-w-0">
             <img
-              src="logo-oscaindia.png"
+              src="https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-=w240"
               alt="OSCA INDIA"
-              class="h-8 w-auto object-contain rounded-lg bg-[#070a12] p-1 border border-slate-800 shrink-0 studio-brand-logo"
+              class="h-8 w-auto rounded-lg object-contain border border-cyan-500/30 bg-slate-900 shrink-0"
             />
             <div class="min-w-0">
               <h3
@@ -2202,7 +3307,7 @@ function doGet(e) {
               >
                 OSCA INDIA Official Website
               </h3>
-              <p class="text-[11px] text-cyan-400 truncate">
+              <p class="text-[11px] text-cyan-300 truncate">
                 https://oscaindia.com/
               </p>
             </div>
@@ -2220,7 +3325,7 @@ function doGet(e) {
               href="https://oscaindia.com/"
               target="_blank"
               rel="noopener noreferrer"
-              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-extrabold transition"
+              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition"
             >
               <i class="fa-solid fa-up-right-from-square mr-1"></i> Full Site
             </a>
@@ -2228,7 +3333,7 @@ function doGet(e) {
         </div>
 
         <div
-          class="relative w-full h-[520px] sm:h-[680px] md:h-[780px] bg-[#070a12]"
+          class="relative w-full h-[520px] sm:h-[680px] md:h-[780px] bg-navy-950"
         >
           <iframe
             id="client-osca-website-frame"
@@ -2237,7 +3342,7 @@ function doGet(e) {
             loading="lazy"
             referrerpolicy="no-referrer-when-downgrade"
             allowfullscreen
-            class="w-full h-full border-0 bg-[#070a12]"
+            class="w-full h-full border-0 bg-navy-950"
           ></iframe>
         </div>
       </section>
@@ -2248,7 +3353,7 @@ function doGet(e) {
       >
         <div
           id="whatsapp-popup-bubble"
-          class="studio-surface rounded-2xl shadow-xl border border-emerald-500/30 p-3.5 max-w-[calc(100vw-2rem)] sm:max-w-[270px] relative"
+          class="glass-clean rounded-2xl shadow-2xl border border-emerald-500/35 p-3.5 max-w-[calc(100vw-2rem)] sm:max-w-[270px] relative"
         >
           <button
             onclick="
@@ -2256,7 +3361,7 @@ function doGet(e) {
                 .getElementById('whatsapp-popup-bubble')
                 .classList.add('hidden')
             "
-            class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs flex items-center justify-center shadow"
+            class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-200 text-xs flex items-center justify-center shadow"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
@@ -2281,7 +3386,7 @@ function doGet(e) {
           href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20am%20visiting%20from%20my%20Leader%20Poster%20Link."
           target="_blank"
           rel="noopener noreferrer"
-          class="whatsapp-pulse app-tap flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-2xl transition"
+          class="whatsapp-pulse app-tap flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-2xl transition"
         >
           <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
           <span>WhatsApp: 7321066208</span>
@@ -2290,22 +3395,162 @@ function doGet(e) {
     </main>
 
     <!-- =====================================================================
+       OFFICIAL OSCA INDIA MAIN WEBSITE DETAILS FOOTER
+  ====================================================================== -->
+    <footer
+      id="site-official-footer"
+      class="max-w-7xl mx-auto px-3 sm:px-6 mt-8 mb-6"
+    >
+      <div
+        class="glass-card rounded-2xl border border-slate-800/90 p-5 sm:p-6 shadow-xl"
+      >
+        <div
+          class="grid grid-cols-1 md:grid-cols-3 gap-6 pb-5 border-b border-slate-800"
+        >
+          <!-- Column 1: Main Website Brand -->
+          <div class="space-y-3">
+            <div class="flex items-center gap-3">
+              <img
+                src="https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-=w240"
+                alt="OSCA INDIA Logo"
+                class="h-10 w-auto object-contain studio-brand-logo shrink-0"
+              />
+              <div>
+                <h3 class="font-display font-extrabold text-sm sm:text-base text-white">
+                  OSCA INDIA
+                </h3>
+                <p class="text-[11px] font-bold text-cyan-400">
+                  Political Social Media Manager
+                </p>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              India's premier graphic design &amp; digital campaign studio for daily political posters, viral reels, high-CTR thumbnails &amp; brand growth.
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <a
+                href="https://oscaindia.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition"
+              >
+                <i class="fa-solid fa-globe"></i> oscaindia.com
+              </a>
+              <a
+                href="https://www.instagram.com/political_social_media_advisor"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition"
+              >
+                <i class="fa-brands fa-instagram text-pink-400"></i> Instagram
+              </a>
+            </div>
+          </div>
+
+          <!-- Column 2: Expertise & Services -->
+          <div class="space-y-2.5">
+            <h4 class="font-display font-bold text-xs uppercase tracking-wider text-cyan-400">
+              Official Services &amp; Advisory
+            </h4>
+            <ul class="space-y-1.5 text-xs text-slate-300">
+              <li class="flex items-start gap-2">
+                <i class="fa-solid fa-check text-cyan-400 mt-0.5"></i>
+                <span>Social Media Manager &amp; Advisor</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i class="fa-solid fa-check text-cyan-400 mt-0.5"></i>
+                <span>Political Social Media Consultant</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i class="fa-solid fa-check text-cyan-400 mt-0.5"></i>
+                <span>Digital Marketing Expert (Google Ads &amp; Meta Ads)</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i class="fa-solid fa-check text-cyan-400 mt-0.5"></i>
+                <span>Permanent Daily Poster Portal (studio.oscaindia.com)</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Column 3: Support & Studio HQ -->
+          <div class="space-y-2.5">
+            <h4 class="font-display font-bold text-xs uppercase tracking-wider text-cyan-400">
+              Main Website &amp; Technical Support
+            </h4>
+            <div class="space-y-2 text-xs text-slate-300">
+              <a
+                href="https://wa.me/917321066208"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-bold"
+              >
+                <i class="fa-brands fa-whatsapp text-sm"></i>
+                <span>Tech Support Call &amp; WhatsApp: +91 7321066208</span>
+              </a>
+              <a
+                href="https://wa.me/916200177076"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="flex items-center gap-2 text-slate-200 hover:text-cyan-300 font-semibold"
+              >
+                <i class="fa-solid fa-phone text-cyan-400 text-xs"></i>
+                <span>Studio Verification Hotline: +91 6200177076</span>
+              </a>
+              <p class="flex items-start gap-2 text-slate-400">
+                <i class="fa-solid fa-location-dot text-cyan-400 mt-0.5"></i>
+                <span>HQ: Bhairo Kothi, Sitamarhi, Bihar 843302</span>
+              </p>
+              <a
+                href="https://oscaindia.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 font-semibold"
+              >
+                <i class="fa-solid fa-up-right-from-square text-[11px]"></i>
+                <span>Visit Full Website: https://oscaindia.com/</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400 text-center sm:text-left"
+        >
+          <span>
+            &copy; 2026 <strong class="text-slate-200">OSCA INDIA</strong> &bull;
+            <a
+              href="https://oscaindia.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-cyan-400 hover:underline"
+              >oscaindia.com</a
+            >
+            &bull; All Rights Reserved.
+          </span>
+          <span class="text-slate-500">
+            Authorized leader portal content is copyright-protected by Osca India.
+          </span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- =====================================================================
        STICKY BOTTOM AUTO-JUMP SEARCH BAR (#1 - #500, NAME, PHONE)
   ====================================================================== -->
     <div
       id="bottom-search-bar"
-      class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 glass-clean border-x-0 border-b-0 border-t border-white/10 shadow-[0_-8px_28px_rgba(0,0,0,0.45)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom"
+      class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 glass-clean border-t border-cyan-500/20 shadow-[0_-4px_24px_rgba(0,0,0,0.45)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom"
     >
       <div class="max-w-4xl mx-auto relative">
         <div
           id="search-results-dropdown"
-          class="hidden absolute bottom-full mb-2 inset-x-0 bg-[#0e1526] rounded-2xl shadow-2xl border border-slate-700 max-h-64 overflow-y-auto divide-y divide-slate-800"
+          class="hidden absolute bottom-full mb-2 inset-x-0 glass-clean rounded-2xl shadow-2xl border border-slate-700 max-h-64 overflow-y-auto divide-y divide-slate-800"
         ></div>
 
         <div class="flex items-center gap-2">
           <div class="relative flex-1">
             <i
-              class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400/80 text-sm"
+              class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400 text-sm"
             ></i>
             <input
               id="bottom-search-input"
@@ -2313,7 +3558,7 @@ function doGet(e) {
               oninput="handleBottomSearch(this.value)"
               onkeydown="if (event.key === 'Enter') jumpToFirstSearchResult();"
               placeholder="Search Leader Name, Phone Number, or #1..#500 to jump automatically..."
-              class="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl bg-[#070a12] focus:bg-[#0a1020] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-xs sm:text-sm font-medium text-white placeholder-slate-400 outline-none transition"
+              class="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl bg-slate-900 focus:bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-xs sm:text-sm font-medium text-white placeholder-slate-400 outline-none transition"
             />
             <button
               id="clear-search-btn"
@@ -2325,7 +3570,7 @@ function doGet(e) {
           </div>
           <button
             onclick="jumpToFirstSearchResult()"
-            class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm transition shrink-0"
+            class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 transition shrink-0"
           >
             Go <i class="fa-solid fa-arrow-up ml-1"></i>
           </button>
@@ -2346,7 +3591,7 @@ function doGet(e) {
     <nav
       id="mobile-app-nav"
       aria-label="Mobile App Navigation"
-      class="md:hidden fixed bottom-0 inset-x-0 z-40 glass-clean border-x-0 border-b-0 border-t border-white/10 text-slate-300 safe-bottom shadow-[0_-8px_28px_rgba(0,0,0,0.45)]"
+      class="md:hidden fixed bottom-0 inset-x-0 z-40 glass-clean border-t border-cyan-500/20 text-slate-300 safe-bottom shadow-[0_-4px_24px_rgba(0,0,0,0.5)]"
     >
       <div class="grid grid-cols-5 h-[60px]">
         <button
@@ -2358,7 +3603,7 @@ function doGet(e) {
         </button>
         <button
           onclick="scrollToMobileSection('leaders-directory-header', this)"
-          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-cyan-300 transition"
         >
           <i class="fa-solid fa-users text-base"></i>
           <span>Leaders</span>
@@ -2366,14 +3611,14 @@ function doGet(e) {
         <button
           id="mobile-nav-search-btn"
           onclick="toggleMobileSearchSheet()"
-          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-cyan-300 transition"
         >
           <i class="fa-solid fa-magnifying-glass text-base"></i>
           <span>Search</span>
         </button>
         <button
           onclick="openAllLeadersNewTab()"
-          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-cyan-300 transition"
         >
           <i class="fa-solid fa-table-cells-large text-base"></i>
           <span>All 500</span>
@@ -2391,6 +3636,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT
   ====================================================================== -->
-    <script src="app.js"></script>
+    <script src="app.js?v=3.0" charset="UTF-8"></script>
   </body>
 </html>
