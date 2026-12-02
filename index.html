@@ -1,173 +1,341 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" class="admin-locked">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#090f20" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="OSCA Studio" />
-  <title>Osca India Political Social Media Manager And Advisor</title>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070a12" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="OSCA INDIA" />
+    <title>OSCA INDIA — Political Social Media Studio</title>
 
-  <!-- PWA App Manifest & Icons -->
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <!-- PWA App Manifest & Icons -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="logo-oscaindia.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 
-  <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-  <script src="route-guard.js"></script>
+    <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
+    <script src="route-guard.js"></script>
 
-  <!-- Custom Styles & Animations -->
-  <link rel="stylesheet" href="styles.css" />
+    <!-- Custom Styles & Animations -->
+    <link rel="stylesheet" href="styles.css" />
 
-  <!-- Preconnect / DNS Prefetch for faster page reload -->
-  <link rel="preconnect" href="https://cdn.tailwindcss.com" />
-  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="dns-prefetch" href="https://script.google.com" />
+    <!-- Preconnect / DNS Prefetch for faster page reload -->
+    <link rel="preconnect" href="https://cdn.tailwindcss.com" />
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="dns-prefetch" href="https://script.google.com" />
 
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter, Poppins & Noto Sans Devanagari -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet" />
-  <!-- Font Awesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans, Space Grotesk & Noto Sans Devanagari -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Font Awesome Icons -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    />
 
-  <script src="tailwind-config.js"></script>
-</head>
-<body class="bg-slate-100 text-slate-900 font-sans antialiased pb-28 md:pb-24">
-
-  <!-- =====================================================================
+    <script src="tailwind-config.js"></script>
+  </head>
+  <body
+    class="bg-[#070a12] text-slate-100 font-sans antialiased selection:bg-cyan-500 selection:text-black pb-28 md:pb-24"
+  >
+    <!-- =====================================================================
        CLIENT INSTANT LOADING SCREEN (Shown immediately on ?leader= links)
   ====================================================================== -->
-  <div id="client-loading-screen" class="hidden fixed inset-0 z-50 flex-col items-center justify-center bg-slate-100 px-4 text-center">
-    <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-saffron-500 to-amber-600 flex items-center justify-center text-white font-display font-extrabold text-2xl shadow-lg mb-4 animate-pulse">
-      OI
+    <div
+      id="client-loading-screen"
+      class="hidden fixed inset-0 z-50 flex-col items-center justify-center bg-[#070a12] px-4 text-center"
+    >
+      <img
+        src="logo-oscaindia.png"
+        alt="OSCA INDIA Logo"
+        class="h-16 sm:h-20 w-auto object-contain mb-4 studio-brand-logo animate-pulse"
+      />
+      <p
+        id="client-loading-status"
+        class="font-display font-bold text-base sm:text-lg text-white"
+      >
+        Loading 1st Poster &amp; Your PNG Frames...
+      </p>
+      <p class="text-xs text-cyan-400 font-semibold mt-1 tracking-wide">
+        OSCA INDIA • Political Social Media Manager
+      </p>
     </div>
-    <p id="client-loading-status" class="font-display font-bold text-base sm:text-lg text-slate-900">Loading 1st Poster &amp; Your PNG Frames...</p>
-    <p class="text-xs text-slate-500 mt-1">Osca India Political Social Media Manager And Advisor</p>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        TOAST / NOTIFICATION BANNER
   ====================================================================== -->
-  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+    <div
+      id="toast-container"
+      class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+    ></div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        CUSTOM CONFIRMATION MODAL
   ====================================================================== -->
-  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
-      <div class="flex items-center gap-3 text-red-600 mb-3">
-        <div class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-          <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+    <div
+      id="confirm-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4"
+    >
+      <div
+        class="studio-surface rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800"
+      >
+        <div class="flex items-center gap-3 text-red-400 mb-3">
+          <div
+            class="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0"
+          >
+            <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+          </div>
+          <h3 id="confirm-title" class="text-lg font-bold text-white">
+            Confirm Action
+          </h3>
         </div>
-        <h3 id="confirm-title" class="text-lg font-bold text-slate-900">Confirm Action</h3>
-      </div>
-      <p id="confirm-message" class="text-sm text-slate-600 mb-6 leading-relaxed">Are you sure you want to proceed?</p>
-      <div class="flex items-center justify-end gap-3">
-        <button id="confirm-cancel-btn" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
-        <button id="confirm-ok-btn" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition shadow-sm">Yes, Proceed</button>
+        <p
+          id="confirm-message"
+          class="text-sm text-slate-300 mb-6 leading-relaxed"
+        >
+          Are you sure you want to proceed?
+        </p>
+        <div class="flex items-center justify-end gap-3">
+          <button
+            id="confirm-cancel-btn"
+            class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition"
+          >
+            Cancel
+          </button>
+          <button
+            id="confirm-ok-btn"
+            class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-500 transition shadow-sm"
+          >
+            Yes, Proceed
+          </button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        PROMO POPUP MODAL (Fullscreen Popup View of Offer Boxes 1 & 2)
   ====================================================================== -->
-  <div id="promo-popup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 popdown-animate">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
-        <div class="flex items-center gap-2.5">
-          <div id="promo-modal-icon" class="w-10 h-10 rounded-xl bg-saffron-100 text-saffron-600 flex items-center justify-center text-lg shrink-0">
-            <i class="fa-solid fa-bullhorn"></i>
+    <div
+      id="promo-popup-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4"
+    >
+      <div
+        class="studio-surface rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-800 popdown-animate"
+      >
+        <div
+          class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 mb-4"
+        >
+          <div class="flex items-center gap-2.5">
+            <div
+              id="promo-modal-icon"
+              class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-lg shrink-0"
+            >
+              <i class="fa-solid fa-bullhorn"></i>
+            </div>
+            <h3
+              id="promo-modal-title"
+              class="font-bold text-white font-display text-base leading-snug"
+            >
+              OSCA INDIA Service
+            </h3>
           </div>
-          <h3 id="promo-modal-title" class="font-bold text-slate-900 font-display text-base leading-snug">Osca India Service</h3>
+          <button
+            onclick="closePromoPopupModal()"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
         </div>
-        <button onclick="closePromoPopupModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-      <div id="promo-modal-body" class="text-sm sm:text-base text-slate-800 font-semibold leading-relaxed whitespace-pre-line bg-slate-50 p-4 rounded-xl border border-slate-200 mb-5"></div>
-      <div class="flex flex-col sm:flex-row gap-2.5">
-        <a id="promo-modal-wa-link" href="https://wa.me/917321066208" target="_blank" rel="noopener noreferrer" class="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition shadow">
-          <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us: 7321066208
-        </a>
-        <button onclick="closePromoPopupModal()" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">
-          Close
-        </button>
+        <div
+          id="promo-modal-body"
+          class="text-sm sm:text-base text-slate-200 font-semibold leading-relaxed whitespace-pre-line bg-[#070a12] p-4 rounded-xl border border-slate-800 mb-5"
+        ></div>
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <a
+            id="promo-modal-wa-link"
+            href="https://wa.me/917321066208"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition shadow"
+          >
+            <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us:
+            7321066208
+          </a>
+          <button
+            onclick="closePromoPopupModal()"
+            class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-semibold transition"
+          >
+            Close
+          </button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        GOOGLE DRIVE SYNC SETUP MODAL
   ====================================================================== -->
-  <div id="gdrive-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-8 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto">
-      <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-        <div class="flex items-center gap-3">
-          <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl shrink-0">
-            <i class="fa-brands fa-google-drive"></i>
+    <div
+      id="gdrive-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
+    >
+      <div
+        class="studio-surface rounded-2xl shadow-2xl max-w-2xl w-full p-5 sm:p-8 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto"
+      >
+        <div
+          class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4"
+        >
+          <div class="flex items-center gap-3">
+            <div
+              class="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xl shrink-0"
+            >
+              <i class="fa-brands fa-google-drive"></i>
+            </div>
+            <div>
+              <h2
+                class="text-lg sm:text-xl font-bold text-white font-display"
+              >
+                Google Drive Cloud Sync Setup
+              </h2>
+              <p class="text-xs sm:text-sm text-slate-400">
+                Save Posters, Leader PNG Frames &amp; Bills permanently across
+                Phone &amp; Laptop
+              </p>
+            </div>
           </div>
+          <button
+            onclick="closeGDriveModal()"
+            class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="mt-5 space-y-5 text-sm text-slate-300">
+          <div
+            class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3.5 flex items-start gap-3"
+          >
+            <i class="fa-solid fa-circle-check text-emerald-400 mt-0.5"></i>
+            <div>
+              <p class="font-semibold text-emerald-300">
+                Automatic Cross-Device Cloud Sync Active
+              </p>
+              <p class="text-xs text-emerald-200/80 mt-0.5">
+                Upload from Phone or Laptop — everything merges and syncs
+                automatically to Google Drive
+                (<strong>Osca_India_Political_Assets</strong>) so every device
+                stays updated without repeating settings.
+              </p>
+            </div>
+          </div>
+
           <div>
-            <h2 class="text-lg sm:text-xl font-bold text-slate-900 font-display">Google Drive Cloud Sync Setup</h2>
-            <p class="text-xs sm:text-sm text-slate-500">Save Posters, Leader PNG Frames &amp; Bills permanently across Phone &amp; Laptop</p>
+            <label class="block font-semibold text-slate-200 mb-1.5"
+              >Google Apps Script Web App URL</label
+            >
+            <div class="flex flex-col sm:flex-row flex-wrap gap-2">
+              <input
+                id="gdrive-url-input"
+                type="url"
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl bg-[#070a12] border border-slate-700 text-white placeholder-slate-500 focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400 outline-none text-sm"
+              />
+              <button
+                onclick="saveGDriveUrl()"
+                class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition shrink-0"
+              >
+                <i class="fa-solid fa-link mr-1.5"></i> Connect &amp; Sync
+              </button>
+              <button
+                onclick="restoreFromDriveManual()"
+                class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition shrink-0"
+              >
+                <i class="fa-solid fa-cloud-arrow-down mr-1.5"></i> Refresh from
+                Drive
+              </button>
+              <button
+                onclick="scanDriveByDateAndName()"
+                title="Scan Drive folders/files by Date &amp; Leader Name"
+                class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold transition shrink-0"
+              >
+                <i class="fa-solid fa-magnifying-glass-arrow-right mr-1.5"></i>
+                Scan Date &amp; Name
+              </button>
+            </div>
+            <div
+              class="mt-2.5 flex flex-wrap items-center justify-between gap-2"
+            >
+              <p id="gdrive-status-text" class="text-xs text-slate-400">
+                Status: Not connected (Paste your /exec URL above)
+              </p>
+              <button
+                onclick="copyCrossDeviceAdminLink()"
+                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 transition"
+              >
+                <i class="fa-solid fa-laptop mr-1"></i> Copy One-Click
+                Cross-Device Link
+              </button>
+            </div>
+            <p
+              id="sync-progress-text"
+              class="hidden text-xs font-semibold text-cyan-400 mt-1.5"
+            ></p>
           </div>
-        </div>
-        <button onclick="closeGDriveModal()" class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
 
-      <div class="mt-5 space-y-5 text-sm text-slate-700">
-        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-start gap-3">
-          <i class="fa-solid fa-circle-check text-emerald-600 mt-0.5"></i>
-          <div>
-            <p class="font-semibold text-emerald-900">Automatic Cross-Device Cloud Sync Active</p>
-            <p class="text-xs text-emerald-700 mt-0.5">Upload from Phone or Laptop — everything merges and syncs automatically to Google Drive (<strong>Osca_India_Political_Assets</strong>) so every device stays updated without repeating settings.</p>
-          </div>
-        </div>
-
-        <div>
-          <label class="block font-semibold text-slate-800 mb-1.5">Google Apps Script Web App URL</label>
-          <div class="flex flex-col sm:flex-row flex-wrap gap-2">
-            <input id="gdrive-url-input" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" />
-            <button onclick="saveGDriveUrl()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shrink-0">
-              <i class="fa-solid fa-link mr-1.5"></i> Connect &amp; Sync
-            </button>
-            <button onclick="restoreFromDriveManual()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition shrink-0">
-              <i class="fa-solid fa-cloud-arrow-down mr-1.5"></i> Refresh from Drive
-            </button>
-            <button onclick="scanDriveByDateAndName()" title="Scan Drive folders/files by Date &amp; Leader Name" class="px-4 py-2.5 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white font-semibold transition shrink-0">
-              <i class="fa-solid fa-magnifying-glass-arrow-right mr-1.5"></i> Scan Date &amp; Name
-            </button>
-          </div>
-          <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <p id="gdrive-status-text" class="text-xs text-slate-500">Status: Not connected (Paste your /exec URL above)</p>
-            <button onclick="copyCrossDeviceAdminLink()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition">
-              <i class="fa-solid fa-laptop mr-1"></i> Copy One-Click Cross-Device Link
-            </button>
-          </div>
-          <p id="sync-progress-text" class="hidden text-xs font-semibold text-blue-600 mt-1.5"></p>
-        </div>
-
-        <div class="border-t border-slate-100 pt-4">
-          <div class="flex items-center justify-between mb-2">
-            <span class="font-bold text-slate-800 text-xs uppercase tracking-wider">Google Apps Script Multi-File HD Storage Code:</span>
-            <button onclick="copyAppsScriptCode()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition">
-              <i class="fa-regular fa-copy mr-1"></i> Copy Script Code
-            </button>
-          </div>
-          <ol class="list-decimal list-inside text-xs text-slate-600 space-y-1 mb-3">
-            <li>Open <strong>script.google.com</strong> (signed in as <strong>Tanishq.i.sunil@gmail.com</strong>) &rarr; Click <strong>New Project</strong>.</li>
-            <li>Paste the code below &rarr; Click <strong>Deploy &rarr; New Deployment &rarr; Web App</strong>.</li>
-            <li>Set <em>Execute as: Me</em> and <em>Who has access: Anyone</em> &rarr; Copy Web App URL and paste above (or inside <code>DEFAULT_GDRIVE_URL</code> in HTML for zero-setup across all devices).</li>
-          </ol>
-          <textarea id="apps-script-code" readonly rows="8" class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none">var OSCA_API_VERSION = 2;
+          <div class="border-t border-slate-800 pt-4">
+            <div class="flex items-center justify-between mb-2">
+              <span
+                class="font-bold text-slate-200 text-xs uppercase tracking-wider"
+                >Google Apps Script Multi-File HD Storage Code:</span
+              >
+              <button
+                onclick="copyAppsScriptCode()"
+                class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-cyan-300 border border-slate-700 hover:bg-slate-700 transition"
+              >
+                <i class="fa-regular fa-copy mr-1"></i> Copy Script Code
+              </button>
+            </div>
+            <ol
+              class="list-decimal list-inside text-xs text-slate-400 space-y-1 mb-3"
+            >
+              <li>
+                Open <strong>script.google.com</strong> (signed in as
+                <strong class="text-slate-200">Tanishq.i.sunil@gmail.com</strong>) &rarr; Click
+                <strong class="text-slate-200">New Project</strong>.
+              </li>
+              <li>
+                Paste the code below &rarr; Click
+                <strong class="text-slate-200">Deploy &rarr; New Deployment &rarr; Web App</strong>.
+              </li>
+              <li>
+                Set <em>Execute as: Me</em> and
+                <em>Who has access: Anyone</em> &rarr; Copy Web App URL and
+                paste above (or inside <code>DEFAULT_GDRIVE_URL</code> in HTML
+                for zero-setup across all devices).
+              </li>
+            </ol>
+            <textarea
+              id="apps-script-code"
+              readonly
+              rows="8"
+              class="w-full font-mono text-xs bg-[#070a12] text-emerald-300 p-3 rounded-xl border border-slate-800 focus:outline-none"
+            >
+var OSCA_API_VERSION = 2;
 
 function getOscaFolder() {
   var props = PropertiesService.getScriptProperties();
@@ -775,757 +943,1454 @@ function doGet(e) {
   } catch (err) {
     return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
   }
-}</textarea>
+}</textarea
+            >
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        INSTALL / DOWNLOAD APP MODAL (Mobile & Desktop PWA App Setup)
   ====================================================================== -->
-  <div id="install-app-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-    <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto popdown-animate">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5 mb-4">
-        <div class="flex items-center gap-3 min-w-0">
-          <img src="icon-192.png" alt="OSCA Studio App Icon" class="w-12 h-12 rounded-2xl shadow-md border border-slate-200 shrink-0" />
-          <div class="min-w-0">
-            <h3 class="font-display font-extrabold text-base sm:text-lg text-slate-900 leading-tight">OSCA Studio App</h3>
-            <p class="text-xs text-slate-500 truncate">Android • iPhone • Desktop Web App</p>
+    <div
+      id="install-app-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
+    >
+      <div
+        class="studio-surface rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto popdown-animate"
+      >
+        <div
+          class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3.5 mb-4"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <img
+              src="logo-oscaindia.png"
+              alt="OSCA INDIA Logo"
+              class="h-12 w-auto object-contain rounded-xl bg-[#070a12] p-1.5 border border-slate-800 shrink-0 studio-brand-logo"
+            />
+            <div class="min-w-0">
+              <h3
+                class="font-display font-extrabold text-base sm:text-lg text-white leading-tight"
+              >
+                OSCA INDIA App
+              </h3>
+              <p class="text-xs text-slate-400 truncate">
+                Android • iPhone • Desktop Web App
+              </p>
+            </div>
           </div>
-        </div>
-        <button onclick="closeInstallAppModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0 app-tap">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-
-      <div class="space-y-4">
-        <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5">
-          <span class="text-xs font-semibold text-slate-600">App Status:</span>
-          <span id="pwa-install-status-pill" class="px-2.5 py-1 rounded-full bg-saffron-100 text-saffron-800 text-[11px] font-bold">Ready to Install</span>
-        </div>
-
-        <button id="pwa-native-install-btn" onclick="triggerPwaInstall()"
-          class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-saffron-600 to-amber-600 hover:from-saffron-700 hover:to-amber-700 text-white font-display font-bold text-sm sm:text-base shadow-lg transition flex items-center justify-center gap-2.5 app-tap">
-          <i class="fa-solid fa-mobile-screen-button text-lg"></i>
-          <span>Download &amp; Install App</span>
-        </button>
-
-        <div class="space-y-2.5 text-xs text-slate-700">
-          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-            <p class="font-bold text-emerald-900 flex items-center gap-1.5 mb-1">
-              <i class="fa-brands fa-android text-emerald-600 text-sm"></i> Android (Chrome / Edge)
-            </p>
-            <p class="text-emerald-800 leading-relaxed">Tap <strong>Download &amp; Install App</strong> above, or open Chrome menu (<code class="font-mono font-bold">⋮</code>) &rarr; <strong>Install app</strong> / <strong>Add to Home screen</strong>.</p>
-          </div>
-
-          <div class="p-3 rounded-xl bg-blue-50 border border-blue-200">
-            <p class="font-bold text-blue-900 flex items-center gap-1.5 mb-1">
-              <i class="fa-brands fa-apple text-slate-800 text-sm"></i> iPhone / iPad (Safari)
-            </p>
-            <p class="text-blue-900 leading-relaxed">Open in <strong>Safari</strong>, tap the <strong>Share</strong> icon (<i class="fa-solid fa-arrow-up-from-bracket"></i>), and choose <strong>Add to Home Screen</strong>.</p>
-          </div>
-
-          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <p class="font-bold text-slate-900 flex items-center gap-1.5 mb-1">
-              <i class="fa-solid fa-laptop text-slate-700"></i> Desktop (Windows / Mac Chrome)
-            </p>
-            <p class="text-slate-600 leading-relaxed">Click <strong>Download &amp; Install App</strong> above or click the <strong>Install</strong> icon inside Chrome's address bar.</p>
-          </div>
+          <button
+            onclick="closeInstallAppModal()"
+            class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0 app-tap"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
         </div>
 
-        <button onclick="copyLiveAppInstallLink()" class="w-full py-2.5 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition flex items-center justify-center gap-2 app-tap">
-          <i class="fa-regular fa-copy"></i> Copy App Link to Open on Phone
-        </button>
+        <div class="space-y-4">
+          <div
+            class="flex items-center justify-between gap-2 bg-[#070a12] border border-slate-800 rounded-2xl px-3.5 py-2.5"
+          >
+            <span class="text-xs font-semibold text-slate-400"
+              >App Status:</span
+            >
+            <span
+              id="pwa-install-status-pill"
+              class="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold"
+              >Ready to Install</span
+            >
+          </div>
+
+          <button
+            id="pwa-native-install-btn"
+            onclick="triggerPwaInstall()"
+            class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display font-extrabold text-sm sm:text-base shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2.5 app-tap"
+          >
+            <i class="fa-solid fa-mobile-screen-button text-lg"></i>
+            <span>Download &amp; Install App</span>
+          </button>
+
+          <div class="space-y-2.5 text-xs text-slate-300">
+            <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+              <p
+                class="font-bold text-emerald-300 flex items-center gap-1.5 mb-1"
+              >
+                <i class="fa-brands fa-android text-emerald-400 text-sm"></i>
+                Android (Chrome / Edge)
+              </p>
+              <p class="text-emerald-200/80 leading-relaxed">
+                Tap <strong>Download &amp; Install App</strong> above, or open
+                Chrome menu (<code class="font-mono font-bold">⋮</code>) &rarr;
+                <strong>Install app</strong> /
+                <strong>Add to Home screen</strong>.
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25">
+              <p class="font-bold text-cyan-300 flex items-center gap-1.5 mb-1">
+                <i class="fa-brands fa-apple text-white text-sm"></i> iPhone
+                / iPad (Safari)
+              </p>
+              <p class="text-cyan-100/80 leading-relaxed">
+                Open in <strong>Safari</strong>, tap the
+                <strong>Share</strong> icon (<i
+                  class="fa-solid fa-arrow-up-from-bracket"
+                ></i
+                >), and choose <strong>Add to Home Screen</strong>.
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#070a12] border border-slate-800">
+              <p
+                class="font-bold text-white flex items-center gap-1.5 mb-1"
+              >
+                <i class="fa-solid fa-laptop text-cyan-400"></i> Desktop
+                (Windows / Mac Chrome)
+              </p>
+              <p class="text-slate-400 leading-relaxed">
+                Click <strong>Download &amp; Install App</strong> above or click
+                the <strong>Install</strong> icon inside Chrome's address bar.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onclick="copyLiveAppInstallLink()"
+            class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 app-tap"
+          >
+            <i class="fa-regular fa-copy text-cyan-400"></i> Copy App Link to Open on Phone
+          </button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        PERMANENT DAILY-LOCKED SHARE LINK MODAL (EDITABLE LINK OPTION)
   ====================================================================== -->
-  <div id="share-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 my-4 max-h-[90dvh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-xl bg-saffron-100 text-saffron-600 flex items-center justify-center">
-            <i class="fa-solid fa-share-nodes text-lg"></i>
+    <div
+      id="share-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
+    >
+      <div
+        class="studio-surface rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-800 my-4 max-h-[90dvh] overflow-y-auto"
+      >
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4"
+        >
+          <div class="flex items-center gap-2.5">
+            <div
+              class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center"
+            >
+              <i class="fa-solid fa-share-nodes text-lg"></i>
+            </div>
+            <div>
+              <h3
+                class="font-bold text-white font-display"
+                id="share-modal-title"
+              >
+                Permanent Leader Share Link
+              </h3>
+              <p class="text-xs text-slate-400">
+                Same link opens each day's unlocked poster automatically
+              </p>
+            </div>
           </div>
+          <button
+            onclick="closeShareModal()"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div
+          class="bg-cyan-500/10 border border-cyan-500/25 rounded-xl p-3 text-xs text-cyan-100 mb-4 flex items-start gap-2.5"
+        >
+          <i class="fa-solid fa-lock text-cyan-400 mt-0.5"></i>
           <div>
-            <h3 class="font-bold text-slate-900 font-display" id="share-modal-title">Permanent Leader Share Link</h3>
-            <p class="text-xs text-slate-500">Same link opens each day's unlocked poster automatically</p>
+            <strong class="text-cyan-300">Permanent Dynamic Daily Lock:</strong> Leader will ONLY see
+            today's poster (<span
+              id="share-today-label"
+              class="font-bold text-white"
+            ></span
+            >) with both PNG frames. Future &amp; past dates stay strictly
+            locked, and clicking this exact same link tomorrow automatically
+            unlocks tomorrow's poster.
           </div>
         </div>
-        <button onclick="closeShareModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
 
-      <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 mb-4 flex items-start gap-2.5">
-        <i class="fa-solid fa-lock text-amber-600 mt-0.5"></i>
-        <div>
-          <strong>Permanent Dynamic Daily Lock:</strong> Leader will ONLY see today's poster (<span id="share-today-label" class="font-bold"></span>) with both PNG frames. Future &amp; past dates stay strictly locked, and clicking this exact same link tomorrow automatically unlocks tomorrow's poster.
-        </div>
-      </div>
-
-      <div class="flex items-center justify-between mb-1.5">
-        <label for="share-link-input" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">Leader's Permanent Daily Link (Editable)</label>
-        <button onclick="resetCustomShareLink()" class="text-[11px] font-semibold text-saffron-700 hover:text-saffron-800 underline">
-          <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Default Link
-        </button>
-      </div>
-      <div class="flex flex-col sm:flex-row gap-2 mb-4">
-        <input id="share-link-input" type="text" oninput="onShareLinkEdited(this.value)" placeholder="Edit or paste custom leader link..." class="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-300 focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 rounded-xl text-xs font-mono text-slate-800 outline-none" />
-        <div class="grid grid-cols-2 sm:flex gap-2 shrink-0">
-          <button onclick="saveCustomShareLink()" title="Save Edited Link" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0">
-            <i class="fa-solid fa-check mr-1"></i> Save
-          </button>
-          <button onclick="copyShareLink()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition shrink-0">
-            <i class="fa-regular fa-copy mr-1"></i> Copy
+        <div class="flex items-center justify-between mb-1.5">
+          <label
+            for="share-link-input"
+            class="block text-xs font-semibold text-slate-400 uppercase tracking-wider"
+            >Leader's Permanent Daily Link (Editable)</label
+          >
+          <button
+            onclick="resetCustomShareLink()"
+            class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline"
+          >
+            <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Default Link
           </button>
         </div>
-      </div>
+        <div class="flex flex-col sm:flex-row gap-2 mb-4">
+          <input
+            id="share-link-input"
+            type="text"
+            oninput="onShareLinkEdited(this.value)"
+            placeholder="Edit or paste custom leader link..."
+            class="flex-1 min-w-0 px-3 py-2.5 bg-[#070a12] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 rounded-xl text-xs font-mono text-slate-100 placeholder-slate-500 outline-none"
+          />
+          <div class="grid grid-cols-2 sm:flex gap-2 shrink-0">
+            <button
+              onclick="saveCustomShareLink()"
+              title="Save Edited Link"
+              class="px-3.5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition shrink-0"
+            >
+              <i class="fa-solid fa-check mr-1"></i> Save
+            </button>
+            <button
+              onclick="copyShareLink()"
+              class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition shrink-0"
+            >
+              <i class="fa-regular fa-copy mr-1"></i> Copy
+            </button>
+          </div>
+        </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <a id="share-whatsapp-btn" href="#" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition shadow-sm">
-          <i class="fa-brands fa-whatsapp text-lg"></i> Send on WhatsApp
-        </a>
-        <button id="preview-client-btn" class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-sm font-semibold transition shadow-sm">
-          <i class="fa-solid fa-eye"></i> Preview Client View
-        </button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            id="share-whatsapp-btn"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold transition shadow-sm"
+          >
+            <i class="fa-brands fa-whatsapp text-lg"></i> Send on WhatsApp
+          </a>
+          <button
+            id="preview-client-btn"
+            class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-sm font-extrabold transition shadow-sm"
+          >
+            <i class="fa-solid fa-eye"></i> Preview Client View
+          </button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        TOP STICKY HEADER
   ====================================================================== -->
-  <header class="sticky top-0 z-40 safe-top bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white shadow-lg border-b border-slate-800">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-      <!-- Left: OI Logo Badge + Title + Mode Badge + Live Date -->
-      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-        <div class="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br from-saffron-500 to-amber-600 flex items-center justify-center text-white font-display font-extrabold text-base sm:text-xl shadow-md shrink-0">
-          OI
-        </div>
-        <div class="min-w-0 flex-1">
-          <h1 class="font-display font-extrabold text-sm sm:text-lg md:text-xl tracking-tight leading-tight text-white truncate sm:whitespace-normal">
-            Osca India Political Social Media Manager And Advisor
-          </h1>
-          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1 text-[10px] sm:text-xs text-slate-300">
-            <span id="mode-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-saffron-500/20 text-saffron-300 border border-saffron-500/30 font-semibold">
-              <i class="fa-solid fa-shield-halved text-[10px]"></i> Admin Control Panel
-            </span>
-            <span id="header-today-date" class="px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300 font-semibold"></span>
-            <span id="header-sync-pill" class="hidden px-2 py-0.5 rounded-md bg-blue-900/80 text-blue-200 border border-blue-700 font-semibold">
-              <i class="fa-solid fa-rotate fa-spin mr-1"></i> Syncing...
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Right: App Install + Admin Action Buttons -->
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
-        <button id="install-app-header-btn" onclick="openInstallAppModal()" title="Download &amp; Install Mobile/Desktop App" class="hide-when-installed app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-saffron-600 hover:from-amber-600 hover:to-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-          <i class="fa-solid fa-mobile-screen-button"></i>
-          <span>Download App</span>
-        </button>
-
-        <div id="admin-header-controls" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <button onclick="openGDriveModal()" title="Google Drive Sync Setup" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-white transition">
-            <i class="fa-brands fa-google-drive text-blue-400"></i>
-            <span class="hidden sm:inline">Google Drive</span>
-            <span class="sm:hidden">Drive</span>
-            <span id="gdrive-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
-          </button>
-          <button onclick="manualFullCloudRefreshAndSync()" title="Sync & Fetch Latest from Phone/Laptop" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
-            <i class="fa-solid fa-arrows-rotate"></i>
-            <span class="hidden sm:inline">Sync All Devices</span>
-            <span class="sm:hidden">Sync</span>
-          </button>
-          <button id="leader-view-btn" onclick="openAllLeadersNewTab()" title="Open All 500 Leaders in New Tab" class="hidden md:flex app-tap items-center gap-1.5 px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold transition shadow-sm">
-            <i class="fa-solid fa-users-viewfinder"></i>
-            <span>Leader View</span>
-            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-90"></i>
-          </button>
-          <button onclick="lockAdminPanel()" title="Lock Admin Panel" class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-red-600/90 hover:bg-red-600 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
-            <i class="fa-solid fa-lock"></i>
-            <span class="hidden sm:inline">Lock</span>
-          </button>
-        </div>
-
-        <!-- Client Preview Back Button -->
-        <div id="client-preview-exit" class="hidden flex items-center gap-2">
-          <button onclick="exitClientPreview()" class="app-tap flex items-center gap-1.5 px-3 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow transition">
-            <i class="fa-solid fa-arrow-left"></i>
-            <span>Back to Admin</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- =====================================================================
-       ADMIN PASSWORD LOCK SCREEN (Protects Admin Panel & Drive Controls)
-  ====================================================================== -->
-  <section id="admin-lock-screen" class="hidden min-h-[75vh] items-center justify-center px-4 py-10">
-    <div id="admin-lock-card" class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 sm:p-8">
-      <div class="flex flex-col items-center text-center mb-6">
-        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-navy-900 to-slate-800 text-saffron-400 flex items-center justify-center text-2xl shadow-lg mb-3">
-          <i class="fa-solid fa-shield-halved"></i>
-        </div>
-        <span class="px-3 py-1 rounded-full bg-saffron-50 text-saffron-700 border border-saffron-200 text-[11px] font-bold uppercase tracking-wider mb-2">
-          Admin Access Protected
-        </span>
-        <h2 class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">Admin Panel Login</h2>
-        <p class="text-xs sm:text-sm text-slate-500 mt-1">
-          Enter your Admin Password to manage daily posters, leader frames, and Google Drive sync.
-        </p>
-      </div>
-
-      <form onsubmit="submitAdminPassword(event)" class="space-y-4">
-        <div>
-          <label for="admin-password-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-            Admin Password
-          </label>
-          <div class="relative">
-            <i class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-            <input
-              id="admin-password-input"
-              type="password"
-              inputmode="numeric"
-              autocomplete="current-password"
-              placeholder="Enter admin password..."
-              required
-              class="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-300 focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 text-sm font-semibold text-slate-900 outline-none transition"
+    <header
+      class="sticky top-0 z-40 safe-top glass-clean text-white shadow-lg border-x-0 border-t-0 border-b border-white/10"
+    >
+      <div
+        class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+      >
+        <!-- Left: OSCA INDIA Logo + Brand Lockup + Mode Badge + Live Date -->
+        <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+          <a
+            href="./"
+            class="shrink-0 flex items-center"
+            title="OSCA INDIA Studio Home"
+          >
+            <img
+              src="logo-oscaindia.png"
+              alt="OSCA INDIA Logo"
+              class="h-10 sm:h-12 w-auto object-contain drop-shadow studio-brand-logo"
             />
-            <button
-              type="button"
-              onclick="toggleAdminPasswordVisibility()"
-              title="Show / Hide Password"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
-            >
-              <i id="admin-pass-eye-icon" class="fa-regular fa-eye"></i>
-            </button>
-          </div>
-          <p id="admin-password-error" class="hidden text-xs font-semibold text-red-600 mt-1.5">
-            <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect password. Please try again.
-          </p>
-        </div>
-
-        <button
-          type="submit"
-          class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-saffron-600 to-amber-600 hover:from-saffron-700 hover:to-amber-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2"
-        >
-          <i class="fa-solid fa-unlock-keyhole"></i>
-          <span>Unlock Admin Panel</span>
-        </button>
-      </form>
-
-      <div class="mt-5 pt-4 border-t border-slate-100 text-center text-[11px] text-slate-400">
-        Leader links (<code class="font-mono text-slate-600">?leader=1</code>) open directly for leaders without requiring admin login.
-      </div>
-    </div>
-  </section>
-
-  <!-- =====================================================================
-       ADMIN CONTROL PANEL VIEW
-  ====================================================================== -->
-  <main id="admin-view" class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-6">
-
-    <!-- SECTION 1: 12-MONTH CALENDAR & DAILY 4:5 POSTER UPLOAD -->
-    <section id="calendar-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-      <div class="p-4 sm:p-6 bg-gradient-to-r from-saffron-50 via-white to-blue-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="w-7 h-7 rounded-lg bg-saffron-600 text-white flex items-center justify-center text-xs font-bold">
-              <i class="fa-regular fa-calendar-days"></i>
-            </span>
-            <h2 class="font-display font-bold text-base sm:text-lg text-slate-900">12-Month Calendar &amp; Daily 4:5 Poster Upload</h2>
-          </div>
-          <p class="text-xs text-slate-500 mt-1">Select any month &amp; date below to upload 4:5 posters or paste a Google Drive image link. Today's posters automatically sync across phone, laptop &amp; all leaders' PNG frames.</p>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="year-select" class="text-xs font-semibold text-slate-600">Year:</label>
-          <select id="year-select" onchange="changeYear(this.value)" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-saffron-500"></select>
-          <button onclick="jumpToToday()" class="px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition">
-            Today
-          </button>
-        </div>
-      </div>
-
-      <!-- 12-Month Grid (Jan - Dec) -->
-      <div class="px-4 pt-4 pb-2 border-b border-slate-100">
-        <div id="months-grid" class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2"></div>
-      </div>
-
-      <!-- Dates Grid for Selected Month -->
-      <div class="p-4 sm:p-5 bg-slate-50/60">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h3 id="selected-month-heading" class="font-bold text-sm text-slate-800">Select Date</h3>
-          <div class="flex items-center gap-3 text-[11px] text-slate-500">
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-saffron-500 inline-block"></span> Today</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Has Posters</span>
-          </div>
-        </div>
-        <div id="dates-grid" class="grid grid-cols-7 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12 gap-1.5 sm:gap-2"></div>
-      </div>
-
-      <!-- Active Date 4:5 Poster Uploader, Google Drive Image Link Input & Gallery -->
-      <div class="p-4 sm:p-6 border-t border-slate-200 bg-white space-y-4">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <span id="active-date-badge" class="px-3 py-1 rounded-lg bg-navy-900 text-white text-xs sm:text-sm font-bold"></span>
-              <span id="active-date-today-pill" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                <i class="fa-solid fa-bolt mr-1"></i> LIVE TODAY ON LEADER FRAMES
+          </a>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span
+                class="font-display font-extrabold text-sm sm:text-lg tracking-tight text-white leading-none"
+              >
+                OSCA
+              </span>
+              <span
+                class="px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-extrabold tracking-wider bg-cyan-400/15 text-cyan-400 border border-cyan-400/30"
+              >
+                INDIA
+              </span>
+              <span
+                class="hidden sm:inline text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 tracking-wider ml-1"
+              >
+                Political Social Media Manager
               </span>
             </div>
-            <p class="text-xs text-slate-500 mt-1">Upload uncompressed <strong>4:5 aspect ratio</strong> posters (1080x1350) or paste a public Google Drive image link.</p>
+            <div
+              class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1 text-[10px] sm:text-xs text-slate-300"
+            >
+              <span
+                id="mode-badge"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 font-semibold"
+              >
+                <i class="fa-solid fa-shield-halved text-[10px]"></i> Admin
+                Control Panel
+              </span>
+              <span
+                id="header-today-date"
+                class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold"
+              ></span>
+              <span
+                id="header-sync-pill"
+                class="hidden px-2 py-0.5 rounded-md bg-cyan-950/90 text-cyan-300 border border-cyan-500/40 font-semibold"
+              >
+                <i class="fa-solid fa-rotate fa-spin mr-1"></i> Syncing...
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: App Install + Admin Action Buttons -->
+        <div
+          class="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end"
+        >
+          <button
+            id="install-app-header-btn"
+            onclick="openInstallAppModal()"
+            title="Download &amp; Install Mobile/Desktop App"
+            class="hide-when-installed app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm shadow-cyan-500/20 transition"
+          >
+            <i class="fa-solid fa-mobile-screen-button"></i>
+            <span>Download App</span>
+          </button>
+
+          <div
+            id="admin-header-controls"
+            class="flex flex-wrap items-center gap-1.5 sm:gap-2"
+          >
+            <button
+              onclick="openGDriveModal()"
+              title="Google Drive Sync Setup"
+              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#0e1526] hover:bg-slate-800 border border-white/10 text-xs sm:text-sm font-semibold text-white transition"
+            >
+              <i class="fa-brands fa-google-drive text-cyan-400"></i>
+              <span class="hidden sm:inline">Google Drive</span>
+              <span class="sm:hidden">Drive</span>
+              <span
+                id="gdrive-dot"
+                class="w-2 h-2 rounded-full bg-amber-400"
+              ></span>
+            </button>
+            <button
+              onclick="manualFullCloudRefreshAndSync()"
+              title="Sync & Fetch Latest from Phone/Laptop"
+              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-sm"
+            >
+              <i class="fa-solid fa-arrows-rotate"></i>
+              <span class="hidden sm:inline">Sync All Devices</span>
+              <span class="sm:hidden">Sync</span>
+            </button>
+            <button
+              id="leader-view-btn"
+              onclick="openAllLeadersNewTab()"
+              title="Open All 500 Leaders in New Tab"
+              class="hidden md:flex app-tap items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs sm:text-sm font-bold transition shadow-sm"
+            >
+              <i class="fa-solid fa-users-viewfinder"></i>
+              <span>Leader View</span>
+              <i
+                class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-90"
+              ></i>
+            </button>
+            <button
+              onclick="lockAdminPanel()"
+              title="Lock Admin Panel"
+              class="app-tap flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-red-600/90 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold transition shadow-sm"
+            >
+              <i class="fa-solid fa-lock"></i>
+              <span class="hidden sm:inline">Lock</span>
+            </button>
           </div>
 
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <div class="flex items-center gap-1.5">
-              <input id="date-gdrive-link-input" type="url" placeholder="Paste Google Drive poster link..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs w-full sm:w-60 focus:ring-2 focus:ring-blue-500 outline-none" />
-              <button onclick="addDatePosterFromDriveLink()" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0 transition">
-                <i class="fa-brands fa-google-drive mr-1"></i> Add Link
+          <!-- Client Preview Back Button -->
+          <div id="client-preview-exit" class="hidden flex items-center gap-2">
+            <button
+              onclick="exitClientPreview()"
+              class="app-tap flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+            >
+              <i class="fa-solid fa-arrow-left"></i>
+              <span>Back to Admin</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- =====================================================================
+       ADMIN PASSWORD LOCK SCREEN (Protects Admin Panel & Drive Controls)
+  ====================================================================== -->
+    <section
+      id="admin-lock-screen"
+      class="hidden min-h-[75vh] items-center justify-center px-4 py-10"
+    >
+      <div
+        id="admin-lock-card"
+        class="w-full max-w-md studio-surface rounded-3xl shadow-2xl border border-white/10 p-6 sm:p-8"
+      >
+        <div class="flex flex-col items-center text-center mb-6">
+          <img
+            src="logo-oscaindia.png"
+            alt="OSCA INDIA Logo"
+            class="h-14 sm:h-16 w-auto object-contain mb-3 studio-brand-logo"
+          />
+          <span
+            class="px-3 py-1 rounded-full bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 text-[11px] font-bold uppercase tracking-wider mb-2"
+          >
+            Admin Access Protected
+          </span>
+          <h2
+            class="font-display font-extrabold text-xl sm:text-2xl text-white"
+          >
+            Admin Panel Login
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-400 mt-1">
+            Enter your Admin Password to manage daily posters, leader frames,
+            and Google Drive sync.
+          </p>
+        </div>
+
+        <form onsubmit="submitAdminPassword(event)" class="space-y-4">
+          <div>
+            <label
+              for="admin-password-input"
+              class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5"
+            >
+              Admin Password
+            </label>
+            <div class="relative">
+              <i
+                class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400/80 text-sm"
+              ></i>
+              <input
+                id="admin-password-input"
+                type="password"
+                inputmode="numeric"
+                autocomplete="current-password"
+                placeholder="Enter admin password..."
+                required
+                class="w-full pl-10 pr-11 py-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition"
+              />
+              <button
+                type="button"
+                onclick="toggleAdminPasswordVisibility()"
+                title="Show / Hide Password"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1"
+              >
+                <i id="admin-pass-eye-icon" class="fa-regular fa-eye"></i>
               </button>
             </div>
+            <p
+              id="admin-password-error"
+              class="hidden text-xs font-semibold text-red-400 mt-1.5"
+            >
+              <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect
+              password. Please try again.
+            </p>
+          </div>
 
-            <label class="cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
-              <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-              <span>Upload 4:5 Poster(s)</span>
-              <input type="file" accept="image/*" multiple class="hidden" onchange="handleDatePosterUpload(event)" />
-            </label>
+          <button
+            type="submit"
+            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
+          >
+            <i class="fa-solid fa-unlock-keyhole"></i>
+            <span>Unlock Admin Panel</span>
+          </button>
+        </form>
+
+        <div
+          class="mt-5 pt-4 border-t border-slate-800 text-center text-[11px] text-slate-400"
+        >
+          Leader links (<code class="font-mono text-cyan-300">?leader=1</code>)
+          open directly for leaders without requiring admin login.
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+       ADMIN CONTROL PANEL VIEW
+  ====================================================================== -->
+    <main id="admin-view" class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-6">
+      <!-- SECTION 1: 12-MONTH CALENDAR & DAILY 4:5 POSTER UPLOAD -->
+      <section
+        id="calendar-section"
+        class="studio-surface rounded-2xl shadow-lg border border-white/10 overflow-hidden"
+      >
+        <div
+          class="p-4 sm:p-6 bg-gradient-to-r from-[#0e1526] via-[#0a1020] to-[#0e1526] border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div>
+            <div class="flex items-center gap-2">
+              <span
+                class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xs font-bold"
+              >
+                <i class="fa-regular fa-calendar-days"></i>
+              </span>
+              <h2
+                class="font-display font-bold text-base sm:text-lg text-white"
+              >
+                12-Month Calendar &amp; Daily 4:5 Poster Upload
+              </h2>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">
+              Select any month &amp; date below to upload 4:5 posters or paste a
+              Google Drive image link. Today's posters automatically sync across
+              phone, laptop &amp; all leaders' PNG frames.
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <label
+              for="year-select"
+              class="text-xs font-semibold text-slate-400"
+              >Year:</label
+            >
+            <select
+              id="year-select"
+              onchange="changeYear(this.value)"
+              class="px-3 py-1.5 rounded-xl border border-slate-700 bg-[#070a12] text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
+            ></select>
+            <button
+              onclick="jumpToToday()"
+              class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition"
+            >
+              Today
+            </button>
           </div>
         </div>
 
-        <div id="date-posters-container" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"></div>
-      </div>
+        <!-- 12-Month Grid (Jan - Dec) -->
+        <div class="px-4 pt-4 pb-2 border-b border-slate-800/80 bg-[#0a0f1c]">
+          <div
+            id="months-grid"
+            class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2"
+          ></div>
+        </div>
 
-      <!-- SAVED POSTERS & PNG LIBRARY OVERVIEW -->
-      <div class="p-4 sm:p-6 border-t border-slate-200 bg-slate-50">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div class="flex items-center gap-2">
-            <span class="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs">
-              <i class="fa-solid fa-photo-film"></i>
-            </span>
-            <div>
-              <h3 class="font-display font-bold text-sm sm:text-base text-slate-900">Saved Posters &amp; PNG Library</h3>
-              <p class="text-[11px] text-slate-500">All saved date posters and leader PNG frames immediately visible across phone &amp; laptop</p>
+        <!-- Dates Grid for Selected Month -->
+        <div class="p-4 sm:p-5 bg-[#070a12]/60">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3
+              id="selected-month-heading"
+              class="font-bold text-sm text-white"
+            >
+              Select Date
+            </h3>
+            <div class="flex items-center gap-3 text-[11px] text-slate-400">
+              <span class="inline-flex items-center gap-1"
+                ><span
+                  class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block"
+                ></span>
+                Today</span
+              >
+              <span class="inline-flex items-center gap-1"
+                ><span
+                  class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"
+                ></span>
+                Has Posters</span
+              >
             </div>
           </div>
-          <span id="library-summary-badge" class="px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-700">
-            0 Posters • 0 Leader PNGs
-          </span>
-        </div>
-        <div id="saved-library-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-[420px] overflow-y-auto pr-1"></div>
-      </div>
-    </section>
-
-    <!-- SECTION 2: 500 NUMBERED LEADERS DIRECTORY HEADER -->
-    <section id="leaders-directory-header" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 class="font-display font-bold text-lg sm:text-xl text-slate-900 flex flex-wrap items-center gap-2">
-            <i class="fa-solid fa-users-rectangle text-saffron-600"></i>
-            <span>Leaders Directory (#1 – #500)</span>
-            <span id="leader-count-badge" class="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-bold">500 Slots</span>
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Numbered #1 to #500. Left: Leader Name | Right: Phone + Delete | Below: Bill Box + 2 PNG Frame Sliders (HD Export) + Permanent Daily Share Link.
-          </p>
+          <div
+            id="dates-grid"
+            class="grid grid-cols-7 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12 gap-1.5 sm:gap-2"
+          ></div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button onclick="addNewLeaderSlot()" class="px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
-            <i class="fa-solid fa-user-plus mr-1"></i> + Add Slot
-          </button>
-          <button onclick="renderAllLeadersImmediately()" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-semibold transition">
-            <i class="fa-solid fa-layer-group mr-1"></i> Load All #1–#500
-          </button>
-          <button onclick="toggleAutoSlide()" id="autoslide-toggle-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold transition">
-            <i class="fa-solid fa-play text-emerald-600 mr-1"></i> Auto-Slide: ON
-          </button>
-        </div>
-      </div>
+        <!-- Active Date 4:5 Poster Uploader, Google Drive Image Link Input & Gallery -->
+        <div class="p-4 sm:p-6 border-t border-slate-800 bg-[#0e1526]/70 space-y-4">
+          <div
+            class="flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          >
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span
+                  id="active-date-badge"
+                  class="px-3 py-1 rounded-lg bg-[#070a12] border border-cyan-500/30 text-cyan-300 text-xs sm:text-sm font-bold"
+                ></span>
+                <span
+                  id="active-date-today-pill"
+                  class="hidden px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
+                >
+                  <i class="fa-solid fa-bolt mr-1"></i> LIVE TODAY ON LEADER
+                  FRAMES
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">
+                Upload uncompressed <strong class="text-slate-200">4:5 aspect ratio</strong> posters
+                (1080x1350) or paste a public Google Drive image link.
+              </p>
+            </div>
 
-      <!-- Download Quality & Real Enhancement Bar (1x / 2x / 4x + Enhance) -->
-      <div class="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div class="flex items-center gap-2 text-xs">
-          <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
-          </span>
+            <div
+              class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+            >
+              <div class="flex items-center gap-1.5">
+                <input
+                  id="date-gdrive-link-input"
+                  type="url"
+                  placeholder="Paste Google Drive poster link..."
+                  class="px-3 py-2 rounded-xl bg-[#070a12] border border-slate-700 text-xs text-white placeholder-slate-500 w-full sm:w-60 focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400 outline-none"
+                />
+                <button
+                  onclick="addDatePosterFromDriveLink()"
+                  class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold shrink-0 transition"
+                >
+                  <i class="fa-brands fa-google-drive mr-1"></i> Add Link
+                </button>
+              </div>
+
+              <label
+                class="cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/15 transition shrink-0"
+              >
+                <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+                <span>Upload 4:5 Poster(s)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  class="hidden"
+                  onchange="handleDatePosterUpload(event)"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div
+            id="date-posters-container"
+            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"
+          ></div>
+        </div>
+
+        <!-- SAVED POSTERS & PNG LIBRARY OVERVIEW -->
+        <div class="p-4 sm:p-6 border-t border-slate-800 bg-[#070a12]/80">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span
+                class="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-xs"
+              >
+                <i class="fa-solid fa-photo-film"></i>
+              </span>
+              <div>
+                <h3
+                  class="font-display font-bold text-sm sm:text-base text-white"
+                >
+                  Saved Posters &amp; PNG Library
+                </h3>
+                <p class="text-[11px] text-slate-400">
+                  All saved date posters and leader PNG frames immediately
+                  visible across phone &amp; laptop
+                </p>
+              </div>
+            </div>
+            <span
+              id="library-summary-badge"
+              class="px-3 py-1 rounded-full bg-[#0e1526] border border-slate-700 text-xs font-bold text-cyan-300"
+            >
+              0 Posters • 0 Leader PNGs
+            </span>
+          </div>
+          <div
+            id="saved-library-grid"
+            class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-[420px] overflow-y-auto pr-1"
+          ></div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: 500 NUMBERED LEADERS DIRECTORY HEADER -->
+      <section
+        id="leaders-directory-header"
+        class="studio-surface rounded-2xl shadow-lg border border-white/10 p-4 sm:p-6"
+      >
+        <div
+          class="flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
           <div>
-            <span class="font-bold text-slate-800">Download Export Quality:</span>
-            <span class="admin-quality-spec text-slate-500 ml-1">2x Ultra HD (2160×2700) • Clarity Enhance ON</span>
+            <h2
+              class="font-display font-bold text-lg sm:text-xl text-white flex flex-wrap items-center gap-2"
+            >
+              <i class="fa-solid fa-users-rectangle text-cyan-400"></i>
+              <span>Leaders Directory (#1 – #500)</span>
+              <span
+                id="leader-count-badge"
+                class="px-2.5 py-0.5 rounded-full bg-cyan-400/15 border border-cyan-400/30 text-cyan-300 text-xs font-bold"
+                >500 Slots</span
+              >
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              Numbered #1 to #500. Left: Leader Name | Right: Phone + Delete |
+              Below: Bill Box + 2 PNG Frame Sliders (HD Export) + Permanent
+              Daily Share Link.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              onclick="addNewLeaderSlot()"
+              class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-sm"
+            >
+              <i class="fa-solid fa-user-plus mr-1"></i> + Add Slot
+            </button>
+            <button
+              onclick="renderAllLeadersImmediately()"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-semibold transition"
+            >
+              <i class="fa-solid fa-layer-group mr-1 text-cyan-400"></i> Load All #1–#500
+            </button>
+            <button
+              onclick="toggleAutoSlide()"
+              id="autoslide-toggle-btn"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition"
+            >
+              <i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide:
+              ON
+            </button>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button onclick="setDownloadQualityScale(1)" data-quality-btn="1" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-white text-slate-700 border-slate-300">1x HD</button>
-          <button onclick="setDownloadQualityScale(2)" data-quality-btn="2" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-xs">2x Ultra</button>
-          <button onclick="setDownloadQualityScale(4)" data-quality-btn="4" class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-white text-slate-700 border-slate-300">4x 4K</button>
-          <button onclick="toggleDownloadEnhance()" class="enhance-toggle-btn app-tap px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-saffron-600 text-white border-saffron-600 shadow-xs">
-            <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Enhance: ON
-          </button>
+
+        <!-- Download Quality & Real Enhancement Bar (1x / 2x / 4x + Enhance) -->
+        <div
+          class="mt-4 pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div class="flex items-center gap-2 text-xs">
+            <span
+              class="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0"
+            >
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </span>
+            <div>
+              <span class="font-bold text-slate-200"
+                >Download Export Quality:</span
+              >
+              <span class="admin-quality-spec text-cyan-300/90 ml-1"
+                >2x Ultra HD (2160×2700) • Clarity Enhance ON</span
+              >
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              onclick="setDownloadQualityScale(1)"
+              data-quality-btn="1"
+              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+            >
+              1x HD
+            </button>
+            <button
+              onclick="setDownloadQualityScale(2)"
+              data-quality-btn="2"
+              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs"
+            >
+              2x Ultra
+            </button>
+            <button
+              onclick="setDownloadQualityScale(4)"
+              data-quality-btn="4"
+              class="quality-scale-btn app-tap px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+            >
+              4x 4K
+            </button>
+            <button
+              onclick="toggleDownloadEnhance()"
+              class="enhance-toggle-btn app-tap px-3 py-1.5 rounded-lg text-xs font-bold border transition bg-cyan-500 text-slate-950 border-cyan-400 shadow-xs"
+            >
+              <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Enhance: ON
+            </button>
+          </div>
         </div>
+
+        <!-- Quick Range Jump Pills (#1-100, #101-200, #201-300, #301-400, #401-500) -->
+        <div
+          class="mt-4 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400"
+        >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-semibold text-slate-400 mr-1">Quick Jump:</span>
+            <button
+              onclick="jumpToLeaderNumber(1)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #1
+            </button>
+            <button
+              onclick="jumpToLeaderNumber(100)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #100
+            </button>
+            <button
+              onclick="jumpToLeaderNumber(200)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #200
+            </button>
+            <button
+              onclick="jumpToLeaderNumber(300)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #300
+            </button>
+            <button
+              onclick="jumpToLeaderNumber(400)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #400
+            </button>
+            <button
+              onclick="jumpToLeaderNumber(500)"
+              class="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/30 font-bold transition"
+            >
+              #500
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <span
+              >Showing:
+              <strong id="rendered-count-text" class="text-white">0</strong>
+              of
+              <strong id="total-leaders-text" class="text-white"
+                >500</strong
+              ></span
+            >
+            <button
+              id="load-more-leaders-btn"
+              onclick="loadNextLeaderBatch()"
+              class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold transition"
+            >
+              +50 More <i class="fa-solid fa-chevron-down ml-1"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VERTICAL LIST OF NUMBERED LEADER SECTIONS (#1 - #500) -->
+      <section id="leaders-list-container" class="space-y-5"></section>
+
+      <!-- Bottom Batch Pagination Trigger -->
+      <div id="bottom-batch-footer" class="flex justify-center py-3">
+        <button
+          onclick="loadNextLeaderBatch()"
+          class="px-5 py-2.5 rounded-xl bg-[#0e1526] hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs sm:text-sm font-bold shadow-xs transition"
+        >
+          Show Next 50 Leaders <i class="fa-solid fa-arrow-down ml-1"></i>
+        </button>
       </div>
+    </main>
 
-      <!-- Quick Range Jump Pills (#1-100, #101-200, #201-300, #301-400, #401-500) -->
-      <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-semibold text-slate-500 mr-1">Quick Jump:</span>
-          <button onclick="jumpToLeaderNumber(1)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#1</button>
-          <button onclick="jumpToLeaderNumber(100)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#100</button>
-          <button onclick="jumpToLeaderNumber(200)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#200</button>
-          <button onclick="jumpToLeaderNumber(300)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#300</button>
-          <button onclick="jumpToLeaderNumber(400)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#400</button>
-          <button onclick="jumpToLeaderNumber(500)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-saffron-100 hover:text-saffron-800 font-bold transition">#500</button>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <span>Showing: <strong id="rendered-count-text" class="text-slate-900">0</strong> of <strong id="total-leaders-text" class="text-slate-900">500</strong></span>
-          <button id="load-more-leaders-btn" onclick="loadNextLeaderBatch()" class="px-3 py-1.5 rounded-lg bg-saffron-50 hover:bg-saffron-100 text-saffron-700 border border-saffron-200 font-bold transition">
-            +50 More <i class="fa-solid fa-chevron-down ml-1"></i>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- VERTICAL LIST OF NUMBERED LEADER SECTIONS (#1 - #500) -->
-    <section id="leaders-list-container" class="space-y-5"></section>
-
-    <!-- Bottom Batch Pagination Trigger -->
-    <div id="bottom-batch-footer" class="flex justify-center py-3">
-      <button onclick="loadNextLeaderBatch()" class="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold shadow-xs transition">
-        Show Next 50 Leaders <i class="fa-solid fa-arrow-down ml-1"></i>
-      </button>
-    </div>
-
-  </main>
-
-  <!-- =====================================================================
+    <!-- =====================================================================
        PERMANENT DYNAMIC DATE-LOCKED CLIENT VIEW (?leader=<id>)
   ====================================================================== -->
-  <main id="client-view" class="hidden max-w-4xl mx-auto px-3 sm:px-6 pt-6 pb-28 space-y-6">
-    <!-- Deleted / Disabled Leader Link Screen (Shown if Leader was Deleted) -->
-    <div id="client-deleted-banner" class="hidden bg-white rounded-3xl shadow-xl border-2 border-red-200 p-6 sm:p-10 text-center space-y-4">
-      <div class="w-16 h-16 mx-auto rounded-2xl bg-red-100 text-red-600 flex items-center justify-center text-3xl shadow-sm">
-        <i class="fa-solid fa-link-slash"></i>
-      </div>
-      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 text-xs font-bold uppercase tracking-wider">
-        Link Disabled • Profile Removed
-      </span>
-      <h2 class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">
-        This Leader Link Has Been Disabled
-      </h2>
-      <p class="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-        All data, PNG frames, and poster links for this leader have been removed by the Admin. No posters are available on this link anymore.
-      </p>
-      <div class="pt-2">
-        <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20my%20leader%20poster%20link%20is%20showing%20disabled.%20Please%20help."
-          target="_blank" rel="noopener noreferrer"
-          class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow transition">
-          <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us for a New Link: 7321066208
-        </a>
-      </div>
-    </div>
-
-    <div id="client-active-content" class="space-y-6">
-    <!-- Leader Profile & Daily Lock Status Card -->
-    <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-5 sm:p-6">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-        <div>
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold mb-2">
-            <i class="fa-solid fa-calendar-check"></i> Unlocked Today's Poster Only
-          </span>
-          <h2 id="client-leader-name" class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">Leader Name</h2>
-          <p id="client-leader-phone" class="text-sm text-slate-500 font-medium mt-0.5"></p>
+    <main
+      id="client-view"
+      class="hidden max-w-4xl mx-auto px-3 sm:px-6 pt-6 pb-28 space-y-6"
+    >
+      <!-- Deleted / Disabled Leader Link Screen (Shown if Leader was Deleted) -->
+      <div
+        id="client-deleted-banner"
+        class="hidden studio-surface rounded-3xl shadow-xl border-2 border-red-500/30 p-6 sm:p-10 text-center space-y-4"
+      >
+        <div
+          class="w-16 h-16 mx-auto rounded-2xl bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center text-3xl shadow-sm"
+        >
+          <i class="fa-solid fa-link-slash"></i>
         </div>
-        <div class="bg-navy-900 text-white px-4 py-2.5 sm:py-3 rounded-xl flex items-center justify-between sm:block text-center shrink-0">
-          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Live Unlocked Date</div>
-          <div id="client-today-date-box" class="font-display font-bold text-sm sm:text-lg text-saffron-400"></div>
+        <span
+          class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 text-xs font-bold uppercase tracking-wider"
+        >
+          Link Disabled • Profile Removed
+        </span>
+        <h2
+          class="font-display font-extrabold text-xl sm:text-2xl text-white"
+        >
+          This Leader Link Has Been Disabled
+        </h2>
+        <p class="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+          All data, PNG frames, and poster links for this leader have been
+          removed by the Admin. No posters are available on this link anymore.
+        </p>
+        <div class="pt-2">
+          <a
+            href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20my%20leader%20poster%20link%20is%20showing%20disabled.%20Please%20help."
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold shadow transition"
+          >
+            <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us for a New
+            Link: 7321066208
+          </a>
         </div>
       </div>
 
-      <!-- Strict Past & Future Date Lock Banner -->
-      <div class="mt-4 bg-slate-900 text-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
-            <i class="fa-solid fa-lock"></i>
+      <div id="client-active-content" class="space-y-6">
+        <!-- Leader Profile & Daily Lock Status Card -->
+        <div
+          class="studio-surface rounded-2xl shadow-lg border border-white/10 p-5 sm:p-6"
+        >
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4"
+          >
+            <div>
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold mb-2"
+              >
+                <i class="fa-solid fa-calendar-check"></i> Unlocked Today's
+                Poster Only
+              </span>
+              <h2
+                id="client-leader-name"
+                class="font-display font-extrabold text-xl sm:text-2xl text-white"
+              >
+                Leader Name
+              </h2>
+              <p
+                id="client-leader-phone"
+                class="text-sm text-slate-400 font-medium mt-0.5"
+              ></p>
+            </div>
+            <div
+              class="bg-[#070a12] border border-cyan-500/30 text-white px-4 py-2.5 sm:py-3 rounded-xl flex items-center justify-between sm:block text-center shrink-0"
+            >
+              <div
+                class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold"
+              >
+                Live Unlocked Date
+              </div>
+              <div
+                id="client-today-date-box"
+                class="font-display font-bold text-sm sm:text-lg text-cyan-400"
+              ></div>
+            </div>
           </div>
-          <div>
-            <p class="font-bold text-white">Past &amp; Tomorrow's Posters Are Strictly Locked</p>
-            <p class="text-slate-400">Only today's live date poster is unlocked. Tomorrow's poster unlocks automatically at midnight on this exact same link.</p>
+
+          <!-- Strict Past & Future Date Lock Banner -->
+          <div
+            class="mt-4 bg-[#070a12] border border-slate-800 text-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs"
+          >
+            <div class="flex items-center gap-2.5">
+              <div
+                class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0"
+              >
+                <i class="fa-solid fa-lock"></i>
+              </div>
+              <div>
+                <p class="font-bold text-white">
+                  Past &amp; Tomorrow's Posters Are Strictly Locked
+                </p>
+                <p class="text-slate-400">
+                  Only today's live date poster is unlocked. Tomorrow's poster
+                  unlocks automatically at midnight on this exact same link.
+                </p>
+              </div>
+            </div>
+            <span
+              class="px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-mono font-bold shrink-0"
+              >DAILY LOCK</span
+            >
           </div>
         </div>
-        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-amber-400 font-mono font-bold shrink-0">DAILY LOCK</span>
-      </div>
-    </div>
 
-    <!-- Mobile App Install Banner inside Leader Portal -->
-    <div id="client-install-banner" class="hide-when-installed bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white rounded-2xl p-4 shadow-md border border-slate-800 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <img src="icon-192.png" alt="OSCA App" class="w-10 h-10 rounded-xl shadow shrink-0" />
-        <div class="min-w-0">
-          <p class="font-display font-bold text-xs sm:text-sm truncate">Install OSCA Poster App on Phone</p>
-          <p class="text-[11px] text-slate-300 truncate">Open daily posters in 1 tap from your Home Screen</p>
+        <!-- Mobile App Install Banner inside Leader Portal -->
+        <div
+          id="client-install-banner"
+          class="hide-when-installed glass-clean text-white rounded-2xl p-4 shadow-md border border-cyan-500/25 flex items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <img
+              src="logo-oscaindia.png"
+              alt="OSCA INDIA Logo"
+              class="h-10 w-auto object-contain rounded-xl bg-[#070a12] p-1 border border-slate-800 shrink-0 studio-brand-logo"
+            />
+            <div class="min-w-0">
+              <p class="font-display font-bold text-xs sm:text-sm text-white truncate">
+                Install OSCA INDIA App on Phone
+              </p>
+              <p class="text-[11px] text-slate-300 truncate">
+                Open daily posters in 1 tap from your Home Screen
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              onclick="openInstallAppModal()"
+              class="app-tap px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-extrabold shadow transition"
+            >
+              <i class="fa-solid fa-download mr-1"></i> Download App
+            </button>
+            <button
+              onclick="dismissClientInstallBanner()"
+              title="Dismiss"
+              class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-xs"
+            >
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Export Quality & Real Clarity Enhancement Controls (Client Portal) -->
+        <div
+          id="client-quality-bar"
+          class="studio-surface rounded-2xl shadow-sm border border-emerald-500/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-2.5">
+            <div
+              class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-slate-950 flex items-center justify-center shrink-0 shadow-xs"
+            >
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </div>
+            <div>
+              <p
+                class="font-display font-bold text-xs sm:text-sm text-white"
+              >
+                Poster Download Quality &amp; AI Clarity
+              </p>
+              <p
+                id="client-quality-spec"
+                class="admin-quality-spec text-[11px] text-emerald-400 font-semibold"
+              >
+                2x Ultra HD (2160×2700) • Clarity Enhance ON
+              </p>
+            </div>
+          </div>
+          <div class="grid grid-cols-4 sm:flex items-center gap-1.5">
+            <button
+              onclick="setDownloadQualityScale(1)"
+              data-quality-btn="1"
+              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+            >
+              1x HD
+            </button>
+            <button
+              onclick="setDownloadQualityScale(2)"
+              data-quality-btn="2"
+              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs"
+            >
+              2x UHD
+            </button>
+            <button
+              onclick="setDownloadQualityScale(4)"
+              data-quality-btn="4"
+              class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-[#070a12] text-slate-300 border-slate-700"
+            >
+              4x 4K
+            </button>
+            <button
+              onclick="toggleDownloadEnhance()"
+              class="enhance-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-cyan-500 text-slate-950 border-cyan-400 shadow-xs"
+            >
+              <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i> Enhance
+            </button>
+          </div>
+        </div>
+
+        <!-- Client Both PNG Frame Cards (Frame 1 & Frame 2 with Live Today Posters) -->
+        <div
+          id="client-frames-container"
+          class="grid grid-cols-1 sm:grid-cols-2 gap-5"
+        ></div>
+
+        <!-- One-Tap Download Both PNG Frame 1 & 2 Together -->
+        <div
+          class="flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-emerald-950/60 via-[#0e1526] to-cyan-950/60 border border-emerald-500/30 rounded-2xl p-4 shadow-md"
+        >
+          <div class="text-center sm:text-left">
+            <p
+              class="font-display font-bold text-sm sm:text-base text-white"
+            >
+              Download Both Frame Posters Together
+            </p>
+            <p id="client-extra-posters-status" class="text-xs text-slate-300">
+              Download Frame 1 + Frame 2 HD PNG together
+            </p>
+          </div>
+          <div
+            class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0"
+          >
+            <button
+              id="client-download-both-btn"
+              onclick="downloadBothClientFramesHD()"
+              class="app-tap w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 shrink-0"
+            >
+              <i class="fa-solid fa-layer-group"></i>
+              <span id="client-download-both-label"
+                >Download Both 2x ✨ (Frame 1 + 2)</span
+              >
+            </button>
+            <div class="grid grid-cols-2 gap-1.5 shrink-0">
+              <button
+                onclick="
+                  downloadBothClientFramesHD({ scale: 2, enhance: true })
+                "
+                class="app-tap px-3 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-bold transition"
+              >
+                2x Both
+              </button>
+              <button
+                onclick="
+                  downloadBothClientFramesHD({ scale: 4, enhance: true })
+                "
+                class="app-tap px-3 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition"
+              >
+                4x 4K Both
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- All Today's Posters Individual Composite Grid (When multiple posters exist today) -->
+        <div
+          id="client-all-today-section"
+          class="hidden studio-surface rounded-2xl shadow-md border border-white/10 p-5 space-y-4"
+        >
+          <div
+            class="flex items-center justify-between border-b border-slate-800 pb-3"
+          >
+            <div>
+              <h3
+                class="font-display font-bold text-base sm:text-lg text-white"
+              >
+                All Today's Posters Ready to Download
+              </h3>
+              <p class="text-xs text-slate-400">
+                Every poster uploaded for today combined with both of your PNG
+                frames
+              </p>
+            </div>
+            <span
+              id="client-today-count-pill"
+              class="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"
+            ></span>
+          </div>
+          <div
+            id="client-all-today-grid"
+            class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+          ></div>
         </div>
       </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button onclick="openInstallAppModal()" class="app-tap px-3.5 py-2 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold shadow transition">
-          <i class="fa-solid fa-download mr-1"></i> Download App
-        </button>
-        <button onclick="dismissClientInstallBanner()" title="Dismiss" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 flex items-center justify-center text-xs">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-    </div>
 
-    <!-- Export Quality & Real Clarity Enhancement Controls (Client Portal) -->
-    <div id="client-quality-bar" class="bg-white rounded-2xl shadow-sm border border-emerald-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-          <i class="fa-solid fa-wand-magic-sparkles"></i>
-        </div>
-        <div>
-          <p class="font-display font-bold text-xs sm:text-sm text-slate-900">Poster Download Quality &amp; AI Clarity</p>
-          <p id="client-quality-spec" class="admin-quality-spec text-[11px] text-emerald-700 font-semibold">2x Ultra HD (2160×2700) • Clarity Enhance ON</p>
-        </div>
-      </div>
-      <div class="grid grid-cols-4 sm:flex items-center gap-1.5">
-        <button onclick="setDownloadQualityScale(1)" data-quality-btn="1" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-white text-slate-700 border-slate-300">1x HD</button>
-        <button onclick="setDownloadQualityScale(2)" data-quality-btn="2" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-xs">2x UHD</button>
-        <button onclick="setDownloadQualityScale(4)" data-quality-btn="4" class="quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-white text-slate-700 border-slate-300">4x 4K</button>
-        <button onclick="toggleDownloadEnhance()" class="enhance-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-saffron-600 text-white border-saffron-600 shadow-xs">
-          <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i> Enhance
-        </button>
-      </div>
-    </div>
-
-    <!-- Client Both PNG Frame Cards (Frame 1 & Frame 2 with Live Today Posters) -->
-    <div id="client-frames-container" class="grid grid-cols-1 sm:grid-cols-2 gap-5"></div>
-
-    <!-- One-Tap Download Both PNG Frame 1 & 2 Together -->
-    <div class="flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-emerald-50 to-saffron-50 border border-emerald-200 rounded-2xl p-4 shadow-sm">
-      <div class="text-center sm:text-left">
-        <p class="font-display font-bold text-sm sm:text-base text-slate-900">Download Both Frame Posters Together</p>
-        <p id="client-extra-posters-status" class="text-xs text-slate-600">Download Frame 1 + Frame 2 HD PNG together</p>
-      </div>
-      <div class="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-        <button id="client-download-both-btn" onclick="downloadBothClientFramesHD()"
-          class="app-tap w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 shrink-0">
-          <i class="fa-solid fa-layer-group"></i>
-          <span id="client-download-both-label">Download Both 2x ✨ (Frame 1 + 2)</span>
-        </button>
-        <div class="grid grid-cols-2 gap-1.5 shrink-0">
-          <button onclick="downloadBothClientFramesHD({ scale: 2, enhance: true })" class="app-tap px-3 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition">2x Both</button>
-          <button onclick="downloadBothClientFramesHD({ scale: 4, enhance: true })" class="app-tap px-3 py-2.5 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold transition">4x 4K Both</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- All Today's Posters Individual Composite Grid (When multiple posters exist today) -->
-    <div id="client-all-today-section" class="hidden bg-white rounded-2xl shadow-md border border-slate-200 p-5 space-y-4">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
-          <h3 class="font-display font-bold text-base sm:text-lg text-slate-900">All Today's Posters Ready to Download</h3>
-          <p class="text-xs text-slate-500">Every poster uploaded for today combined with both of your PNG frames</p>
-        </div>
-        <span id="client-today-count-pill" class="px-2.5 py-1 rounded-full bg-saffron-100 text-saffron-800 text-xs font-bold"></span>
-      </div>
-      <div id="client-all-today-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
-    </div>
-    </div>
-
-    <!-- ===================================================================
+      <!-- ===================================================================
          TWO INTERACTIVE POPUP / POPDOWN PROMOTIONAL MESSAGE BOXES
     ==================================================================== -->
-    <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <!-- Box 1 -->
-      <div class="bg-gradient-to-br from-saffron-50 via-white to-amber-50 rounded-2xl shadow-md border-2 border-saffron-200 overflow-hidden">
-        <div class="px-4 py-3 bg-saffron-600 text-white flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 font-bold text-xs sm:text-sm">
-            <i class="fa-solid fa-chart-line"></i>
-            <span>Social Media Growth Offer (Offer 1)</span>
+      <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Box 1 -->
+        <div
+          class="studio-surface rounded-2xl shadow-md border border-cyan-500/25 overflow-hidden"
+        >
+          <div
+            class="px-4 py-3 bg-gradient-to-r from-cyan-500/20 via-[#0e1526] to-[#0e1526] border-b border-cyan-500/20 text-white flex items-center justify-between gap-2"
+          >
+            <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-cyan-300">
+              <i class="fa-solid fa-chart-line"></i>
+              <span>Social Media Growth Offer (Offer 1)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button
+                onclick="togglePromoPopdown(1)"
+                title="Popdown Toggle"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition"
+              >
+                <i id="promo-chevron-1" class="fa-solid fa-chevron-up"></i>
+                Popdown
+              </button>
+              <button
+                onclick="openPromoPopupModal(1)"
+                title="Open Fullscreen Popup"
+                class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-extrabold transition"
+              >
+                <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
+                Popup
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <button onclick="togglePromoPopdown(1)" title="Popdown Toggle" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition">
-              <i id="promo-chevron-1" class="fa-solid fa-chevron-up"></i> Popdown
-            </button>
-            <button onclick="openPromoPopupModal(1)" title="Open Fullscreen Popup" class="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition">
-              <i class="fa-solid fa-up-right-and-down-left-from-center"></i> Popup
-            </button>
+          <div id="promo-body-1" class="p-4 sm:p-5 space-y-3 popdown-animate">
+            <p
+              class="text-sm sm:text-base font-bold text-white leading-relaxed"
+            >
+              WhatsApp us to grow followers, views, and subscribers on Facebook,
+              Instagram, and YouTube:
+            </p>
+            <p
+              class="text-base sm:text-lg font-extrabold text-cyan-400 font-mono"
+            >
+              📞 7321066208
+            </p>
+            <a
+              href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20grow%20followers%2C%20views%2C%20and%20subscribers%20on%20Facebook%2C%20Instagram%2C%20and%20YouTube"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+            >
+              <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us:
+              7321066208
+            </a>
           </div>
         </div>
-        <div id="promo-body-1" class="p-4 sm:p-5 space-y-3 popdown-animate">
-          <p class="text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
-            WhatsApp us to grow followers, views, and subscribers on Facebook, Instagram, and YouTube:
-          </p>
-          <p class="text-base sm:text-lg font-extrabold text-emerald-700 font-mono">
-            📞 7321066208
-          </p>
-          <a href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20grow%20followers%2C%20views%2C%20and%20subscribers%20on%20Facebook%2C%20Instagram%2C%20and%20YouTube"
-             target="_blank" rel="noopener noreferrer"
-             class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition">
-            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us: 7321066208
-          </a>
-        </div>
-      </div>
 
-      <!-- Box 2 -->
-      <div class="bg-gradient-to-br from-blue-50 via-white to-indigo-50 rounded-2xl shadow-md border-2 border-blue-200 overflow-hidden">
-        <div class="px-4 py-3 bg-navy-900 text-white flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 font-bold text-xs sm:text-sm">
-            <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
-            <span>Custom Design &amp; Reel Service (Offer 2)</span>
+        <!-- Box 2 -->
+        <div
+          class="studio-surface rounded-2xl shadow-md border border-violet-500/25 overflow-hidden"
+        >
+          <div
+            class="px-4 py-3 bg-gradient-to-r from-violet-500/20 via-[#0e1526] to-[#0e1526] border-b border-violet-500/20 text-white flex items-center justify-between gap-2"
+          >
+            <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-violet-300">
+              <i class="fa-solid fa-wand-magic-sparkles text-cyan-400"></i>
+              <span>Custom Design &amp; Reel Service (Offer 2)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button
+                onclick="togglePromoPopdown(2)"
+                title="Popdown Toggle"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition"
+              >
+                <i id="promo-chevron-2" class="fa-solid fa-chevron-up"></i>
+                Popdown
+              </button>
+              <button
+                onclick="openPromoPopupModal(2)"
+                title="Open Fullscreen Popup"
+                class="px-2.5 py-1 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-bold transition"
+              >
+                <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
+                Popup
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <button onclick="togglePromoPopdown(2)" title="Popdown Toggle" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition">
-              <i id="promo-chevron-2" class="fa-solid fa-chevron-up"></i> Popdown
-            </button>
-            <button onclick="openPromoPopupModal(2)" title="Open Fullscreen Popup" class="px-2.5 py-1 rounded-lg bg-saffron-600 hover:bg-saffron-700 text-white text-[11px] font-bold transition">
-              <i class="fa-solid fa-up-right-and-down-left-from-center"></i> Popup
-            </button>
+          <div id="promo-body-2" class="p-4 sm:p-5 space-y-3 popdown-animate">
+            <p
+              class="text-sm sm:text-base font-bold text-white leading-relaxed"
+            >
+              WhatsApp us for any kind of custom graphic design and reel
+              creation:
+            </p>
+            <p
+              class="text-base sm:text-lg font-extrabold text-cyan-400 font-mono"
+            >
+              📞 7321066208
+            </p>
+            <a
+              href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20order%20custom%20graphic%20design%20and%20reel%20services"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow transition"
+            >
+              <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us:
+              7321066208
+            </a>
           </div>
         </div>
-        <div id="promo-body-2" class="p-4 sm:p-5 space-y-3 popdown-animate">
-          <p class="text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
-            WhatsApp us for any kind of custom graphic design and reel creation:
-          </p>
-          <p class="text-base sm:text-lg font-extrabold text-emerald-700 font-mono">
-            📞 7321066208
-          </p>
-          <a href="https://wa.me/917321066208?text=Hello%2C%20I%20would%20like%20to%20order%20custom%20graphic%20design%20and%20reel%20services"
-             target="_blank" rel="noopener noreferrer"
-             class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition">
-            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Us: 7321066208
-          </a>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- ===================================================================
+      <!-- ===================================================================
          FULL EMBEDDED OSCA INDIA WEBSITE SECTION AT BOTTOM OF LEADER VIEW
     ==================================================================== -->
-    <section id="client-osca-website-section" class="bg-navy-950 rounded-2xl shadow-xl border border-slate-800 overflow-hidden">
-      <div class="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-lg bg-saffron-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-            <i class="fa-solid fa-globe"></i>
-          </span>
-          <div class="min-w-0">
-            <h3 class="font-display font-bold text-sm sm:text-base text-white truncate">Osca India Official Website</h3>
-            <p class="text-[11px] text-slate-400 truncate">https://oscaindia.com/</p>
+      <section
+        id="client-osca-website-section"
+        class="studio-surface rounded-2xl shadow-xl border border-white/10 overflow-hidden"
+      >
+        <div
+          class="px-4 sm:px-5 py-3.5 glass-clean text-white border-x-0 border-t-0 border-b border-white/10 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img
+              src="logo-oscaindia.png"
+              alt="OSCA INDIA"
+              class="h-8 w-auto object-contain rounded-lg bg-[#070a12] p-1 border border-slate-800 shrink-0 studio-brand-logo"
+            />
+            <div class="min-w-0">
+              <h3
+                class="font-display font-bold text-sm sm:text-base text-white truncate"
+              >
+                OSCA INDIA Official Website
+              </h3>
+              <p class="text-[11px] text-cyan-400 truncate">
+                https://oscaindia.com/
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              onclick="reloadClientOscaWebsite()"
+              title="Reload Website"
+              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition"
+            >
+              <i class="fa-solid fa-rotate-right mr-1 text-cyan-400"></i> Reload
+            </button>
+            <a
+              href="https://oscaindia.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-extrabold transition"
+            >
+              <i class="fa-solid fa-up-right-from-square mr-1"></i> Full Site
+            </a>
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <button onclick="reloadClientOscaWebsite()" title="Reload Website" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
-            <i class="fa-solid fa-rotate-right mr-1"></i> Reload
+        <div
+          class="relative w-full h-[520px] sm:h-[680px] md:h-[780px] bg-[#070a12]"
+        >
+          <iframe
+            id="client-osca-website-frame"
+            data-src="https://oscaindia.com/"
+            title="Osca India Political Social Media Manager Official Website"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            allowfullscreen
+            class="w-full h-full border-0 bg-[#070a12]"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- FLOATING PULSATING GREEN WHATSAPP BUTTON & POPUP TOOLTIP (7321066208) -->
+      <div
+        class="fixed mobile-fab-safe right-3.5 sm:right-5 z-50 flex flex-col items-end gap-2"
+      >
+        <div
+          id="whatsapp-popup-bubble"
+          class="studio-surface rounded-2xl shadow-xl border border-emerald-500/30 p-3.5 max-w-[calc(100vw-2rem)] sm:max-w-[270px] relative"
+        >
+          <button
+            onclick="
+              document
+                .getElementById('whatsapp-popup-bubble')
+                .classList.add('hidden')
+            "
+            class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs flex items-center justify-center shadow"
+          >
+            <i class="fa-solid fa-xmark"></i>
           </button>
-          <a href="https://oscaindia.com/" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold transition">
-            <i class="fa-solid fa-up-right-from-square mr-1"></i> Full Site
+          <p class="text-xs font-bold text-white">
+            OSCA INDIA Political Support
+          </p>
+          <p class="text-[11px] text-slate-300 mt-0.5 leading-snug">
+            Need poster assistance or frame updates? Message us directly on
+            WhatsApp.
+          </p>
+          <a
+            href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20need%20help%20with%20my%20daily%20political%20poster."
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 hover:text-emerald-300"
+          >
+            <i class="fa-brands fa-whatsapp"></i> Chat on 7321066208 &rarr;
           </a>
         </div>
-      </div>
 
-      <div class="relative w-full h-[520px] sm:h-[680px] md:h-[780px] bg-navy-950">
-        <iframe
-          id="client-osca-website-frame"
-          data-src="https://oscaindia.com/"
-          title="Osca India Political Social Media Manager Official Website"
-          loading="lazy"
-          referrerpolicy="no-referrer-when-downgrade"
-          allowfullscreen
-          class="w-full h-full border-0 bg-navy-950"
-        ></iframe>
-      </div>
-    </section>
-
-    <!-- FLOATING PULSATING GREEN WHATSAPP BUTTON & POPUP TOOLTIP (7321066208) -->
-    <div class="fixed mobile-fab-safe right-3.5 sm:right-5 z-50 flex flex-col items-end gap-2">
-      <div id="whatsapp-popup-bubble" class="bg-white rounded-2xl shadow-xl border border-emerald-200 p-3.5 max-w-[calc(100vw-2rem)] sm:max-w-[270px] relative">
-        <button onclick="document.getElementById('whatsapp-popup-bubble').classList.add('hidden')" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 text-white text-xs flex items-center justify-center shadow">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-        <p class="text-xs font-bold text-slate-900">Osca India Political Support</p>
-        <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">Need poster assistance or frame updates? Message us directly on WhatsApp.</p>
-        <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20need%20help%20with%20my%20daily%20political%20poster." target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-700">
-          <i class="fa-brands fa-whatsapp"></i> Chat on 7321066208 &rarr;
+        <a
+          href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20am%20visiting%20from%20my%20Leader%20Poster%20Link."
+          target="_blank"
+          rel="noopener noreferrer"
+          class="whatsapp-pulse app-tap flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-2xl transition"
+        >
+          <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
+          <span>WhatsApp: 7321066208</span>
         </a>
       </div>
+    </main>
 
-      <a href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20am%20visiting%20from%20my%20Leader%20Poster%20Link." target="_blank" rel="noopener noreferrer" class="whatsapp-pulse app-tap flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-2xl transition">
-        <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
-        <span>WhatsApp: 7321066208</span>
-      </a>
-    </div>
-  </main>
-
-  <!-- =====================================================================
+    <!-- =====================================================================
        STICKY BOTTOM AUTO-JUMP SEARCH BAR (#1 - #500, NAME, PHONE)
   ====================================================================== -->
-  <div id="bottom-search-bar" class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom">
-    <div class="max-w-4xl mx-auto relative">
-      <div id="search-results-dropdown" class="hidden absolute bottom-full mb-2 inset-x-0 bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-64 overflow-y-auto divide-y divide-slate-100"></div>
+    <div
+      id="bottom-search-bar"
+      class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 glass-clean border-x-0 border-b-0 border-t border-white/10 shadow-[0_-8px_28px_rgba(0,0,0,0.45)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom"
+    >
+      <div class="max-w-4xl mx-auto relative">
+        <div
+          id="search-results-dropdown"
+          class="hidden absolute bottom-full mb-2 inset-x-0 bg-[#0e1526] rounded-2xl shadow-2xl border border-slate-700 max-h-64 overflow-y-auto divide-y divide-slate-800"
+        ></div>
 
-      <div class="flex items-center gap-2">
-        <div class="relative flex-1">
-          <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-          <input
-            id="bottom-search-input"
-            type="text"
-            oninput="handleBottomSearch(this.value)"
-            onkeydown="if(event.key==='Enter') jumpToFirstSearchResult()"
-            placeholder="Search Leader Name, Phone Number, or #1..#500 to jump automatically..."
-            class="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl bg-slate-100 focus:bg-white border border-slate-300 focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 text-xs sm:text-sm font-medium text-slate-900 outline-none transition"
-          />
-          <button id="clear-search-btn" onclick="clearBottomSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-            <i class="fa-solid fa-circle-xmark"></i>
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <i
+              class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400/80 text-sm"
+            ></i>
+            <input
+              id="bottom-search-input"
+              type="text"
+              oninput="handleBottomSearch(this.value)"
+              onkeydown="if (event.key === 'Enter') jumpToFirstSearchResult();"
+              placeholder="Search Leader Name, Phone Number, or #1..#500 to jump automatically..."
+              class="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl bg-[#070a12] focus:bg-[#0a1020] border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-xs sm:text-sm font-medium text-white placeholder-slate-400 outline-none transition"
+            />
+            <button
+              id="clear-search-btn"
+              onclick="clearBottomSearch()"
+              class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300"
+            >
+              <i class="fa-solid fa-circle-xmark"></i>
+            </button>
+          </div>
+          <button
+            onclick="jumpToFirstSearchResult()"
+            class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm transition shrink-0"
+          >
+            Go <i class="fa-solid fa-arrow-up ml-1"></i>
+          </button>
+          <button
+            onclick="toggleMobileSearchSheet(false)"
+            title="Close Search Bar"
+            class="md:hidden w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+          >
+            <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
-        <button onclick="jumpToFirstSearchResult()" class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-saffron-600 hover:bg-saffron-700 text-white text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
-          Go <i class="fa-solid fa-arrow-up ml-1"></i>
-        </button>
-        <button onclick="toggleMobileSearchSheet(false)" title="Close Search Bar" class="md:hidden w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
       </div>
     </div>
-  </div>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        MOBILE APP BOTTOM NAVIGATION BAR (<768px Native App Feel)
   ====================================================================== -->
-  <nav id="mobile-app-nav" aria-label="Mobile App Navigation" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-navy-950/95 backdrop-blur-md border-t border-slate-800 text-slate-300 safe-bottom shadow-[0_-4px_20px_rgba(0,0,0,0.25)]">
-    <div class="grid grid-cols-5 h-[60px]">
-      <button onclick="scrollToMobileSection('calendar-section', this)" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-saffron-400 transition">
-        <i class="fa-regular fa-calendar-days text-base"></i>
-        <span>Posters</span>
-      </button>
-      <button onclick="scrollToMobileSection('leaders-directory-header', this)" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
-        <i class="fa-solid fa-users text-base"></i>
-        <span>Leaders</span>
-      </button>
-      <button id="mobile-nav-search-btn" onclick="toggleMobileSearchSheet()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
-        <i class="fa-solid fa-magnifying-glass text-base"></i>
-        <span>Search</span>
-      </button>
-      <button onclick="openAllLeadersNewTab()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition">
-        <i class="fa-solid fa-table-cells-large text-base"></i>
-        <span>All 500</span>
-      </button>
-      <button onclick="openInstallAppModal()" class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-amber-400 hover:text-amber-300 transition">
-        <i class="fa-solid fa-download text-base"></i>
-        <span>App</span>
-      </button>
-    </div>
-  </nav>
+    <nav
+      id="mobile-app-nav"
+      aria-label="Mobile App Navigation"
+      class="md:hidden fixed bottom-0 inset-x-0 z-40 glass-clean border-x-0 border-b-0 border-t border-white/10 text-slate-300 safe-bottom shadow-[0_-8px_28px_rgba(0,0,0,0.45)]"
+    >
+      <div class="grid grid-cols-5 h-[60px]">
+        <button
+          onclick="scrollToMobileSection('calendar-section', this)"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-cyan-400 transition"
+        >
+          <i class="fa-regular fa-calendar-days text-base"></i>
+          <span>Posters</span>
+        </button>
+        <button
+          onclick="scrollToMobileSection('leaders-directory-header', this)"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+        >
+          <i class="fa-solid fa-users text-base"></i>
+          <span>Leaders</span>
+        </button>
+        <button
+          id="mobile-nav-search-btn"
+          onclick="toggleMobileSearchSheet()"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+        >
+          <i class="fa-solid fa-magnifying-glass text-base"></i>
+          <span>Search</span>
+        </button>
+        <button
+          onclick="openAllLeadersNewTab()"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-300 hover:text-white transition"
+        >
+          <i class="fa-solid fa-table-cells-large text-base"></i>
+          <span>All 500</span>
+        </button>
+        <button
+          onclick="openInstallAppModal()"
+          class="mobile-nav-btn app-tap flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-cyan-300 hover:text-cyan-200 transition"
+        >
+          <i class="fa-solid fa-download text-base"></i>
+          <span>App</span>
+        </button>
+      </div>
+    </nav>
 
-  <!-- =====================================================================
+    <!-- =====================================================================
        APPLICATION JAVASCRIPT
   ====================================================================== -->
-  <script src="app.js"></script>
-</body>
+    <script src="app.js"></script>
+  </body>
 </html>

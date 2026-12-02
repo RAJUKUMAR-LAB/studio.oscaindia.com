@@ -2,21 +2,21 @@ tailwind.config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "Noto Sans Devanagari", "sans-serif"],
-        display: ["Poppins", "Noto Sans Devanagari", "sans-serif"],
+        sans: ['"Plus Jakarta Sans"', '"Noto Sans Devanagari"', "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+        display: ['"Space Grotesk"', '"Plus Jakarta Sans"', '"Noto Sans Devanagari"', "-apple-system", "BlinkMacSystemFont", "sans-serif"],
       },
       colors: {
         saffron: {
-          50: "#fff8ed",
-          100: "#ffefd4",
-          500: "#f97316",
-          600: "#ea580c",
-          700: "#c2410c",
+          50: "#ecfeff",
+          100: "#cffafe",
+          500: "#00f0ff",
+          600: "#06b6d4",
+          700: "#0891b2",
         },
         navy: {
-          800: "#1e293b",
-          900: "#0f172a",
-          950: "#080d1a",
+          800: "#0e1526",
+          900: "#0a0f1c",
+          950: "#070a12",
         },
       },
     },

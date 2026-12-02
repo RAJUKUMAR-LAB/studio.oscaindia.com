@@ -1,15 +1,15 @@
 {
   "id": "./",
-  "name": "Osca India Political Social Media Studio",
-  "short_name": "OSCA Studio",
+  "name": "OSCA INDIA — Political Social Media Studio",
+  "short_name": "OSCA INDIA",
   "description": "Manage daily 4:5 political posters, leader PNG frames, HD downloads, and Google Drive cloud sync.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "theme_color": "#090f20",
-  "background_color": "#090f20",
+  "theme_color": "#070a12",
+  "background_color": "#070a12",
   "categories": ["productivity", "business", "utilities"],
   "icons": [
     {

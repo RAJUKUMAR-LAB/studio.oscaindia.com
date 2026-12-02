@@ -729,14 +729,14 @@ function showToast(message, type = "success") {
   const container = document.getElementById("toast-container");
   const toast = document.createElement("div");
   const styles = {
-    success: "bg-slate-900 text-white border-emerald-500",
+    success: "bg-[#0e1526] text-white border-emerald-400",
     error: "bg-red-950 text-white border-red-500",
-    info: "bg-navy-900 text-white border-saffron-500",
+    info: "bg-[#0e1526] text-white border-cyan-400",
   };
   const icons = {
     success: "fa-circle-check text-emerald-400",
     error: "fa-circle-exclamation text-red-400",
-    info: "fa-circle-info text-saffron-400",
+    info: "fa-circle-info text-cyan-400",
   };
   toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border-l-4 ${styles[type] || styles.info} text-xs sm:text-sm font-medium transition-all duration-300`;
   toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base shrink-0"></i><span>${message}</span>`;
@@ -805,16 +805,16 @@ function createSample4x5Poster(labelText = "TODAY'S 4:5 POSTER") {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
     <defs>
       <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#ffedd5"/>
-        <stop offset="50%" stop-color="#ffffff"/>
-        <stop offset="100%" stop-color="#dcfce7"/>
+        <stop offset="0%" stop-color="#070a12"/>
+        <stop offset="50%" stop-color="#0e1526"/>
+        <stop offset="100%" stop-color="#0a192f"/>
       </linearGradient>
     </defs>
     <rect width="800" height="1000" fill="url(#g)"/>
-    <rect x="55" y="55" width="690" height="630" rx="28" fill="none" stroke="#f97316" stroke-width="4" stroke-dasharray="14 10"/>
-    <text x="400" y="295" font-family="Arial, sans-serif" font-size="38" font-weight="bold" fill="#9a3412" text-anchor="middle">OSCA INDIA POLITICAL</text>
-    <text x="400" y="350" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#1e293b" text-anchor="middle">${labelText}</text>
-    <text x="400" y="405" font-family="Arial, sans-serif" font-size="21" fill="#475569" text-anchor="middle">4:5 Aspect Ratio Campaign Poster Stage</text>
+    <rect x="55" y="55" width="690" height="630" rx="28" fill="none" stroke="#00f0ff" stroke-opacity="0.7" stroke-width="4" stroke-dasharray="14 10"/>
+    <text x="400" y="295" font-family="Arial, sans-serif" font-size="38" font-weight="bold" fill="#00f0ff" text-anchor="middle">OSCA INDIA POLITICAL</text>
+    <text x="400" y="350" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#f8fafc" text-anchor="middle">${labelText}</text>
+    <text x="400" y="405" font-family="Arial, sans-serif" font-size="21" fill="#94a3b8" text-anchor="middle">4:5 Aspect Ratio Campaign Poster Stage</text>
   </svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
@@ -953,7 +953,7 @@ function renderSavedLibrary() {
 
   if (dateItems.length === 0 && pngItems.length === 0) {
     grid.innerHTML = `
-      <div class="col-span-full py-4 text-center text-xs text-slate-500">
+      <div class="col-span-full py-4 text-center text-xs text-slate-400">
         ${
           totalPosterRefs > 0 || totalPngRefs > 0
             ? "Loading posters and PNG frames from Google Drive..."
@@ -967,10 +967,10 @@ function renderSavedLibrary() {
   const cards = [];
   dateItems.forEach(({ dateKey, poster }) => {
     cards.push(`
-      <button onclick="jumpToSavedDate('${dateKey}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-white border border-slate-200 shadow-xs text-left">
+      <button onclick="jumpToSavedDate('${dateKey}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-[#070a12] border border-slate-800 hover:border-cyan-400/50 shadow-xs text-left transition">
         <img src="${getRenderSrc(poster.dataUrl)}" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />
-        <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-navy-900/85 text-white text-[10px] font-bold truncate">
-          <i class="fa-regular fa-calendar mr-1 text-saffron-400"></i>${formatDisplayDate(dateKey)}
+        <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-[#070a12]/90 border border-white/10 text-cyan-300 text-[10px] font-bold truncate">
+          <i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)}
         </span>
       </button>
     `);
@@ -978,9 +978,9 @@ function renderSavedLibrary() {
 
   pngItems.forEach(({ leader, slot, src }) => {
     cards.push(`
-      <button onclick="jumpToLeaderSection('${leader.id}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-200 border border-slate-300 shadow-xs text-left">
+      <button onclick="jumpToLeaderSection('${leader.id}')" class="group relative aspect-4-5 rounded-xl overflow-hidden bg-[#0e1526] border border-slate-700 hover:border-emerald-400/50 shadow-xs text-left transition">
         <img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" />
-        <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-900/85 text-white text-[10px] font-bold truncate">
+        <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold truncate">
           #${leader.number} ${escapeHtml(leader.name)} • ${slot}
         </span>
       </button>
@@ -1047,12 +1047,12 @@ function renderCalendar() {
         class="relative py-2 px-2 rounded-xl text-xs font-bold transition text-center border
         ${
           isSelected
-            ? "bg-saffron-600 text-white border-saffron-600 shadow-sm"
-            : "bg-white text-slate-700 border-slate-200 hover:border-saffron-400 hover:bg-saffron-50"
+            ? "bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 border-cyan-300 shadow-sm font-extrabold"
+            : "bg-[#070a12] text-slate-300 border-slate-800 hover:border-cyan-500/40 hover:bg-slate-800"
         }">
         ${mName.slice(0, 3)}
         ${hasAnyPosterInMonth ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400"></span>' : ""}
-        ${isTodayMonth && !hasAnyPosterInMonth ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400"></span>' : ""}
+        ${isTodayMonth && !hasAnyPosterInMonth ? '<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-cyan-400"></span>' : ""}
       </button>
     `;
   }).join("");
@@ -1078,15 +1078,15 @@ function renderCalendar() {
         class="relative flex flex-col items-center justify-center py-2 rounded-xl text-xs font-bold border transition
         ${
           isSelected
-            ? "bg-navy-900 text-white border-navy-900 shadow-md scale-105"
+            ? "bg-cyan-500 text-slate-950 border-cyan-300 shadow-md scale-105 font-extrabold"
             : isToday
-              ? "bg-saffron-50 text-saffron-700 border-saffron-500"
-              : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+              ? "bg-cyan-500/15 text-cyan-300 border-cyan-400"
+              : "bg-[#0e1526] text-slate-200 border-slate-800 hover:border-cyan-500/40"
         }">
         <span>${d}</span>
         <div class="flex items-center gap-0.5 mt-0.5 h-1.5">
-          ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-saffron-500"></span>' : ""}
-          ${count > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>' : ""}
+          ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>' : ""}
+          ${count > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>' : ""}
         </div>
       </button>
     `;
@@ -1149,10 +1149,10 @@ function renderActiveDatePosters() {
 
   if (posters.length === 0) {
     container.innerHTML = `
-      <div class="col-span-full py-8 px-4 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-center">
-        <i class="fa-regular fa-image text-3xl text-slate-300 mb-2"></i>
-        <p class="text-xs sm:text-sm font-semibold text-slate-600">No 4:5 posters uploaded for ${formatDisplayDate(dateStr)} yet.</p>
-        <p class="text-[11px] text-slate-400 mt-0.5">Click "Upload 4:5 Poster(s)" or paste a Google Drive link above.</p>
+      <div class="col-span-full py-8 px-4 rounded-2xl border-2 border-dashed border-slate-700 bg-[#070a12]/60 text-center">
+        <i class="fa-regular fa-image text-3xl text-slate-600 mb-2"></i>
+        <p class="text-xs sm:text-sm font-semibold text-slate-300">No 4:5 posters uploaded for ${formatDisplayDate(dateStr)} yet.</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Click "Upload 4:5 Poster(s)" or paste a Google Drive link above.</p>
       </div>
     `;
     return;
@@ -1161,18 +1161,18 @@ function renderActiveDatePosters() {
   container.innerHTML = posters
     .map(
       (poster, idx) => `
-    <div class="group relative bg-slate-100 rounded-xl overflow-hidden border border-slate-200 shadow-sm aspect-4-5">
+    <div class="group relative bg-[#070a12] rounded-xl overflow-hidden border border-slate-800 shadow-sm aspect-4-5">
       ${
         poster.dataUrl && !poster.isAssetRef
           ? `<img src="${getRenderSrc(poster.dataUrl)}" loading="lazy" decoding="async" alt="Poster ${idx + 1}" class="w-full h-full object-cover" />`
-          : `<div class="w-full h-full flex items-center justify-center bg-slate-200 text-slate-500 text-xs font-semibold animate-pulse">Loading...</div>`
+          : `<div class="w-full h-full flex items-center justify-center bg-slate-900 text-cyan-300 text-xs font-semibold animate-pulse">Loading...</div>`
       }
-      <div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-bold">
+      <div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-white/10 text-cyan-300 text-[10px] font-bold">
         #${idx + 1} (4:5)
       </div>
       <button onclick="removeDatePoster('${dateStr}', '${poster.id}')"
         title="Remove Poster"
-        class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
+        class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-red-600 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition">
         <i class="fa-solid fa-trash-can"></i>
       </button>
     </div>
@@ -1347,8 +1347,8 @@ function toggleAutoSlide() {
   autoSlideEnabled = !autoSlideEnabled;
   const btn = document.getElementById("autoslide-toggle-btn");
   btn.innerHTML = autoSlideEnabled
-    ? `<i class="fa-solid fa-play text-emerald-600 mr-1"></i> Auto-Slide: ON`
-    : `<i class="fa-solid fa-pause text-amber-600 mr-1"></i> Auto-Slide: OFF`;
+    ? `<i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide: ON`
+    : `<i class="fa-solid fa-pause text-amber-400 mr-1"></i> Auto-Slide: OFF`;
   showToast(
     autoSlideEnabled ? "Auto-slide resumed." : "Auto-slide paused.",
     "info",
@@ -1436,25 +1436,25 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
   const billHref = billReady ? getRenderSrc(leader.bill.dataUrl) : "";
   return `
     <article id="card-${leader.id}" data-leader-number="${leader.number}"
-      class="leader-card bg-white rounded-2xl shadow-sm border ${isDeleted ? "border-red-300 bg-red-50/20" : "border-slate-200"} overflow-hidden transition-all">
+      class="leader-card studio-surface rounded-2xl shadow-md border ${isDeleted ? "border-red-500/40 bg-red-950/15" : "border-white/10"} overflow-hidden transition-all">
 
       <!-- TOP ROW: Number Badge + Leader Name (LEFT) & Phone Number + Delete (RIGHT) -->
-      <div class="p-3.5 sm:p-5 bg-gradient-to-r ${isDeleted ? "from-red-50 to-white" : "from-slate-50 to-white"} border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="p-3.5 sm:p-5 bg-gradient-to-r ${isDeleted ? "from-red-950/40 to-[#0e1526]" : "from-[#0a0f1c] to-[#0e1526]"} border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-1 min-w-0">
-          <span class="w-10 h-10 rounded-xl ${isDeleted ? "bg-red-600" : "bg-navy-900"} text-white font-display font-extrabold text-xs sm:text-sm flex items-center justify-center shrink-0 shadow-sm">
+          <span class="w-10 h-10 rounded-xl ${isDeleted ? "bg-red-600 text-white" : "bg-cyan-500/15 border border-cyan-500/30 text-cyan-300"} font-display font-extrabold text-xs sm:text-sm flex items-center justify-center shrink-0 shadow-sm">
             #${leader.number}
           </span>
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2">
               <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Leader Name (Left)</label>
-              ${isDeleted ? `<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-extrabold uppercase">Deleted • Link Disabled</span>` : ""}
+              ${isDeleted ? `<span class="px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/30 text-red-300 text-[10px] font-extrabold uppercase">Deleted • Link Disabled</span>` : ""}
             </div>
             <input type="text"
               value="${escapeHtml(leader.name)}"
               ${isDeleted ? "disabled" : ""}
               onchange="updateLeaderField('${leader.id}', 'name', this.value)"
               placeholder="Enter Leader Name..."
-              class="w-full font-display font-bold text-sm sm:text-base ${isDeleted ? "text-slate-400 cursor-not-allowed" : "text-slate-900"} bg-transparent border-b border-transparent hover:border-slate-300 focus:border-saffron-500 focus:outline-none py-0.5 truncate" />
+              class="w-full font-display font-bold text-sm sm:text-base ${isDeleted ? "text-slate-500 cursor-not-allowed" : "text-white placeholder-slate-500"} bg-transparent border-b border-transparent hover:border-slate-700 focus:border-cyan-400 focus:outline-none py-0.5 truncate" />
           </div>
         </div>
 
@@ -1462,19 +1462,19 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
           <div class="text-left sm:text-right flex-1 sm:flex-initial">
             <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Phone Number (Right)</label>
             <div class="flex items-center gap-1.5">
-              <i class="fa-solid fa-phone ${isDeleted ? "text-slate-400" : "text-saffron-600"} text-xs"></i>
+              <i class="fa-solid fa-phone ${isDeleted ? "text-slate-500" : "text-cyan-400"} text-xs"></i>
               <input type="tel"
                 value="${escapeHtml(leader.phone)}"
                 ${isDeleted ? "disabled" : ""}
                 onchange="updateLeaderField('${leader.id}', 'phone', this.value)"
                 placeholder="Enter Phone No..."
-                class="w-full sm:w-40 font-mono font-bold text-xs sm:text-sm ${isDeleted ? "text-slate-400 cursor-not-allowed" : "text-slate-800"} bg-slate-100 sm:bg-transparent px-2.5 sm:px-0 py-1.5 sm:py-0.5 rounded-lg border border-slate-200 sm:border-transparent sm:border-b hover:border-slate-300 focus:border-saffron-500 focus:outline-none sm:text-right" />
+                class="w-full sm:w-40 font-mono font-bold text-xs sm:text-sm ${isDeleted ? "text-slate-500 cursor-not-allowed" : "text-slate-100 placeholder-slate-500"} bg-[#070a12] sm:bg-transparent px-2.5 sm:px-0 py-1.5 sm:py-0.5 rounded-lg border border-slate-800 sm:border-transparent sm:border-b hover:border-slate-700 focus:border-cyan-400 focus:outline-none sm:text-right" />
             </div>
           </div>
 
           <button onclick="deleteLeader('${leader.id}')"
             title="Permanently Delete Leader Data &amp; Close Link"
-            class="app-tap w-10 h-10 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 flex items-center justify-center transition shrink-0">
+            class="app-tap w-10 h-10 rounded-xl bg-red-500/15 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 flex items-center justify-center transition shrink-0">
             <i class="fa-solid fa-trash-can text-sm"></i>
           </button>
         </div>
@@ -1483,27 +1483,27 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
       ${
         isDeleted
           ? `
-        <div class="px-4 sm:px-5 py-4 bg-red-50/70 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 text-xs text-red-900">
-            <i class="fa-solid fa-link-slash text-red-600 text-base"></i>
-            <span><strong>Deleted:</strong> All data (PNG Frames, Bill, Name, Phone) for this leader has been removed from Drive and the <code class="font-mono">?leader=${escapeHtml(leader.id)}</code> link is disabled.</span>
+        <div class="px-4 sm:px-5 py-4 bg-red-950/20 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 text-xs text-red-200">
+            <i class="fa-solid fa-link-slash text-red-400 text-base"></i>
+            <span><strong>Deleted:</strong> All data (PNG Frames, Bill, Name, Phone) for this leader has been removed from Drive and the <code class="font-mono text-red-300">?leader=${escapeHtml(leader.id)}</code> link is disabled.</span>
           </div>
           <button onclick="reactivateLeaderSlot('${leader.id}')"
-            class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition shadow-xs shrink-0">
+            class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition shadow-xs shrink-0">
             <i class="fa-solid fa-rotate-left mr-1"></i> Reuse Slot #${leader.number}
           </button>
         </div>
       `
           : `
       <!-- DEDICATED BILL UPLOAD BOX -->
-      <div class="px-4 sm:px-5 py-3 bg-amber-50/50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div class="px-4 sm:px-5 py-3 bg-[#070a12]/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
             <i class="fa-solid fa-file-invoice-dollar"></i>
           </div>
           <div>
-            <span class="text-xs font-bold text-slate-800 block">Leader Bill Upload Box</span>
-            <span class="text-[11px] text-slate-500">
+            <span class="text-xs font-bold text-slate-200 block">Leader Bill Upload Box</span>
+            <span class="text-[11px] text-slate-400">
               ${leader.bill ? escapeHtml(leader.bill.name) : "No bill uploaded yet (Image or PDF)"}
             </span>
           </div>
@@ -1515,70 +1515,70 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
               ? billReady
                 ? `
               <a href="${billHref}" download="${escapeHtml(leader.bill.name)}"
-                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
                 <i class="fa-solid fa-download mr-1"></i> View Bill
               </a>
               <button onclick="removeLeaderBill('${leader.id}')"
-                class="px-2.5 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 text-xs font-semibold transition">
+                class="px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition">
                 <i class="fa-solid fa-xmark"></i> Remove
               </button>
             `
                 : `
-              <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold">
+              <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
                 <i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading Bill...
               </span>
             `
               : ""
           }
-          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-semibold transition shadow-xs">
-            <i class="fa-solid fa-upload mr-1 text-saffron-600"></i> ${leader.bill ? "Replace Bill" : "Upload Bill"}
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition shadow-xs">
+            <i class="fa-solid fa-upload mr-1 text-cyan-400"></i> ${leader.bill ? "Replace Bill" : "Upload Bill"}
             <input type="file" accept="image/*,.pdf" class="hidden" onchange="handleLeaderBillUpload(event, '${leader.id}')" />
           </label>
         </div>
       </div>
 
       <!-- BOTH PNG FRAMES QUICK ACTION BAR (Upload & Download Both Together) -->
-      <div class="px-3.5 sm:px-5 pt-3.5 pb-1 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-          <i class="fa-solid fa-images text-saffron-600"></i> PNG Frame 1 &amp; Frame 2
+      <div class="px-3.5 sm:px-5 pt-3.5 pb-1 bg-[#0e1526]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+          <i class="fa-solid fa-images text-cyan-400"></i> PNG Frame 1 &amp; Frame 2
         </span>
         <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-          <label class="app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-saffron-600 hover:bg-saffron-700 text-white text-xs font-bold transition shadow-xs">
+          <label class="app-tap cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs font-extrabold transition shadow-xs">
             <i class="fa-solid fa-cloud-arrow-up"></i>
             <span>Upload Both (1 &amp; 2)</span>
             <input type="file" accept="image/png,image/*" multiple class="hidden" onchange="handleLeaderBothPngUpload(event, '${leader.id}')" />
           </label>
           <button onclick="downloadBothLeaderFramesHD('${leader.id}')"
-            class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs">
+            class="app-tap inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-xs">
             <i class="fa-solid fa-download"></i>
             <span class="dynamic-dl-both-label">${downloadQualityScale}x Both${downloadEnhanceEnabled ? " ✨" : ""}</span>
           </button>
           <div class="col-span-2 sm:col-span-1 flex items-center justify-end gap-1">
             <button onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 2, enhance: true })"
               title="Download Both Frames in Enhanced 2x Ultra HD"
-              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition">2x Both</button>
+              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-[#070a12] hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[11px] font-bold transition">2x Both</button>
             <button onclick="downloadBothLeaderFramesHD('${leader.id}', null, { scale: 4, enhance: true })"
               title="Download Both Frames in Enhanced 4x 4K Super HD"
-              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition">4x 4K Both</button>
+              class="app-tap flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition">4x 4K Both</button>
           </div>
         </div>
       </div>
 
       <!-- 2 PNG FRAME SECTIONS (PNG Frame 1 & PNG Frame 2) -->
-      <div class="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 bg-white">
+      <div class="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 bg-[#0e1526]/50">
         ${renderPngFrameCard(leader, "png1", "PNG Frame 1", activePosterSrc, totalSlides)}
         ${renderPngFrameCard(leader, "png2", "PNG Frame 2", activePosterSrc, totalSlides)}
       </div>
 
       <!-- PERMANENT DAILY SHARE LINK FOOTER -->
-      <div class="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div class="text-[11px] text-slate-500 flex items-center gap-1.5">
-          <i class="fa-solid fa-lock text-emerald-600"></i>
-          <span>Permanent daily-locked link (<code class="font-mono text-slate-700">?leader=${escapeHtml(leader.id)}</code>) — shows current live date only</span>
+      <div class="px-4 sm:px-5 py-3 bg-[#070a12]/80 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+          <i class="fa-solid fa-lock text-emerald-400"></i>
+          <span>Permanent daily-locked link (<code class="font-mono text-cyan-300">?leader=${escapeHtml(leader.id)}</code>) — shows current live date only</span>
         </div>
 
         <button onclick="openShareModal('${leader.id}')"
-          class="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-saffron-600 to-amber-600 hover:from-saffron-700 hover:to-amber-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+          class="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-sm transition">
           <i class="fa-solid fa-share-nodes"></i>
           <span>Share Link</span>
         </button>
@@ -1686,14 +1686,14 @@ function renderPngFrameCard(
   const pngSrc = pngReady ? getRenderSrc(pngData) : "";
   const navHiddenClass = totalSlides > 1 ? "" : "hidden";
   return `
-    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 flex flex-col">
+    <div class="rounded-2xl border border-slate-800 bg-[#070a12]/90 p-3 flex flex-col">
       <div class="flex items-center justify-between mb-2.5">
-        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-500" : pngPending ? "bg-blue-500 animate-pulse" : "bg-amber-400"}"></span>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-cyan-400 animate-pulse" : "bg-amber-400"}"></span>
           ${frameLabel}
         </span>
         <div class="flex items-center gap-1.5">
-          <span class="slide-counter-badge px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+          <span class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 text-cyan-300 text-[10px] font-bold">
             ${(slideIndex % totalSlides) + 1}/${totalSlides}
           </span>
           ${
@@ -1701,7 +1701,7 @@ function renderPngFrameCard(
               ? `
             <button onclick="removeLeaderPng('${leader.id}', '${slotKey}')"
               title="Remove PNG"
-              class="px-2 py-1 rounded-lg bg-red-100 hover:bg-red-600 text-red-700 hover:text-white text-[11px] font-bold transition">
+              class="px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 text-[11px] font-bold transition">
               <i class="fa-solid fa-trash-can mr-0.5"></i> Remove PNG
             </button>
           `
@@ -1710,37 +1710,37 @@ function renderPngFrameCard(
         </div>
       </div>
 
-      <div class="relative w-full max-w-[320px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-200 shadow-inner border border-slate-300 select-none">
+      <div class="relative w-full max-w-[320px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-[#05080f] shadow-inner border border-slate-700 select-none">
         <img src="${activePosterSrc}" loading="lazy" decoding="async" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
         ${
           pngReady
             ? `<img src="${pngSrc}" loading="lazy" decoding="async" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
             : pngPending
-              ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-blue-950/85 text-white p-2.5 text-center border border-blue-400/30">
-                 <p class="text-[11px] font-bold text-blue-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading ${frameLabel} from Drive...</p>
+              ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-[#070a12]/90 text-white p-2.5 text-center border border-cyan-500/30">
+                 <p class="text-[11px] font-bold text-cyan-300"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading ${frameLabel} from Drive...</p>
                </div>`
-              : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/75 text-white p-2.5 text-center border border-white/15">
-                 <p class="text-[11px] font-bold text-amber-300">${frameLabel} Empty</p>
+              : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/85 text-white p-2.5 text-center border border-white/15">
+                 <p class="text-[11px] font-bold text-cyan-300">${frameLabel} Empty</p>
                  <p class="text-[10px] text-slate-300">Upload PNG or paste Drive link below</p>
                </div>`
         }
-        <button onclick="manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center text-xs">
+        <button onclick="manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
           <i class="fa-solid fa-chevron-left"></i>
         </button>
-        <button onclick="manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center text-xs">
+        <button onclick="manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
           <i class="fa-solid fa-chevron-right"></i>
         </button>
       </div>
 
       <div class="mt-3 grid grid-cols-2 gap-2">
-        <label class="cursor-pointer flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition text-center">
-          <i class="fa-solid fa-image"></i>
+        <label class="cursor-pointer flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition text-center">
+          <i class="fa-solid fa-image text-cyan-400"></i>
           <span>${pngData ? "Change PNG" : "Upload PNG"}</span>
           <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
         </label>
 
         <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}')"
-          class="app-tap flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+          class="app-tap flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
           <i class="fa-solid fa-download"></i>
           <span class="dynamic-dl-label">Download ${downloadQualityScale}x${downloadEnhanceEnabled ? " ✨" : ""}</span>
         </button>
@@ -1748,18 +1748,18 @@ function renderPngFrameCard(
 
       <div class="mt-1.5 grid grid-cols-2 gap-1.5">
         <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 2, enhance: true })"
-          class="app-tap py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-800 text-[11px] font-bold transition">
-          <i class="fa-solid fa-wand-magic-sparkles text-emerald-600 mr-1"></i> 2x Ultra HD
+          class="app-tap py-1.5 px-2 rounded-lg bg-[#0e1526] hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/40 text-cyan-300 text-[11px] font-bold transition">
+          <i class="fa-solid fa-wand-magic-sparkles text-emerald-400 mr-1"></i> 2x Ultra HD
         </button>
         <button onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 4, enhance: true })"
-          class="app-tap py-1.5 px-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-bold transition">
-          <i class="fa-solid fa-bolt text-saffron-600 mr-1"></i> 4x 4K Super HD
+          class="app-tap py-1.5 px-2 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 text-[11px] font-bold transition">
+          <i class="fa-solid fa-bolt text-cyan-400 mr-1"></i> 4x 4K Super HD
         </button>
       </div>
 
       <div class="mt-2 flex items-center gap-1.5">
-        <input id="png-link-${leader.id}-${slotKey}" type="url" placeholder="Or paste Google Drive PNG link..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] outline-none focus:border-blue-500" />
-        <button onclick="setLeaderPngFromDriveLink('${leader.id}', '${slotKey}')" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shrink-0">
+        <input id="png-link-${leader.id}-${slotKey}" type="url" placeholder="Or paste Google Drive PNG link..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-[#0e1526] text-white placeholder-slate-500 text-[11px] outline-none focus:border-cyan-400" />
+        <button onclick="setLeaderPngFromDriveLink('${leader.id}', '${slotKey}')" class="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-bold shrink-0">
           Link PNG
         </button>
       </div>
@@ -2121,15 +2121,15 @@ function syncDownloadQualityControlsUI() {
     const active = val === downloadQualityScale;
     btn.className = `quality-scale-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-[11px] sm:text-xs font-bold border transition ${
       active
-        ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+        ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs font-extrabold"
+        : "bg-[#070a12] text-slate-300 border-slate-700 hover:border-cyan-500/40 hover:text-cyan-300"
     }`;
   });
   document.querySelectorAll(".enhance-toggle-btn").forEach((btn) => {
     btn.className = `enhance-toggle-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-[11px] sm:text-xs font-bold border transition ${
       downloadEnhanceEnabled
-        ? "bg-saffron-600 text-white border-saffron-600 shadow-xs"
-        : "bg-slate-100 text-slate-700 border-slate-300"
+        ? "bg-cyan-500 text-slate-950 border-cyan-400 shadow-xs font-extrabold"
+        : "bg-[#070a12] text-slate-300 border-slate-700 hover:border-slate-500"
     }`;
     const isClientBtn = btn.closest("#client-quality-bar");
     btn.innerHTML = isClientBtn
