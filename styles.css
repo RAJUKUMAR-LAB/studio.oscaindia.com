@@ -24,13 +24,15 @@ html.admin-locked:not(.is-client-link) #admin-lock-screen {
   display: flex !important;
 }
 
-html,
-body {
+html {
   scroll-behavior: smooth;
-  max-width: 100%;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overflow-x: clip;
+  min-height: 100dvh;
 }
 
 .safe-top {
