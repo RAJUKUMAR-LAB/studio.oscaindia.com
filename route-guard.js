@@ -1,6 +1,9 @@
 (function () {
   var params = new URLSearchParams(window.location.search);
-  if (params.get("leader")) {
+  if (params.get("share")) {
+    document.documentElement.classList.remove("admin-locked");
+    document.documentElement.classList.add("is-client-link", "is-share-link");
+  } else if (params.get("leader")) {
     document.documentElement.classList.remove("admin-locked");
     document.documentElement.classList.add("is-client-link");
   } else {

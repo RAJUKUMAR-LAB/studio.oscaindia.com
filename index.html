@@ -26,10 +26,10 @@
     <link rel="apple-touch-icon" sizes="180x180" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w180" />
 
     <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-    <script src="route-guard.js?v=3.5" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.6" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.5" />
+    <link rel="stylesheet" href="styles.css?v=3.6" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
@@ -75,10 +75,10 @@
         id="client-loading-status"
         class="font-display font-bold text-base sm:text-lg text-white"
       >
-        Loading 1st Poster &amp; Your PNG Frames...
+        आज का पोस्टर और वीडियो लोड हो रहा है...
       </p>
       <p class="text-xs text-cyan-400 mt-1">
-        OSCA INDIA — Political Social Media Manager And Advisor
+        OSCA INDIA — पॉलिटिकल सोशल मीडिया मैनेजर
       </p>
     </div>
 
@@ -283,7 +283,7 @@
               rows="8"
               class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none"
             >
-var OSCA_API_VERSION = 2;
+var OSCA_API_VERSION = 3;
 
 function getOscaFolder() {
   var props = PropertiesService.getScriptProperties();
@@ -359,6 +359,64 @@ function readAssetFast(folder, assetId) {
 function writeAssetFast(folder, assetId, dataUrl) {
   writeTextFile(folder, "asset_" + assetId + ".txt", dataUrl);
   cachePutLarge("ast_" + assetId, dataUrl);
+}
+
+function writeThumbFast(folder, assetId, thumbDataUrl) {
+  if (!assetId || !thumbDataUrl) return;
+  writeTextFile(folder, "thumb_" + assetId + ".txt", thumbDataUrl);
+  cachePutLarge("thm_" + assetId, thumbDataUrl);
+}
+
+function readAssetThumbFast(folder, assetId) {
+  if (!assetId) return null;
+  var cacheKey = "thm_" + assetId;
+  var cached = cacheGetLarge(cacheKey);
+  if (cached) return cached;
+  var thumbRaw = readTextFile(folder, "thumb_" + assetId + ".txt");
+  if (thumbRaw) {
+    cachePutLarge(cacheKey, thumbRaw);
+    return thumbRaw;
+  }
+  var full = readAssetFast(folder, assetId);
+  if (full && full.indexOf("https://drive.google.com/thumbnail?") !== -1) {
+    return full.replace(/sz=w\d+/i, "sz=w400");
+  }
+  return full || null;
+}
+
+function readShareRecordFast(folder, shareId) {
+  if (!shareId || !/^[a-zA-Z0-9_-]{8,64}$/.test(String(shareId))) return null;
+  var cacheKey = "shr_" + shareId;
+  var cached = cacheGetLarge(cacheKey);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+  var raw = readTextFile(folder, "share_" + shareId + ".json");
+  if (!raw) return null;
+  cachePutLarge(cacheKey, raw);
+  try { return JSON.parse(raw); } catch (err) { return null; }
+}
+
+function writeShareRecordFast(folder, shareObj) {
+  var jsonStr = JSON.stringify(shareObj);
+  writeTextFile(folder, "share_" + shareObj.shareId + ".json", jsonStr);
+  clearCacheKeyChunks("shr_" + shareObj.shareId);
+  cachePutLarge("shr_" + shareObj.shareId, jsonStr);
+}
+
+function getAvailableDateCountsGAS(stateObj, deletedMap) {
+  var counts = {};
+  if (stateObj && stateObj.postersByDate) {
+    for (var dk in stateObj.postersByDate) {
+      var list = stateObj.postersByDate[dk] || [];
+      var activeCount = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id && (!deletedMap || !deletedMap[list[i].id])) activeCount++;
+      }
+      if (activeCount > 0) counts[dk] = activeCount;
+    }
+  }
+  return counts;
 }
 
 function readStateJsonFast(folder) {
@@ -887,6 +945,10 @@ function deleteAssetsFromDriveAtomic(folder, rawIds) {
       files.next().setTrashed(true);
       trashedCount++;
     }
+    var tFiles = folder.getFilesByName("thumb_" + curId + ".txt");
+    while (tFiles.hasNext()) {
+      tFiles.next().setTrashed(true);
+    }
     if (curId.indexOf("drive_") === 0) {
       try {
         var driveFile = DriveApp.getFileById(curId.slice(6));
@@ -897,6 +959,7 @@ function deleteAssetsFromDriveAtomic(folder, rawIds) {
       } catch (e) {}
     }
     clearCacheKeyChunks("ast_" + curId);
+    clearCacheKeyChunks("thm_" + curId);
   }
 
   var rawState = readTextFile(folder, "osca_state.json") || "{}";
@@ -966,6 +1029,9 @@ function doPost(e) {
       if (assets[i] && assets[i].assetId && assets[i].dataUrl) {
         writeAssetFast(folder, assets[i].assetId, assets[i].dataUrl);
       }
+      if (assets[i] && assets[i].assetId && assets[i].thumbDataUrl) {
+        writeThumbFast(folder, assets[i].assetId, assets[i].thumbDataUrl);
+      }
     }
     if (data.payload) {
       data.payload.apiVersion = OSCA_API_VERSION;
@@ -978,7 +1044,55 @@ function doPost(e) {
   }
   if (data.action === "saveAsset" && data.assetId && data.dataUrl) {
     writeAssetFast(folder, data.assetId, data.dataUrl);
+    if (data.thumbDataUrl) writeThumbFast(folder, data.assetId, data.thumbDataUrl);
     return jsonOut({ status: "ok", assetId: data.assetId });
+  }
+  if (data.action === "createShareLink" && data.shareId && Array.isArray(data.items)) {
+    var sId = String(data.shareId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(sId)) {
+      return jsonOut({ status: "error", message: "Invalid shareId" });
+    }
+    var shareOvId = data.pngOverlayId ? String(data.pngOverlayId) : "";
+    if (shareOvId && data.pngOverlayDataUrl) {
+      writeAssetFast(folder, shareOvId, data.pngOverlayDataUrl);
+    }
+    var safeItems = [];
+    var hasPostersFlag = false;
+    var hasReelsFlag = false;
+    for (var si = 0; si < data.items.length; si++) {
+      var it = data.items[si];
+      if (!it || !it.id) continue;
+      if (it.assetDataUrl) writeAssetFast(folder, it.id, it.assetDataUrl);
+      if (it.thumbDataUrl) writeThumbFast(folder, it.id, it.thumbDataUrl);
+      var itemOvId = it.pngOverlayId ? String(it.pngOverlayId) : "";
+      if (itemOvId && it.pngOverlayDataUrl) {
+        writeAssetFast(folder, itemOvId, it.pngOverlayDataUrl);
+      }
+      var iKind = String(it.kind || "poster");
+      if (iKind === "reel") hasReelsFlag = true;
+      else hasPostersFlag = true;
+      safeItems.push({
+        id: String(it.id),
+        name: String(it.name || ((iKind === "reel" ? "Reel_" : "Photo_") + (si + 1) + (iKind === "reel" ? ".mp4" : ".png"))),
+        uploadedAt: Number(it.uploadedAt) || Date.now(),
+        dateKey: String(it.dateKey || data.dateKey || ""),
+        kind: iKind,
+        pngOverlayId: itemOvId || shareOvId || "",
+        directUrl: (it.directUrl && String(it.directUrl).indexOf("https://") === 0) ? String(it.directUrl) : ""
+      });
+    }
+    var shareDoc = {
+      shareId: sId,
+      title: String(data.title || "Selected Media"),
+      dateKey: String(data.dateKey || ""),
+      createdAt: Number(data.createdAt) || Date.now(),
+      pngOverlayId: shareOvId,
+      hasPosters: hasPostersFlag,
+      hasReels: hasReelsFlag,
+      items: safeItems
+    };
+    writeShareRecordFast(folder, shareDoc);
+    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, shareId: sId, totalCount: safeItems.length, hasPosters: hasPostersFlag, hasReels: hasReelsFlag });
   }
   if (data.action === "deleteAssetsBatch" && Array.isArray(data.assetIds)) {
     var batchCount = deleteAssetsFromDriveAtomic(folder, data.assetIds);
@@ -1004,6 +1118,169 @@ function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "getState";
   if (action === "getAsset" && e.parameter.id) {
     return jsonOut({ id: e.parameter.id, dataUrl: readAssetFast(folder, e.parameter.id) });
+  }
+  if (action === "getAssetThumb" && e.parameter.id) {
+    var thUrl = readAssetThumbFast(folder, e.parameter.id);
+    return jsonOut({ id: e.parameter.id, dataUrl: thUrl, isThumb: true });
+  }
+  if (action === "getShareBundle" && e.parameter.shareId) {
+    var reqShareId = String(e.parameter.shareId || "").trim();
+    var shareDoc = readShareRecordFast(folder, reqShareId);
+    if (!shareDoc || !Array.isArray(shareDoc.items)) {
+      return jsonOut({ ok: false, validShare: false, error: "Share link not found or expired", apiVersion: OSCA_API_VERSION });
+    }
+    var sOffset = Math.max(0, parseInt(e.parameter.offset || "0", 10) || 0);
+    var sLimit = Math.min(30, Math.max(1, parseInt(e.parameter.limit || "12", 10) || 12));
+    var totalShared = shareDoc.items.length;
+    var sliceEnd = Math.min(totalShared, sOffset + sLimit);
+    var hasP = Boolean(shareDoc.hasPosters);
+    var hasR = Boolean(shareDoc.hasReels);
+    for (var ck = 0; ck < shareDoc.items.length; ck++) {
+      if (shareDoc.items[ck] && shareDoc.items[ck].kind === "reel") hasR = true;
+      else hasP = true;
+    }
+    var batchItems = [];
+    for (var sb = sOffset; sb < sliceEnd; sb++) {
+      var sItem = shareDoc.items[sb];
+      var sThumb = sItem.directUrl
+        ? (sItem.directUrl.indexOf("drive.google.com/thumbnail?") !== -1 ? sItem.directUrl.replace(/sz=w\d+/i, "sz=w400") : sItem.directUrl)
+        : (sItem.kind === "reel" ? "" : readAssetThumbFast(folder, sItem.id));
+      batchItems.push({
+        id: sItem.id,
+        name: sItem.name,
+        uploadedAt: sItem.uploadedAt || 0,
+        dateKey: sItem.dateKey || shareDoc.dateKey || "",
+        kind: sItem.kind || "poster",
+        pngOverlayId: sItem.pngOverlayId || shareDoc.pngOverlayId || "",
+        thumbUrl: sThumb || "",
+        thumbDataUrl: sThumb || ""
+      });
+    }
+    return jsonOut({
+      ok: true,
+      validShare: true,
+      apiVersion: OSCA_API_VERSION,
+      shareId: reqShareId,
+      title: shareDoc.title || "",
+      dateKey: shareDoc.dateKey || "",
+      pngOverlayId: shareDoc.pngOverlayId || "",
+      hasPosters: hasP,
+      hasReels: hasR,
+      totalCount: totalShared,
+      offset: sOffset,
+      limit: sLimit,
+      hasMore: sliceEnd < totalShared,
+      items: batchItems
+    });
+  }
+  if (action === "getShareAsset" && e.parameter.shareId && e.parameter.id) {
+    var saShareId = String(e.parameter.shareId || "").trim();
+    var saAssetId = String(e.parameter.id || "").trim();
+    var saThumbReq = e.parameter.thumb === "1";
+    var saDoc = readShareRecordFast(folder, saShareId);
+    if (!saDoc || !Array.isArray(saDoc.items)) {
+      return jsonOut({ ok: false, error: "Share not found", status: 404 });
+    }
+    var allowedItem = null;
+    var isAllowedOverlay = Boolean(saDoc.pngOverlayId && saDoc.pngOverlayId === saAssetId);
+    for (var sai = 0; sai < saDoc.items.length; sai++) {
+      var curIt = saDoc.items[sai];
+      if (!curIt) continue;
+      if (curIt.id === saAssetId) {
+        allowedItem = curIt;
+        break;
+      }
+      if (curIt.pngOverlayId && curIt.pngOverlayId === saAssetId) {
+        isAllowedOverlay = true;
+      }
+    }
+    if (!allowedItem && !isAllowedOverlay) {
+      return jsonOut({ ok: false, error: "Forbidden: Asset not in selected share", status: 403 });
+    }
+    var resolvedData = "";
+    var returnedThumb = false;
+    if (allowedItem && saThumbReq) {
+      resolvedData = readAssetThumbFast(folder, saAssetId);
+      if (resolvedData) returnedThumb = true;
+    }
+    if (!resolvedData) {
+      resolvedData = (allowedItem && allowedItem.directUrl) ? allowedItem.directUrl : readAssetFast(folder, saAssetId);
+    }
+    return jsonOut({
+      ok: true,
+      id: saAssetId,
+      name: (allowedItem && allowedItem.name) || "overlay.png",
+      isThumb: returnedThumb,
+      dataUrl: resolvedData || ""
+    });
+  }
+  if (action === "getDateState" && e.parameter.date) {
+    var reqDateKey = String(e.parameter.date || "").trim();
+    var dOffset = Math.max(0, parseInt(e.parameter.offset || "0", 10) || 0);
+    var dLimit = Math.min(40, Math.max(1, parseInt(e.parameter.limit || "12", 10) || 12));
+    var rawDateState = readStateJsonFast(folder);
+    var parsedDateState = {};
+    try { parsedDateState = JSON.parse(rawDateState || "{}") || {}; } catch (err) { parsedDateState = {}; }
+    var dDelArr = Array.isArray(parsedDateState.deletedAssetIds) ? parsedDateState.deletedAssetIds : [];
+    var dDelMap = {};
+    for (var di = 0; di < dDelArr.length; di++) dDelMap[dDelArr[di]] = true;
+    var datePostersRaw = (parsedDateState.postersByDate && parsedDateState.postersByDate[reqDateKey]) ? parsedDateState.postersByDate[reqDateKey] : [];
+    var dateActivePosters = [];
+    for (var dp = 0; dp < datePostersRaw.length; dp++) {
+      if (datePostersRaw[dp] && datePostersRaw[dp].id && !dDelMap[datePostersRaw[dp].id]) dateActivePosters.push(datePostersRaw[dp]);
+    }
+    var pEnd = Math.min(dateActivePosters.length, dOffset + dLimit);
+    var pagePosters = [];
+    var withThumbs = e.parameter.includeThumbs !== "0";
+    for (var pi = dOffset; pi < pEnd; pi++) {
+      var pObj = dateActivePosters[pi];
+      var pThumb = withThumbs ? (readAssetThumbFast(folder, pObj.id) || (pObj.isAssetRef || !pObj.dataUrl ? "" : pObj.dataUrl)) : "";
+      pagePosters.push({
+        id: pObj.id,
+        name: pObj.name,
+        uploadedAt: pObj.uploadedAt || 0,
+        isAssetRef: true,
+        thumbUrl: pThumb || "",
+        thumbDataUrl: pThumb || ""
+      });
+    }
+    var dateReelsRaw = (parsedDateState.reelsByDate && parsedDateState.reelsByDate[reqDateKey]) ? parsedDateState.reelsByDate[reqDateKey] : [];
+    var pageReels = [];
+    for (var dr = 0; dr < dateReelsRaw.length; dr++) {
+      var drItem = dateReelsRaw[dr];
+      if (drItem && drItem.id && !dDelMap[drItem.id]) {
+        var rCopy = {
+          id: drItem.id,
+          name: drItem.name,
+          type: drItem.type || "video/mp4",
+          width: drItem.width || 1080,
+          height: drItem.height || 1350,
+          size: drItem.size || 0,
+          dateKey: drItem.dateKey || reqDateKey,
+          uploadedAt: drItem.uploadedAt || 0,
+          pngOverlayId: drItem.pngOverlayId || null,
+          isAssetRef: true
+        };
+        if (drItem.pngOverlayId && !dDelMap[drItem.pngOverlayId]) {
+          rCopy.pngOverlayDataUrl = readAssetFast(folder, drItem.pngOverlayId) || "__ASSET_REF__";
+        }
+        pageReels.push(rCopy);
+      }
+    }
+    return jsonOut({
+      ok: true,
+      apiVersion: OSCA_API_VERSION,
+      dateKey: reqDateKey,
+      totalCount: dateActivePosters.length,
+      totalPosters: dateActivePosters.length,
+      offset: dOffset,
+      limit: dLimit,
+      hasMore: pEnd < dateActivePosters.length,
+      posters: pagePosters,
+      reels: pageReels,
+      availableDates: getAvailableDateCountsGAS(parsedDateState, dDelMap),
+      deletedAssetIds: dDelArr
+    });
   }
   if (action === "scanDriveFolders") {
     return jsonOut(scanAndRecoverStateFromDrive(folder));
@@ -1087,6 +1364,18 @@ function doGet(e) {
       }
       var resolveLeaderReelObj = function(rObj) {
         if (!rObj || !rObj.id) return null;
+        if (firstOnly) {
+          return {
+            id: rObj.id,
+            name: rObj.name,
+            type: rObj.type || "video/mp4",
+            width: rObj.width || 1080,
+            height: rObj.height || 1350,
+            size: rObj.size || 0,
+            dateKey: rObj.dateKey || "",
+            isAssetRef: true
+          };
+        }
         var rUrl = rObj.isAssetRef ? readAssetFast(folder, rObj.id) : rObj.dataUrl;
         if (!rUrl) return null;
         return {
@@ -1124,26 +1413,63 @@ function doGet(e) {
     var dayList = (stateObj.postersByDate && dateKey && stateObj.postersByDate[dateKey]) ? stateObj.postersByDate[dateKey] : [];
     var activeDay = [];
     for (var d = 0; d < dayList.length; d++) {
-      if (dayList[d] && deletedIds.indexOf(dayList[d].id) === -1) activeDay.push(dayList[d]);
+      if (dayList[d] && deletedIds.indexOf(dayList[d].id) === -1) {
+        activeDay.push({ id: dayList[d].id, name: dayList[d].name, dateKey: dayList[d].dateKey || dateKey, uploadedAt: dayList[d].uploadedAt, isAssetRef: true });
+      }
     }
+    var pOffset = Math.max(0, parseInt(e.parameter.offset || "0", 10) || 0);
+    var pLimit = firstOnly ? Math.min(1, activeDay.length) : Math.min(24, Math.max(1, parseInt(e.parameter.limit || "10", 10) || 10));
+    var pEnd = Math.min(activeDay.length, pOffset + pLimit);
     var outPosters = [];
-    var limit = firstOnly ? Math.min(1, activeDay.length) : activeDay.length;
-    for (var p = 0; p < limit; p++) {
-      var item = activeDay[p];
-      var url = (item.isAssetRef || !item.dataUrl) ? readAssetFast(folder, item.id) : item.dataUrl;
-      outPosters.push({ id: item.id, name: item.name, uploadedAt: item.uploadedAt, dataUrl: url || "" });
+    for (var p = pOffset; p < pEnd; p++) {
+      var item = dayList.filter(function(x){ return x && x.id === activeDay[p].id; })[0] || activeDay[p];
+      var thm = readAssetThumbFast(folder, item.id);
+      var url = (!firstOnly && thm) ? "" : ((item.isAssetRef || !item.dataUrl) ? readAssetFast(folder, item.id) : item.dataUrl);
+      outPosters.push({ id: item.id, name: item.name, dateKey: item.dateKey || dateKey, uploadedAt: item.uploadedAt, thumbDataUrl: thm || "", dataUrl: url || "" });
+    }
+    if (firstOnly && activeDay.length > 1) {
+      var frontThumbEnd = Math.min(activeDay.length, 10);
+      for (var tp = 1; tp < frontThumbEnd; tp++) {
+        var extraRef = activeDay[tp];
+        extraRef.thumbDataUrl = readAssetThumbFast(folder, extraRef.id) || "";
+      }
     }
     var reelDayList = (stateObj.reelsByDate && dateKey && stateObj.reelsByDate[dateKey]) ? stateObj.reelsByDate[dateKey] : [];
     var activeReels = [];
     for (var rd = 0; rd < reelDayList.length; rd++) {
-      if (reelDayList[rd] && deletedIds.indexOf(reelDayList[rd].id) === -1) activeReels.push(reelDayList[rd]);
+      var rawR = reelDayList[rd];
+      if (rawR && deletedIds.indexOf(rawR.id) === -1) {
+        activeReels.push({
+          id: rawR.id,
+          name: rawR.name,
+          type: rawR.type || "video/mp4",
+          width: rawR.width || 1080,
+          height: rawR.height || 1350,
+          dateKey: rawR.dateKey || dateKey,
+          uploadedAt: rawR.uploadedAt,
+          pngOverlayId: rawR.pngOverlayId || null,
+          isAssetRef: true
+        });
+      }
     }
     var outReels = [];
-    var rLimit = firstOnly ? Math.min(1, activeReels.length) : activeReels.length;
+    var rLimit = firstOnly ? 0 : Math.min(12, activeReels.length);
     for (var rp = 0; rp < rLimit; rp++) {
       var rItem = activeReels[rp];
-      var rUrl = (rItem.isAssetRef || !rItem.dataUrl) ? readAssetFast(folder, rItem.id) : rItem.dataUrl;
-      outReels.push({ id: rItem.id, name: rItem.name, type: rItem.type || "video/mp4", width: rItem.width || 1080, height: rItem.height || 1350, dateKey: rItem.dateKey || dateKey, uploadedAt: rItem.uploadedAt, dataUrl: rUrl || "" });
+      var rUrl = readAssetFast(folder, rItem.id);
+      var ovData = rItem.pngOverlayId ? readAssetFast(folder, rItem.pngOverlayId) : "";
+      outReels.push({
+        id: rItem.id,
+        name: rItem.name,
+        type: rItem.type || "video/mp4",
+        width: rItem.width || 1080,
+        height: rItem.height || 1350,
+        dateKey: rItem.dateKey || dateKey,
+        uploadedAt: rItem.uploadedAt,
+        pngOverlayId: rItem.pngOverlayId || null,
+        pngOverlayDataUrl: ovData || "",
+        dataUrl: rUrl || ""
+      });
     }
     return jsonOut({
       fastBundle: true,
@@ -1155,6 +1481,9 @@ function doGet(e) {
       todayReels: outReels,
       todayReelRefs: activeReels,
       totalTodayCount: activeDay.length,
+      offset: pOffset,
+      limit: pLimit,
+      hasMore: pEnd < activeDay.length,
       deletedAssetIds: deletedIds,
       deletedLeaderIds: deletedLeaderIds
     });
@@ -1165,6 +1494,49 @@ function doGet(e) {
     if (!parsed.postersByDate && (!parsed.leaders || parsed.leaders.length === 0)) {
       parsed = scanAndRecoverStateFromDrive(folder);
     }
+    if (e && e.parameter && e.parameter.metaOnly === "1") {
+      if (parsed.postersByDate) {
+        Object.keys(parsed.postersByDate).forEach(function(dk) {
+          parsed.postersByDate[dk] = (parsed.postersByDate[dk] || []).map(function(p) {
+            if (!p) return p;
+            return { id: p.id, name: p.name, dateKey: p.dateKey || dk, uploadedAt: p.uploadedAt, isAssetRef: true, thumbId: "thm_" + p.id };
+          });
+        });
+      }
+      if (parsed.reelsByDate) {
+        Object.keys(parsed.reelsByDate).forEach(function(dk) {
+          parsed.reelsByDate[dk] = (parsed.reelsByDate[dk] || []).map(function(r) {
+            if (!r) return r;
+            return { id: r.id, name: r.name, type: r.type || "video/mp4", width: r.width || 1080, height: r.height || 1350, dateKey: r.dateKey || dk, uploadedAt: r.uploadedAt, pngOverlayId: r.pngOverlayId || null, isAssetRef: true };
+          });
+        });
+      }
+      if (parsed.leaders) {
+        parsed.leaders = parsed.leaders.map(function(l) {
+          if (!l) return l;
+          var copy = {};
+          for (var k in l) {
+            if (!Object.prototype.hasOwnProperty.call(l, k)) continue;
+            if ((k === "png1" || k === "png2" || k === "reel1Png" || k === "reel2Png") && typeof l[k] === "string" && l[k].indexOf("data:") === 0) {
+              copy[k] = "__ASSET_REF__";
+              if (!copy[k + "Id"]) copy[k + "Id"] = "leader_" + l.id + "_" + k;
+            } else if ((k === "bill" || k === "reel1" || k === "reel2" || k === "reel") && l[k] && typeof l[k] === "object") {
+              var mClone = {};
+              for (var mk in l[k]) {
+                if (Object.prototype.hasOwnProperty.call(l[k], mk) && mk !== "dataUrl") mClone[mk] = l[k][mk];
+              }
+              if (l[k].dataUrl || l[k].isAssetRef) mClone.isAssetRef = true;
+              copy[k] = mClone;
+            } else {
+              copy[k] = l[k];
+            }
+          }
+          return copy;
+        });
+      }
+      parsed.availableDates = getAvailableDateCountsGAS(parsed);
+      parsed.metaOnly = true;
+    }
     parsed.apiVersion = OSCA_API_VERSION;
     return jsonOut(parsed);
   } catch (err) {
@@ -1173,6 +1545,134 @@ function doGet(e) {
 }</textarea
             >
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+       SELECTED PHOTOS SHARE LINK MODAL (?share=...) & PHOTO LIGHTBOX
+  ====================================================================== -->
+    <div
+      id="photo-share-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-4"
+    >
+      <div
+        class="bg-[#0a0f1c] rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-slate-800 text-slate-100"
+      >
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
+              <i class="fa-solid fa-images text-lg"></i>
+            </div>
+            <div>
+              <h3 id="photo-share-modal-title" class="font-bold text-white font-display">
+                Selected Posters &amp; Reels Share Link
+              </h3>
+              <p id="photo-share-modal-subtitle" class="text-xs text-cyan-300 font-semibold">
+                Strictly selected posters &amp; reels only
+              </p>
+            </div>
+          </div>
+          <button onclick="closePhotoShareModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="mb-3">
+          <label for="photo-share-title-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+            Gallery Title (Optional)
+          </label>
+          <input
+            id="photo-share-title-input"
+            type="text"
+            placeholder="e.g. Rally Selected Photos &amp; Reels"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-xl text-xs text-white outline-none"
+          />
+        </div>
+
+        <div class="mb-3 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold text-emerald-300">Attach PNG Frame to Shared Reels (Optional)</p>
+            <p id="photo-share-overlay-status" class="text-[10px] text-slate-400 truncate">No extra share-level PNG overlay selected</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <label class="app-tap cursor-pointer px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold">
+              <i class="fa-solid fa-image mr-1 text-emerald-400"></i> Upload PNG
+              <input type="file" accept="image/*" class="hidden" onchange="onPhotoShareOverlaySelected(event)" />
+            </label>
+            <button type="button" id="photo-share-overlay-clear-btn" onclick="clearPhotoShareOverlay()" class="hidden px-2 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 text-white text-[11px] font-bold">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label for="photo-share-link-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+            Secure Selected-Photos Link
+          </label>
+          <div class="flex gap-2">
+            <input
+              id="photo-share-link-input"
+              type="text"
+              readonly
+              class="flex-1 min-w-0 px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs font-mono text-cyan-300 outline-none"
+            />
+            <button
+              type="button"
+              onclick="copySelectedPhotoShareLink()"
+              class="app-tap px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold shrink-0 transition"
+            >
+              <i class="fa-regular fa-copy mr-1"></i> Copy
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <a
+            id="photo-share-wa-btn"
+            href="https://wa.me/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="app-tap py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            <i class="fa-brands fa-whatsapp text-base"></i> WhatsApp Link
+          </a>
+          <button
+            type="button"
+            onclick="openSelectedPhotoSharePreview()"
+            class="app-tap py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            <i class="fa-solid fa-up-right-from-square"></i> Open Shared View
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="photo-lightbox-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 sm:p-6"
+    >
+      <div class="bg-[#0a0f1c] border border-slate-800 rounded-2xl max-w-2xl w-full p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between gap-2">
+          <span id="photo-lightbox-title" class="text-xs sm:text-sm font-bold text-white truncate">Photo Preview</span>
+          <button onclick="closePhotoLightbox()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="relative w-full max-h-[70dvh] aspect-4-5 mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+          <img id="photo-lightbox-img" src="" alt="Full Resolution Photo" class="w-full h-full object-contain" />
+          <div id="photo-lightbox-loading" class="hidden absolute inset-0 bg-slate-950/80 flex items-center justify-center text-xs font-bold text-cyan-300">
+            <i class="fa-solid fa-spinner fa-spin mr-2"></i> Loading original quality...
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            id="photo-lightbox-download-btn"
+            type="button"
+            class="app-tap px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
+          >
+            <i class="fa-solid fa-download"></i> Download Original
+          </button>
         </div>
       </div>
     </div>
@@ -2056,10 +2556,69 @@ function doGet(e) {
             </div>
           </div>
 
+          <!-- Selected Photos Action Bar (Share ONLY chosen photos) -->
+          <div
+            id="date-selection-bar"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/75 border border-slate-800 px-3 py-2"
+          >
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                id="date-posters-progress-pill"
+                class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-semibold text-[11px]"
+              >
+                0 Photos
+              </span>
+              <span
+                id="date-selected-count-pill"
+                class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-bold text-[11px]"
+              >
+                0 Selected
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onclick="selectAllVisibleDatePosters()"
+                class="app-tap px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold transition"
+              >
+                <i class="fa-solid fa-check-double text-cyan-400 mr-1"></i> Select Loaded
+              </button>
+              <button
+                type="button"
+                onclick="clearDatePosterSelection()"
+                class="app-tap px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
+              >
+                Clear
+              </button>
+              <button
+                id="share-selected-photos-btn"
+                type="button"
+                onclick="createAndOpenSelectedPhotosShareModal()"
+                disabled
+                class="app-tap px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 text-[11px] font-extrabold transition flex items-center gap-1"
+              >
+                <i class="fa-solid fa-share-nodes"></i>
+                <span>Share Selected</span>
+              </button>
+            </div>
+          </div>
+
           <div
             id="date-posters-container"
             class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"
           ></div>
+
+          <div id="date-posters-load-more-wrap" class="hidden flex flex-col items-center gap-2 pt-1">
+            <div id="date-posters-scroll-sentinel" class="h-1 w-full"></div>
+            <button
+              id="date-posters-load-more-btn"
+              type="button"
+              onclick="loadMoreDatePostersPage()"
+              class="app-tap px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs font-extrabold transition"
+            >
+              Load More Photos
+            </button>
+          </div>
 
           <div
             id="date-reels-wrapper"
@@ -2190,6 +2749,17 @@ function doGet(e) {
             id="saved-library-grid"
             class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-[420px] overflow-y-auto pr-1"
           ></div>
+          <div id="saved-library-load-more-wrap" class="hidden pt-2 flex flex-col items-center gap-1.5">
+            <div id="saved-library-scroll-sentinel" class="h-1 w-full"></div>
+            <button
+              id="saved-library-load-more-btn"
+              type="button"
+              onclick="loadMoreLibraryItemsPage()"
+              class="app-tap px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition"
+            >
+              Load More Library
+            </button>
+          </div>
         </div>
       </section>
 
@@ -2367,7 +2937,7 @@ function doGet(e) {
       id="client-view"
       class="hidden max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-4 space-y-6"
     >
-      <!-- Deleted / Disabled Leader Link Screen (Shown if Leader was Deleted) -->
+      <!-- Deleted / Disabled Leader Link Screen (Hindi User View) -->
       <div
         id="client-deleted-banner"
         class="hidden glass-card rounded-3xl shadow-2xl border border-red-500/40 p-6 sm:p-10 text-center space-y-4"
@@ -2380,31 +2950,29 @@ function doGet(e) {
         <span
           class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 text-xs font-bold uppercase tracking-wider"
         >
-          Link Disabled • Profile Removed
+          लिंक बंद • प्रोफ़ाइल हटाई गई
         </span>
         <h2
           class="font-display font-extrabold text-xl sm:text-2xl text-white"
         >
-          This Leader Link Has Been Disabled
+          यह लीडर लिंक अब उपलब्ध नहीं है
         </h2>
         <p class="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
-          All data, PNG frames, and poster links for this leader have been
-          removed by the Admin. No posters are available on this link anymore.
+          इस लीडर का डेटा, PNG फ्रेम और पोस्टर लिंक एडमिन द्वारा हटा दिए गए हैं। इस लिंक पर अभी कोई पोस्टर या वीडियो उपलब्ध नहीं है।
         </p>
         <div class="pt-2">
           <a
-            href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20my%20leader%20poster%20link%20is%20showing%20disabled.%20Please%20help."
+            href="https://wa.me/917321066208?text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87%20OSCA%20INDIA%2C%20%E0%A4%AE%E0%A5%87%E0%A4%B0%E0%A4%BE%20%E0%A4%B2%E0%A5%80%E0%A4%A1%E0%A4%B0%20%E0%A4%B2%E0%A4%BF%E0%A4%82%E0%A4%95%20%E0%A4%AC%E0%A4%82%E0%A4%A6%20%E0%A4%A6%E0%A4%BF%E0%A4%96%20%E0%A4%B0%E0%A4%B9%E0%A4%BE%20%E0%A4%B9%E0%A5%88%E0%A5%A4%20%E0%A4%95%E0%A5%83%E0%A4%AA%E0%A4%AF%E0%A4%BE%20%E0%A4%B8%E0%A4%B9%E0%A4%BE%E0%A4%AF%E0%A4%A4%E0%A4%BE%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82%E0%A5%A4"
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow transition"
           >
-            <i class="fa-brands fa-whatsapp text-lg"></i> WhatsApp Us for a New
-            Link: 7321066208
+            <i class="fa-brands fa-whatsapp text-lg"></i> नए लिंक के लिए WhatsApp करें: 7321066208
           </a>
         </div>
       </div>
 
-      <!-- High-Security Leader Portal Password Gate (?leader=...) -->
+      <!-- High-Security Leader Portal Password Gate (?leader=... • Hindi User View) -->
       <div
         id="client-lock-screen"
         class="hidden max-w-md mx-auto glass-card rounded-3xl shadow-2xl border border-cyan-500/30 p-6 sm:p-8"
@@ -2418,19 +2986,19 @@ function doGet(e) {
           <span
             class="px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold uppercase tracking-wider mb-2"
           >
-            High-Security Leader Portal
+            सुरक्षित लीडर पोर्टल
           </span>
           <h2
             id="client-lock-leader-name"
             class="font-display font-extrabold text-xl sm:text-2xl text-white"
           >
-            Leader Poster Portal
+            लीडर डेली पोर्टल
           </h2>
           <p
             id="client-lock-date-subtitle"
             class="text-xs sm:text-sm text-slate-400 mt-1"
           >
-            Enter your personal portal password to unlock today's posters, MP4 videos &amp; bill.
+            आज के पोस्टर और MP4 वीडियो देखने व डाउनलोड करने के लिए अपना पर्सनल पासवर्ड दर्ज करें।
           </p>
         </div>
 
@@ -2440,7 +3008,7 @@ function doGet(e) {
               for="client-password-input"
               class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5"
             >
-              Leader Portal Password
+              पोर्टल पासवर्ड
             </label>
             <div class="relative">
               <i
@@ -2450,14 +3018,14 @@ function doGet(e) {
                 id="client-password-input"
                 type="password"
                 autocomplete="off"
-                placeholder="Enter your portal password..."
+                placeholder="अपना पोर्टल पासवर्ड दर्ज करें..."
                 required
                 class="w-full pl-10 pr-11 py-3 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition"
               />
               <button
                 type="button"
                 onclick="toggleClientPasswordVisibility()"
-                title="Show / Hide Password"
+                title="पासवर्ड देखें / छिपाएं"
                 class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1"
               >
                 <i id="client-pass-eye-icon" class="fa-regular fa-eye"></i>
@@ -2467,7 +3035,7 @@ function doGet(e) {
               id="client-password-error"
               class="hidden text-xs font-semibold text-red-400 mt-1.5"
             >
-              <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect password. Please try again.
+              <i class="fa-solid fa-circle-exclamation mr-1"></i> गलत पासवर्ड। कृपया पुनः प्रयास करें।
             </p>
           </div>
 
@@ -2476,27 +3044,27 @@ function doGet(e) {
             class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
           >
             <i class="fa-solid fa-unlock-keyhole"></i>
-            <span>Unlock Today's Posters &amp; Videos</span>
+            <span>आज के पोस्टर और वीडियो खोलें</span>
           </button>
         </form>
 
         <div
           class="mt-5 pt-4 border-t border-slate-800 text-center text-[11px] text-slate-400 space-y-1.5"
         >
-          <p>Only current live date posters &amp; MP4 videos unlock after password verification.</p>
+          <p>पासवर्ड सत्यापन के बाद केवल आज की तारीख के पोस्टर और MP4 वीडियो ही खुलते हैं।</p>
           <a
-            href="https://wa.me/917321066208?text=Hello%20Osca%20India%2C%20I%20need%20help%20with%20my%20Leader%20Portal%20password."
+            href="https://wa.me/917321066208?text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87%20OSCA%20INDIA%2C%20%E0%A4%AE%E0%A5%81%E0%A4%9D%E0%A5%87%20%E0%A4%B2%E0%A5%80%E0%A4%A1%E0%A4%B0%20%E0%A4%AA%E0%A5%8B%E0%A4%B0%E0%A5%8D%E0%A4%9F%E0%A4%B2%20%E0%A4%AA%E0%A4%BE%E0%A4%B8%E0%A4%B5%E0%A4%B0%E0%A5%8D%E0%A4%A1%20%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%B8%E0%A4%B9%E0%A4%BE%E0%A4%AF%E0%A4%A4%E0%A4%BE%20%E0%A4%9A%E0%A4%BE%E0%A4%B9%E0%A4%BF%E0%A4%8F%E0%A5%A4"
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-bold"
           >
-            <i class="fa-brands fa-whatsapp"></i> Forgot Password? Contact Support: 7321066208
+            <i class="fa-brands fa-whatsapp"></i> पासवर्ड भूल गए? सहायता के लिए संपर्क करें: 7321066208
           </a>
         </div>
       </div>
 
       <div id="client-active-content" class="space-y-5">
-        <!-- Compact Leader Header (Current Date Data Only) -->
+        <!-- Compact Leader Header (Hindi User View) -->
         <div
           class="glass-card rounded-2xl shadow-lg border border-cyan-500/20 p-4 sm:p-5"
         >
@@ -2515,7 +3083,7 @@ function doGet(e) {
                   id="client-security-pill"
                   class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold"
                 >
-                  <i class="fa-solid fa-calendar-check text-emerald-400 mr-1"></i> Today Only
+                  <i class="fa-solid fa-calendar-check text-emerald-400 mr-1"></i> केवल आज के लिए
                 </span>
                 <span
                   id="client-leader-package-pill"
@@ -2526,7 +3094,7 @@ function doGet(e) {
                 id="client-leader-name"
                 class="font-display font-extrabold text-lg sm:text-xl text-white"
               >
-                Leader Name
+                लीडर का नाम
               </h2>
               <p
                 id="client-leader-phone"
@@ -2542,7 +3110,7 @@ function doGet(e) {
                 class="bg-slate-900/90 border border-cyan-500/30 text-white px-3 py-1.5 rounded-xl text-center shrink-0"
               >
                 <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
-                  Today's Date
+                  आज की तारीख
                 </div>
                 <div
                   id="client-today-date-box"
@@ -2553,7 +3121,7 @@ function doGet(e) {
                 id="client-lock-portal-btn"
                 type="button"
                 onclick="lockClientPortal()"
-                title="Lock Leader Portal"
+                title="पोर्टल लॉक करें"
                 class="hidden app-tap px-2.5 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-600 border border-red-500/30 text-red-300 hover:text-white text-xs font-bold transition shrink-0"
               >
                 <i class="fa-solid fa-lock"></i>
@@ -2561,24 +3129,24 @@ function doGet(e) {
             </div>
           </div>
 
-          <!-- Compact Content Status Strip (No Bill) -->
+          <!-- Compact Content Status Strip (Hindi) -->
           <div class="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-3 gap-2">
             <a href="#client-all-today-section" class="rounded-lg bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/40 px-2.5 py-2 transition block">
-              <p class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Posters</p>
-              <p id="client-stat-posters" class="text-xs sm:text-sm font-extrabold text-cyan-300">0 Ready</p>
+              <p class="text-[9px] font-bold tracking-wider text-slate-400">आज के पोस्टर</p>
+              <p id="client-stat-posters" class="text-xs sm:text-sm font-extrabold text-cyan-300">0 तैयार</p>
             </a>
             <a href="#client-reel-section" class="rounded-lg bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 px-2.5 py-2 transition block">
-              <p class="text-[9px] font-bold uppercase tracking-wider text-slate-400">MP4 Videos</p>
-              <p id="client-stat-videos" class="text-xs sm:text-sm font-extrabold text-emerald-300">0 Ready</p>
+              <p class="text-[9px] font-bold tracking-wider text-slate-400">MP4 रील्स / वीडियो</p>
+              <p id="client-stat-videos" class="text-xs sm:text-sm font-extrabold text-emerald-300">0 तैयार</p>
             </a>
             <a href="#client-frames-container" class="rounded-lg bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/40 px-2.5 py-2 transition block">
-              <p class="text-[9px] font-bold uppercase tracking-wider text-slate-400">PNG Frames</p>
-              <p id="client-stat-frames" class="text-xs sm:text-sm font-extrabold text-sky-300">Pending</p>
+              <p class="text-[9px] font-bold tracking-wider text-slate-400">PNG फ्रेम</p>
+              <p id="client-stat-frames" class="text-xs sm:text-sm font-extrabold text-sky-300">प्रतीक्षारत</p>
             </a>
           </div>
         </div>
 
-        <!-- Export Quality, Auto-Slide & Real Clarity Enhancement Controls (Client Portal matching Main) -->
+        <!-- Export Quality Bar (Hindi) -->
         <div
           id="client-quality-bar"
           class="glass-card rounded-2xl shadow-md border border-cyan-500/25 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
@@ -2593,13 +3161,13 @@ function doGet(e) {
               <p
                 class="font-display font-bold text-xs sm:text-sm text-white"
               >
-                Poster Download Quality (Normal / Highest)
+                डाउनलोड क्वालिटी (नॉर्मल / हाईएस्ट)
               </p>
               <p
                 id="client-quality-spec"
                 class="admin-quality-spec text-[11px] text-cyan-300 font-semibold truncate"
               >
-                Highest Quality (Max 10 MB • 3240×4050)
+                हाईएस्ट क्वालिटी (Max 10 MB • 3240×4050)
               </p>
             </div>
           </div>
@@ -2610,32 +3178,32 @@ function doGet(e) {
               onclick="toggleAutoSlide()"
               class="autoslide-toggle-btn app-tap px-2.5 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100"
             >
-              <i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide: ON
+              <i class="fa-solid fa-play text-emerald-400 mr-1"></i> ऑटो-स्लाइड: चालू
             </button>
             <button
               onclick="setDownloadQualityScale(1)"
               data-quality-btn="1"
               class="quality-scale-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-slate-900 text-slate-300 border-slate-700"
             >
-              Normal
+              नॉर्मल
             </button>
             <button
               onclick="setDownloadQualityScale('hq')"
               data-quality-btn="hq"
               class="quality-scale-btn app-tap px-3 py-2 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs font-extrabold"
             >
-              Highest
+              हाईएस्ट HD
             </button>
           </div>
         </div>
 
-        <!-- Client Both PNG Frame Cards (Frame 1 & Frame 2 with Live Today Posters) -->
+        <!-- Client Both PNG Frame Cards -->
         <div
           id="client-frames-container"
           class="grid grid-cols-1 sm:grid-cols-2 gap-5"
         ></div>
 
-        <!-- All Today's Current-Date Posters (Front 10 Posters + View More Toggle) -->
+        <!-- All Today's Posters (Shown when Posters exist) -->
         <div
           id="client-all-today-section"
           class="hidden glass-card rounded-2xl shadow-lg border border-cyan-500/25 p-4 sm:p-5 space-y-4"
@@ -2648,10 +3216,10 @@ function doGet(e) {
                 class="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2"
               >
                 <i class="fa-solid fa-images text-cyan-400"></i>
-                <span>Today's 4:5 Posters (Current Date Only)</span>
+                <span>आज के 4:5 पोस्टर (केवल आज की तारीख)</span>
               </h3>
               <p id="client-posters-subtext" class="text-xs text-slate-400">
-                Showing top 10 current-date posters first. Tap any poster to preview on frames or download directly.
+                पहले 10 पोस्टर दिख रहे हैं। फ्रेम पर देखने या डाउनलोड करने के लिए किसी भी पोस्टर पर टैप करें।
               </p>
             </div>
             <span
@@ -2671,12 +3239,12 @@ function doGet(e) {
               class="app-tap px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-extrabold transition inline-flex items-center gap-2 shadow"
             >
               <i class="fa-solid fa-grid-2-plus"></i>
-              <span>View More Posters</span>
+              <span>और पोस्टर देखें</span>
             </button>
           </div>
         </div>
 
-        <!-- Leader Dual MP4 Reel Studio & Today's Daily Poster Videos (Current Date Only • 4:5 Size + PNG Overlay) -->
+        <!-- Leader MP4 Reels & Daily Poster Videos (Shown when Reels exist) -->
         <div
           id="client-reel-section"
           class="hidden glass-card rounded-2xl shadow-xl border border-cyan-500/30 p-4 sm:p-5 space-y-4"
@@ -2689,14 +3257,14 @@ function doGet(e) {
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <p class="font-display font-bold text-sm sm:text-base text-white">
-                    Today's 4:5 MP4 Poster Videos &amp; Reels
+                    आज के 4:5 MP4 वीडियो और रील्स
                   </p>
                   <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold uppercase">
-                    4:5 HQ MP4 READY
+                    4:5 HD MP4 तैयार
                   </span>
                 </div>
                 <p id="client-reel-meta" class="text-xs text-slate-300 truncate mt-0.5">
-                  Play &amp; download High Quality 4:5 (1080×1350) MP4 Videos for today's date only
+                  आज की तारीख के MP4 वीडियो और रील्स (PNG फ्रेम सहित) चलाएं व डाउनलोड करें
                 </p>
               </div>
             </div>
@@ -2707,7 +3275,7 @@ function doGet(e) {
                 class="app-tap px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs sm:text-sm transition flex items-center justify-center gap-1.5"
               >
                 <i class="fa-solid fa-download text-cyan-400"></i>
-                <span>Normal Both MP4</span>
+                <span>दोनों नॉर्मल (PNG सहित)</span>
               </button>
               <button
                 type="button"
@@ -2715,7 +3283,7 @@ function doGet(e) {
                 class="app-tap px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
               >
                 <i class="fa-solid fa-gem"></i>
-                <span>Highest Both MP4</span>
+                <span>दोनों हाईएस्ट (Video+PNG)</span>
               </button>
             </div>
           </div>
@@ -2726,7 +3294,7 @@ function doGet(e) {
           <div id="client-daily-videos-block" class="hidden pt-3 border-t border-slate-800/80 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
-                <i class="fa-solid fa-clapperboard"></i> Today's Uploaded Poster Videos (Current Date Only)
+                <i class="fa-solid fa-clapperboard"></i> आज के अपलोड किए गए पोस्टर वीडियो (PNG सहित)
               </span>
               <span id="client-daily-videos-count" class="text-[11px] font-bold text-slate-400"></span>
             </div>
@@ -2738,16 +3306,16 @@ function doGet(e) {
         </div>
       </div>
 
-      <!-- OSCA INDIA Studio Details, Services & Copyright/Legal Notice (Leader Section Parity) -->
+      <!-- OSCA INDIA Studio Details (Hindi User View) -->
       <section class="glass-card rounded-2xl shadow-lg border border-slate-800 p-4 sm:p-5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
             <h3 class="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <i class="fa-solid fa-shield-halved text-cyan-400"></i>
-              <span>OSCA INDIA — Authorized Portal &amp; Legal Terms</span>
+              <span>OSCA INDIA — अधिकृत पोर्टल एवं नियम</span>
             </h3>
             <p class="text-[11px] text-slate-400 mt-0.5">
-              Social Media Manager &amp; Advisor • Political Social Media Consultant • Google Ads &amp; Meta Ads
+              सोशल मीडिया मैनेजर एवं पॉलिटिकल सोशल मीडिया सलाहकार • Google Ads व Meta Ads
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -2761,25 +3329,23 @@ function doGet(e) {
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-300">
           <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-1">
-            <p class="font-bold text-cyan-300 text-[11px] uppercase tracking-wider">Authorized Usage &amp; Copyright</p>
+            <p class="font-bold text-cyan-300 text-[11px] tracking-wider">अधिकृत उपयोग एवं कॉपीराइट</p>
             <p class="text-[11px] text-slate-400 leading-relaxed">
-              © Osca India. All Rights Reserved. This permanent portal link is issued strictly for the authorized leader to download today's daily posters and reels. Unauthorized editing, branding removal, or resale is prohibited.
+              © Osca India. सर्वाधिकार सुरक्षित। यह पोर्टल लिंक केवल अधिकृत लीडर द्वारा दैनिक पोस्टर व रील्स डाउनलोड करने के लिए जारी किया गया है।
             </p>
           </div>
           <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-1">
-            <p class="font-bold text-emerald-300 text-[11px] uppercase tracking-wider">Studio &amp; Official Contact</p>
+            <p class="font-bold text-emerald-300 text-[11px] tracking-wider">स्टूडियो एवं आधिकारिक संपर्क</p>
             <p class="text-[11px] text-slate-400 leading-relaxed">
-              Main Site: <a href="https://oscaindia.com/" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">oscaindia.com</a> •
-              Instagram: <a href="https://www.instagram.com/political_social_media_advisor" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">@political_social_media_advisor</a><br />
-              HQ: Bhairo Kothi, Sitamarhi, Bihar 843302
+              वेबसाइट: <a href="https://oscaindia.com/" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">oscaindia.com</a> •
+              इंस्टाग्राम: <a href="https://www.instagram.com/political_social_media_advisor" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline">@political_social_media_advisor</a><br />
+              पता: भैरो कोठी, सीतामढ़ी, बिहार 843302
             </p>
           </div>
         </div>
       </section>
 
-      <!-- ===================================================================
-         FULL EMBEDDED OSCA INDIA WEBSITE SECTION AT BOTTOM OF LEADER VIEW
-    ==================================================================== -->
+      <!-- Embedded OSCA INDIA Website (Hindi User Header) -->
       <section
         id="client-osca-website-section"
         class="bg-navy-950 rounded-2xl shadow-xl border border-cyan-500/25 overflow-hidden"
@@ -2797,7 +3363,7 @@ function doGet(e) {
               <h3
                 class="font-display font-bold text-sm sm:text-base text-white truncate"
               >
-                OSCA INDIA Official Website
+                OSCA INDIA आधिकारिक वेबसाइट
               </h3>
               <p class="text-[11px] text-cyan-300 truncate">
                 https://oscaindia.com/
@@ -2808,10 +3374,10 @@ function doGet(e) {
           <div class="flex items-center gap-2 shrink-0">
             <button
               onclick="reloadClientOscaWebsite()"
-              title="Reload Website"
+              title="वेबसाइट रीलोड करें"
               class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition"
             >
-              <i class="fa-solid fa-rotate-right mr-1 text-cyan-400"></i> Reload
+              <i class="fa-solid fa-rotate-right mr-1 text-cyan-400"></i> रीलोड करें
             </button>
             <a
               href="https://oscaindia.com/"
@@ -2819,7 +3385,7 @@ function doGet(e) {
               rel="noopener noreferrer"
               class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition"
             >
-              <i class="fa-solid fa-up-right-from-square mr-1"></i> Full Site
+              <i class="fa-solid fa-up-right-from-square mr-1"></i> पूरी साइट खोलें
             </a>
           </div>
         </div>
@@ -2851,6 +3417,124 @@ function doGet(e) {
           <i class="fa-brands fa-whatsapp text-xl sm:text-2xl shrink-0"></i>
           <span>सहायता के लिए WhatsApp करें</span>
         </a>
+      </div>
+    </main>
+
+    <!-- =====================================================================
+       SHARED SELECTED POSTERS & REELS GALLERY VIEW (?share=... • HINDI ONLY)
+  ====================================================================== -->
+    <main
+      id="shared-photos-view"
+      class="hidden max-w-7xl mx-auto px-3 sm:px-6 pt-5 pb-16 space-y-5"
+    >
+      <div
+        id="share-error-banner"
+        class="hidden max-w-lg mx-auto glass-card rounded-2xl border border-red-500/40 p-6 text-center space-y-3"
+      >
+        <div class="w-12 h-12 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center text-xl mx-auto">
+          <i class="fa-solid fa-link-slash"></i>
+        </div>
+        <h2 class="font-display font-bold text-lg text-white">शेयर लिंक नहीं मिला</h2>
+        <p class="text-xs text-slate-300">
+          यह शेयर लिंक अमान्य है या उपलब्ध नहीं है। कृपया भेजने वाले से नया लिंक मांगें।
+        </p>
+      </div>
+
+      <div id="share-active-content" class="space-y-4">
+        <div class="glass-card rounded-2xl shadow-lg border border-cyan-500/25 p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2 mb-1">
+                <span
+                  id="share-view-date-badge"
+                  class="px-2.5 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"
+                ></span>
+                <span
+                  id="share-view-count-pill"
+                  class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold"
+                >0 फ़ाइलें</span>
+              </div>
+              <h2 id="share-view-title" class="font-display font-extrabold text-lg sm:text-xl text-white truncate">
+                चयनित पोस्टर और रील्स
+              </h2>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                id="share-retry-failed-btn"
+                type="button"
+                onclick="retryFailedSharedZip()"
+                class="hidden app-tap px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition flex items-center gap-1.5"
+              >
+                <i class="fa-solid fa-rotate-right"></i>
+                <span>विफल पुनः डाउनलोड करें</span>
+              </button>
+              <button
+                id="share-download-all-zip-btn"
+                type="button"
+                onclick="downloadAllSharedPhotosZip()"
+                class="app-tap px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md transition flex items-center gap-2"
+              >
+                <i class="fa-solid fa-file-zipper"></i>
+                <span>सभी डाउनलोड करें (ZIP)</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="shared-kind-filter-bar" class="hidden flex flex-wrap items-center gap-1.5 pt-1">
+            <button type="button" onclick="setSharedGalleryFilterKind('all')" data-share-kind-btn="all"
+              class="app-tap px-3 py-1 rounded-lg bg-cyan-500 text-slate-950 text-xs font-extrabold transition">सभी</button>
+            <button type="button" onclick="setSharedGalleryFilterKind('poster')" data-share-kind-btn="poster"
+              class="app-tap px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition">केवल पोस्टर</button>
+            <button type="button" onclick="setSharedGalleryFilterKind('reel')" data-share-kind-btn="reel"
+              class="app-tap px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition">केवल MP4 रील्स</button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-semibold">
+              <span id="share-view-progress-text" class="text-slate-300">लोड हो रहा है 0 / 0...</span>
+              <span id="share-view-progress-pct" class="text-cyan-300 font-mono">0%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+              <div
+                id="share-view-progress-bar"
+                class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+                style="width: 0%"
+              ></div>
+            </div>
+          </div>
+
+          <div id="share-zip-progress-wrap" class="hidden pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold">
+              <span id="share-zip-status" class="text-emerald-300">ZIP तैयार किया जा रहा है...</span>
+              <span id="share-zip-pct" class="text-emerald-300 font-mono">0%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-900 border border-emerald-500/30 overflow-hidden">
+              <div
+                id="share-zip-bar"
+                class="h-full bg-emerald-400 transition-all duration-200"
+                style="width: 0%"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          id="shared-photos-grid"
+          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4"
+        ></div>
+
+        <div id="shared-photos-load-more-wrap" class="hidden pt-2 flex flex-col items-center gap-2">
+          <div id="shared-photos-sentinel" class="h-1 w-full"></div>
+          <button
+            id="shared-photos-load-more-btn"
+            type="button"
+            onclick="loadMoreSharedPhotosBatch()"
+            class="app-tap px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs font-extrabold transition"
+          >
+            और फ़ाइलें लोड करें
+          </button>
+        </div>
       </div>
     </main>
 
@@ -3082,6 +3766,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT
   ====================================================================== -->
-    <script src="app.js?v=3.5" charset="UTF-8"></script>
+    <script src="app.js?v=3.6" charset="UTF-8"></script>
   </body>
 </html>

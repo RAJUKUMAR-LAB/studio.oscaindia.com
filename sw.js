@@ -1,4 +1,4 @@
-const OSCA_SW_CACHE = "osca-studio-app-v8";
+const OSCA_SW_CACHE = "osca-studio-app-v9";
 const OSCA_CORE_ASSETS = [
   "./",
   "./index.html",

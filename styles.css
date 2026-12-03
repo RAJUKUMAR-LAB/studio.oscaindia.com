@@ -6,6 +6,9 @@ html.is-client-link #bottom-search-bar,
 html.is-client-link #mobile-app-nav {
   display: none !important;
 }
+html.is-share-link #client-view {
+  display: none !important;
+}
 html.is-client-link:not(.client-ready) #site-official-footer {
   display: none !important;
 }
@@ -137,6 +140,11 @@ textarea:focus-visible {
 /* Keep layout/style containment on cards without breaking offscreen text/scroll */
 .leader-card {
   contain: layout style;
+}
+
+.photo-grid-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 250px;
 }
 
 @media (prefers-reduced-motion: reduce) {

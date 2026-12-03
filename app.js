@@ -491,6 +491,30 @@ const syncedAssetIds = new Set();
 const dbCachedAssetIds = new Set();
 const renderUrlCache = new Map();
 
+const DATE_GALLERY_PAGE_SIZE = 12;
+const LIBRARY_PAGE_SIZE = 16;
+const SHARE_PAGE_SIZE = 12;
+const ZIP_DOWNLOAD_CONCURRENCY = 3;
+
+const assetMemoryCache = new Map();
+const thumbMemoryCache = new Map();
+const inFlightAssetPromises = new Map();
+const loadedDatePages = new Set();
+const activeDateFetchSet = new Set();
+let availableDateCounts = {};
+let dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+let libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+const selectedDatePosterIds = new Set();
+const selectedDateReelIds = new Set();
+let pendingShareOverlayDataUrl = "";
+let sharedGalleryFilterKind = "all";
+
+let datePostersObserver = null;
+let savedLibraryObserver = null;
+let sharedPhotosObserver = null;
+let activeLightboxAsset = null;
+let activeShareState = null;
+
 function setRemoteApiVersion(v) {
   const num = Number(v || 1);
   if (num > 0 && num !== remoteApiVersion) {
@@ -554,6 +578,155 @@ async function runWithConcurrency(items, limit, worker) {
   return results;
 }
 
+function getDisplayPosterSrc(poster) {
+  if (!poster) return "";
+  if (poster.dataUrl && !poster.isAssetRef) {
+    return getRenderSrc(poster.dataUrl);
+  }
+  const thm = poster.thumbDataUrl || thumbMemoryCache.get(poster.id) || "";
+  return thm ? getRenderSrc(thm) : "";
+}
+
+async function readSingleAssetFromIDB(key) {
+  if (!key) return null;
+  if (!dbInstance) await initDB();
+  if (!dbInstance) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = dbInstance.transaction([ASSETS_STORE], "readonly");
+      const req = tx.objectStore(ASSETS_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function writeSingleAssetToIDB(key, value) {
+  if (!key || !value) return false;
+  if (!dbInstance) await initDB();
+  if (!dbInstance) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = dbInstance.transaction([ASSETS_STORE], "readwrite");
+      tx.objectStore(ASSETS_STORE).put(value, key);
+      tx.oncomplete = () => {
+        dbCachedAssetIds.add(key);
+        resolve(true);
+      };
+      tx.onerror = () => resolve(false);
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function saveLocalShareRecord(record) {
+  if (!record || !record.shareId) return;
+  const items = Array.isArray(record.items) ? record.items : [];
+  items.forEach((it) => {
+    if (it && it.pngOverlayId && isLoadedAssetValue(it.pngOverlayDataUrl)) {
+      assetMemoryCache.set(it.pngOverlayId, it.pngOverlayDataUrl);
+      writeSingleAssetToIDB(it.pngOverlayId, it.pngOverlayDataUrl);
+    }
+  });
+  const lite = {
+    shareId: record.shareId,
+    title: record.title || "",
+    dateKey: record.dateKey || "",
+    createdAt: record.createdAt || Date.now(),
+    hasPosters: items.some((it) => it.kind !== "reel"),
+    hasReels: items.some((it) => it.kind === "reel"),
+    totalCount: items.length,
+    items: items.map((it) => ({
+      id: it.id,
+      kind: it.kind || "poster",
+      type: it.type || (it.kind === "reel" ? "video/mp4" : "image/jpeg"),
+      name: it.name || (it.kind === "reel" ? "Reel.mp4" : "Photo"),
+      dateKey: it.dateKey || record.dateKey || "",
+      uploadedAt: it.uploadedAt || 0,
+      pngOverlayId: it.pngOverlayId || null,
+    })),
+  };
+  try {
+    localStorage.setItem(
+      `osca_local_share_${record.shareId}`,
+      JSON.stringify(lite),
+    );
+  } catch (_) {}
+}
+
+function getLocalShareRecord(shareId) {
+  if (!shareId) return null;
+  try {
+    const raw = localStorage.getItem(`osca_local_share_${shareId}`);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function createPosterThumbnailDataUrl(dataUrl, maxDim = 360) {
+  if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
+    return "";
+  }
+  if (dataUrl.length < 18000) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (!w || !h) {
+          resolve("");
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, tw, th);
+        let out = "";
+        try {
+          out = canvas.toDataURL("image/webp", 0.74);
+        } catch (_) {}
+        if (!out || !out.startsWith("data:image/webp")) {
+          out = canvas.toDataURL("image/jpeg", 0.78);
+        }
+        canvas.width = 0;
+        canvas.height = 0;
+        resolve(out && out.length < dataUrl.length ? out : "");
+      } catch (_) {
+        resolve("");
+      }
+    };
+    img.onerror = () => resolve("");
+    img.src = dataUrl;
+  });
+}
+
+async function ensurePosterOriginalLoaded(poster) {
+  if (!poster || !poster.id) return null;
+  if (poster.dataUrl && !poster.isAssetRef && poster.dataUrl.startsWith("data:")) {
+    assetMemoryCache.set(poster.id, poster.dataUrl);
+    return poster.dataUrl;
+  }
+  const url = await fetchDriveAsset(poster.id);
+  if (url) {
+    poster.dataUrl = url;
+    delete poster.isAssetRef;
+    syncedAssetIds.add(poster.id);
+  }
+  return poster.dataUrl || null;
+}
+
 function setSyncPillVisible(visible, label = "Syncing...") {
   const pill = document.getElementById("header-sync-pill");
   if (!pill) return;
@@ -569,7 +742,7 @@ function reloadClientOscaWebsite() {
   const frame = document.getElementById("client-osca-website-frame");
   if (!frame) return;
   frame.src = OSCA_OFFICIAL_WEBSITE;
-  showToast("Reloading oscaindia.com...", "info");
+  showToast("oscaindia.com रीलोड हो रहा है...", "info");
 }
 
 function scheduleDeferredOscaWebsiteLoad() {
@@ -961,19 +1134,37 @@ async function loadStateFromDB() {
             const list = (rawPosters[dateKey] || [])
               .map((p) => {
                 if (!p || !p.id || dbDelSet.has(p.id)) return null;
+                const cachedThumb =
+                  assetsMap.get("thm_" + p.id) ||
+                  thumbMemoryCache.get(p.id) ||
+                  "";
+                if (cachedThumb) thumbMemoryCache.set(p.id, cachedThumb);
                 if (p.isLocalAsset && !p.dataUrl) {
                   const cachedData = assetsMap.get(p.id);
-                  if (cachedData)
+                  if (cachedData) {
+                    assetMemoryCache.set(p.id, cachedData);
                     return {
                       ...p,
                       dataUrl: cachedData,
+                      thumbDataUrl: cachedThumb || undefined,
                       isLocalAsset: undefined,
                     };
+                  }
                   return canDriveRecover
-                    ? { ...p, isLocalAsset: undefined, isAssetRef: true }
+                    ? {
+                        ...p,
+                        thumbDataUrl: cachedThumb || undefined,
+                        isLocalAsset: undefined,
+                        isAssetRef: true,
+                      }
                     : null;
                 }
-                return p;
+                if (p.dataUrl && p.dataUrl.startsWith("data:")) {
+                  assetMemoryCache.set(p.id, p.dataUrl);
+                }
+                return cachedThumb
+                  ? { ...p, thumbDataUrl: cachedThumb }
+                  : p;
               })
               .filter(Boolean);
             if (list.length > 0) hydratedPosters[dateKey] = list;
@@ -986,19 +1177,35 @@ async function loadStateFromDB() {
             const rList = (rawReels[dateKey] || [])
               .map((r) => {
                 if (!r || !r.id || dbDelSet.has(r.id)) return null;
+                let restoredOverlay = r.pngOverlayDataUrl || null;
+                if (
+                  r.pngOverlayId &&
+                  !dbDelSet.has(r.pngOverlayId) &&
+                  !isLoadedAssetValue(restoredOverlay)
+                ) {
+                  restoredOverlay = assetsMap.get(r.pngOverlayId) || null;
+                }
                 if (r.isLocalAsset && !r.dataUrl) {
                   const cachedData = assetsMap.get(r.id);
                   if (cachedData)
                     return {
                       ...r,
                       dataUrl: cachedData,
+                      pngOverlayDataUrl: restoredOverlay || r.pngOverlayDataUrl || null,
                       isLocalAsset: undefined,
                     };
                   return canDriveRecover
-                    ? { ...r, isLocalAsset: undefined, isAssetRef: true }
+                    ? {
+                        ...r,
+                        pngOverlayDataUrl: restoredOverlay || r.pngOverlayDataUrl || null,
+                        isLocalAsset: undefined,
+                        isAssetRef: true,
+                      }
                     : null;
                 }
-                return r;
+                return restoredOverlay
+                  ? { ...r, pngOverlayDataUrl: restoredOverlay }
+                  : r;
               })
               .filter(Boolean);
             if (rList.length > 0) hydratedReels[dateKey] = rList;
@@ -1152,14 +1359,24 @@ function saveStateToDB() {
     const items = (appState.postersByDate[dateKey] || [])
       .filter((p) => p && p.id && !delSet.has(p.id))
       .map((p) => {
+        if (p && p.thumbDataUrl && p.thumbDataUrl.startsWith("data:")) {
+          pendingAssetEntries.push(["thm_" + p.id, p.thumbDataUrl]);
+          thumbMemoryCache.set(p.id, p.thumbDataUrl);
+        }
         if (p && p.dataUrl && p.dataUrl.startsWith("data:")) {
           pendingAssetEntries.push([p.id, p.dataUrl]);
           return {
             id: p.id,
             name: p.name,
+            dateKey: p.dateKey || dateKey,
             uploadedAt: p.uploadedAt || Date.now(),
             isLocalAsset: true,
           };
+        }
+        if (p && p.thumbDataUrl) {
+          const copyP = { ...p };
+          delete copyP.thumbDataUrl;
+          return copyP;
         }
         return p;
       });
@@ -1171,6 +1388,15 @@ function saveStateToDB() {
     const items = (appState.reelsByDate[dateKey] || [])
       .filter((r) => r && r.id && !delSet.has(r.id))
       .map((r) => {
+        let ovId = r.pngOverlayId || null;
+        if (
+          r &&
+          r.pngOverlayDataUrl &&
+          r.pngOverlayDataUrl.startsWith("data:")
+        ) {
+          ovId = ovId || `rPng_${r.id}`;
+          pendingAssetEntries.push([ovId, r.pngOverlayDataUrl]);
+        }
         if (r && r.dataUrl && r.dataUrl.startsWith("data:")) {
           pendingAssetEntries.push([r.id, r.dataUrl]);
           return {
@@ -1182,10 +1408,14 @@ function saveStateToDB() {
             size: r.size || 0,
             dateKey: r.dateKey || dateKey,
             uploadedAt: r.uploadedAt || Date.now(),
+            pngOverlayId: ovId,
+            pngOverlayDataUrl: ovId ? "__LOCAL_ASSET__" : r.pngOverlayDataUrl || null,
             isLocalAsset: true,
           };
         }
-        return r;
+        return ovId && r.pngOverlayDataUrl && r.pngOverlayDataUrl.startsWith("data:")
+          ? { ...r, pngOverlayId: ovId, pngOverlayDataUrl: "__LOCAL_ASSET__" }
+          : r;
       });
     if (items.length > 0) compactReels[dateKey] = items;
   });
@@ -1398,6 +1628,13 @@ function markAssetsDeleted(assetIds) {
 async function permanentlyDeleteAssetsFromCloudAndLocal(assetIds) {
   const ids = Array.from(new Set((assetIds || []).filter(Boolean)));
   if (!ids.length) return;
+  ids.forEach((aid) => {
+    assetMemoryCache.delete(aid);
+    thumbMemoryCache.delete(aid);
+    dbCachedAssetIds.delete(aid);
+    dbCachedAssetIds.delete(`thm_${aid}`);
+    selectedDatePosterIds.delete(aid);
+  });
   markAssetsDeleted(ids);
   await saveStateToDB();
   if (appState.gdriveUrl) {
@@ -2006,11 +2243,13 @@ function renderSavedLibrary() {
 
   badge.textContent = `${dateItems.length} Posters • ${reelItems.length} Reels • ${pngItems.length} PNGs${libraryFilterMode === "date" ? ` (${formatDisplayDate(targetDate)})` : ""}`;
 
+  const loadMoreWrap = document.getElementById("saved-library-load-more-wrap");
   if (
     readyPosters.length === 0 &&
     readyReels.length === 0 &&
     readyPngs.length === 0
   ) {
+    if (loadMoreWrap) loadMoreWrap.classList.add("hidden");
     grid.innerHTML = `
       <div class="col-span-full py-6 text-center text-xs text-slate-400">
         ${
@@ -2023,16 +2262,29 @@ function renderSavedLibrary() {
     return;
   }
 
+  const unifiedEntries = [];
+  readyPosters.forEach((entry) => unifiedEntries.push({ type: "poster", entry }));
+  readyReels.forEach((entry) => unifiedEntries.push({ type: "reel", entry }));
+  readyPngs.forEach((entry) => unifiedEntries.push({ type: "png", entry }));
+
+  const visibleEntries = unifiedEntries.slice(0, libraryRenderedLimit);
   const cards = [];
-  readyPosters.forEach(({ dateKey, poster }) => {
-    const isReady = isLoadedAssetValue(poster.dataUrl) && !poster.isAssetRef;
-    cards.push(`
+  const missingThumbPosters = [];
+
+  visibleEntries.forEach((itemWrap) => {
+    if (itemWrap.type === "poster") {
+      const { dateKey, poster } = itemWrap.entry;
+      const displaySrc = getDisplayPosterSrc(poster);
+      if (!displaySrc && appState.gdriveUrl && poster.id) {
+        missingThumbPosters.push({ dateKey, poster });
+      }
+      cards.push(`
       <div onclick="jumpToSavedDate('${dateKey}')" role="button" tabindex="0"
-        class="group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-cyan-400/60 shadow-sm text-left transition cursor-pointer">
+        class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-cyan-400/60 shadow-sm text-left transition cursor-pointer">
         ${
-          isReady
-            ? `<img src="${getRenderSrc(poster.dataUrl)}" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />`
-            : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse px-2 text-center">Loading from Drive...</div>`
+          displaySrc
+            ? `<img src="${displaySrc}" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />`
+            : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse px-2 text-center">Loading thumbnail...</div>`
         }
         <span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[9px] font-bold uppercase">
           Poster
@@ -2047,24 +2299,23 @@ function renderSavedLibrary() {
         </span>
       </div>
     `);
-  });
-
-  readyReels.forEach((item) => {
-    const r = item.reel;
-    const isReady = isLoadedAssetValue(r.dataUrl) && !r.isAssetRef;
-    const isLeaderReel = item.kind === "leader_reel";
-    const jumpFn = isLeaderReel
-      ? `jumpToLeaderSection('${item.leader.id}')`
-      : `jumpToSavedDate('${item.dateKey}')`;
-    const delFn = isLeaderReel
-      ? `confirmDeleteLeaderAssetFromLibrary('${item.slotKey || "reel1"}', '${item.leader.id}')`
-      : `removeDateReel('${item.dateKey}', '${r.id}')`;
-    const caption = isLeaderReel
-      ? `#${item.leader.number} ${escapeHtml(item.leader.name || "")} • ${item.slotLabel || "Reel"}`
-      : `${formatDisplayDate(item.dateKey)} • Daily Reel`;
-    cards.push(`
+    } else if (itemWrap.type === "reel") {
+      const item = itemWrap.entry;
+      const r = item.reel;
+      const isReady = isLoadedAssetValue(r.dataUrl) && !r.isAssetRef;
+      const isLeaderReel = item.kind === "leader_reel";
+      const jumpFn = isLeaderReel
+        ? `jumpToLeaderSection('${item.leader.id}')`
+        : `jumpToSavedDate('${item.dateKey}')`;
+      const delFn = isLeaderReel
+        ? `confirmDeleteLeaderAssetFromLibrary('${item.slotKey || "reel1"}', '${item.leader.id}')`
+        : `removeDateReel('${item.dateKey}', '${r.id}')`;
+      const caption = isLeaderReel
+        ? `#${item.leader.number} ${escapeHtml(item.leader.name || "")} • ${item.slotLabel || "Reel"}`
+        : `${formatDisplayDate(item.dateKey)} • Daily Reel`;
+      cards.push(`
       <div onclick="${jumpFn}" role="button" tabindex="0"
-        class="group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-cyan-500/40 hover:border-emerald-400/70 shadow-sm text-left transition cursor-pointer">
+        class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-cyan-500/40 hover:border-emerald-400/70 shadow-sm text-left transition cursor-pointer">
         ${
           isReady
             ? `<video src="${getRenderSrc(r.dataUrl)}" muted playsinline loop preload="metadata" class="w-full h-full object-cover"></video>`
@@ -2083,13 +2334,12 @@ function renderSavedLibrary() {
         </span>
       </div>
     `);
-  });
-
-  readyPngs.forEach(({ leader, slot, slotKey, dateKey, src }) => {
-    const dateTag = dateKey ? ` • ${formatDisplayDate(dateKey)}` : "";
-    cards.push(`
+    } else {
+      const { leader, slot, slotKey, dateKey, src } = itemWrap.entry;
+      const dateTag = dateKey ? ` • ${formatDisplayDate(dateKey)}` : "";
+      cards.push(`
       <div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0"
-        class="group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer">
+        class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer">
         <img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" />
         <span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase">
           ${slot}
@@ -2104,9 +2354,45 @@ function renderSavedLibrary() {
         </span>
       </div>
     `);
+    }
   });
 
   grid.innerHTML = cards.join("");
+
+  if (loadMoreWrap) {
+    loadMoreWrap.classList.toggle(
+      "hidden",
+      visibleEntries.length >= unifiedEntries.length,
+    );
+  }
+  setupSavedLibraryObserver();
+  if (missingThumbPosters.length > 0 && appState.gdriveUrl) {
+    hydrateVisiblePosterThumbnails(missingThumbPosters.map((x) => x.poster));
+  }
+}
+
+function loadMoreLibraryItemsPage() {
+  libraryRenderedLimit += LIBRARY_PAGE_SIZE;
+  renderSavedLibrary();
+}
+
+function setupSavedLibraryObserver() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const sentinel = document.getElementById("saved-library-scroll-sentinel");
+  if (!sentinel) return;
+  if (savedLibraryObserver) savedLibraryObserver.disconnect();
+  savedLibraryObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        const wrap = document.getElementById("saved-library-load-more-wrap");
+        if (wrap && !wrap.classList.contains("hidden")) {
+          loadMoreLibraryItemsPage();
+        }
+      }
+    },
+    { rootMargin: "220px" },
+  );
+  savedLibraryObserver.observe(sentinel);
 }
 
 function jumpToSavedDate(dateStr) {
@@ -2116,7 +2402,13 @@ function jumpToSavedDate(dateStr) {
   appState.selectedDate = dateStr;
   libraryFilterDate = dateStr;
   libraryFilterMode = "date";
+  dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+  libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+  selectedDatePosterIds.clear();
   renderCalendar();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(dateStr, 0, DATE_GALLERY_PAGE_SIZE);
+  }
   document
     .getElementById("calendar-section")
     .scrollIntoView({ behavior: "smooth" });
@@ -2157,11 +2449,15 @@ function renderCalendar() {
       appState.selectedYear === liveTodayParts[0] &&
       idx === liveTodayParts[1] - 1;
     const monthPrefix = `${appState.selectedYear}-${String(idx + 1).padStart(2, "0")}-`;
-    const hasAnyPosterInMonth = Object.keys(appState.postersByDate).some(
-      (k) =>
-        k.startsWith(monthPrefix) &&
-        (appState.postersByDate[k] || []).length > 0,
-    );
+    const hasAnyPosterInMonth =
+      Object.keys(appState.postersByDate).some(
+        (k) =>
+          k.startsWith(monthPrefix) &&
+          (appState.postersByDate[k] || []).length > 0,
+      ) ||
+      Object.keys(availableDateCounts || {}).some(
+        (k) => k.startsWith(monthPrefix) && Number(availableDateCounts[k] || 0) > 0,
+      );
 
     return `
       <button onclick="selectMonth(${idx})"
@@ -2192,7 +2488,10 @@ function renderCalendar() {
     const dateStr = `${appState.selectedYear}-${String(appState.selectedMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const isSelected = dateStr === appState.selectedDate;
     const isToday = dateStr === liveTodayStr;
-    const count = (appState.postersByDate[dateStr] || []).length;
+    const count = Math.max(
+      (appState.postersByDate[dateStr] || []).length,
+      Number(availableDateCounts[dateStr] || 0),
+    );
 
     html += `
       <button onclick="selectDate('${dateStr}')"
@@ -2223,7 +2522,14 @@ function changeYear(year) {
   const m = String(appState.selectedMonth + 1).padStart(2, "0");
   appState.selectedDate = `${appState.selectedYear}-${m}-01`;
   libraryFilterDate = appState.selectedDate;
+  dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+  libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+  selectedDatePosterIds.clear();
+  selectedDateReelIds.clear();
   renderCalendar();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(appState.selectedDate, 0, DATE_GALLERY_PAGE_SIZE);
+  }
 }
 
 function selectMonth(monthIdx) {
@@ -2238,14 +2544,28 @@ function selectMonth(monthIdx) {
     appState.selectedDate = `${appState.selectedYear}-${m}-01`;
   }
   libraryFilterDate = appState.selectedDate;
+  dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+  libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+  selectedDatePosterIds.clear();
+  selectedDateReelIds.clear();
   renderCalendar();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(appState.selectedDate, 0, DATE_GALLERY_PAGE_SIZE);
+  }
 }
 
 function selectDate(dateStr) {
   appState.selectedDate = dateStr;
   libraryFilterDate = dateStr;
   libraryFilterMode = "date";
+  dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+  libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+  selectedDatePosterIds.clear();
+  selectedDateReelIds.clear();
   renderCalendar();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(dateStr, 0, DATE_GALLERY_PAGE_SIZE);
+  }
 }
 
 function jumpToToday() {
@@ -2255,8 +2575,60 @@ function jumpToToday() {
   appState.selectedDate = liveTodayStr;
   libraryFilterDate = liveTodayStr;
   libraryFilterMode = "date";
+  dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
+  libraryRenderedLimit = LIBRARY_PAGE_SIZE;
+  selectedDatePosterIds.clear();
+  selectedDateReelIds.clear();
   renderCalendar();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(liveTodayStr, 0, DATE_GALLERY_PAGE_SIZE);
+  }
   showToast(`Jumped to Today: ${formatDisplayDate(liveTodayStr)}`, "info");
+}
+
+function updateDateSelectionBarState(dateStr) {
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const posters = (appState.postersByDate[dateStr] || []).filter(
+    (p) => p && p.id && !delSet.has(p.id),
+  );
+  const reels = (appState.reelsByDate[dateStr] || []).filter(
+    (r) => r && r.id && !delSet.has(r.id),
+  );
+  const selectionBar = document.getElementById("date-selection-bar");
+  const progressPill = document.getElementById("date-posters-progress-pill");
+  const selectedCountPill = document.getElementById("date-selected-count-pill");
+  const shareSelectedBtn = document.getElementById("share-selected-photos-btn");
+
+  if (selectionBar) {
+    selectionBar.classList.toggle(
+      "hidden",
+      posters.length === 0 && reels.length === 0,
+    );
+  }
+  if (progressPill) {
+    const loadedThumbs = posters.filter((p) => Boolean(getDisplayPosterSrc(p))).length;
+    progressPill.textContent =
+      reels.length > 0 && posters.length > 0
+        ? `${loadedThumbs} / ${posters.length} Ready • ${reels.length} Reel(s)`
+        : reels.length > 0
+          ? `${reels.length} MP4 Reel(s) Ready`
+          : `${loadedThumbs} / ${posters.length} Ready`;
+  }
+  const selPosterCount = posters.filter((p) => selectedDatePosterIds.has(p.id)).length;
+  const selReelCount = reels.filter((r) => selectedDateReelIds.has(r.id)).length;
+  const totalSelected = selPosterCount + selReelCount;
+  if (selectedCountPill) {
+    if (selReelCount > 0 && selPosterCount > 0) {
+      selectedCountPill.textContent = `${totalSelected} Selected (${selPosterCount}P + ${selReelCount}R)`;
+    } else if (selReelCount > 0) {
+      selectedCountPill.textContent = `${selReelCount} Reel(s) Selected`;
+    } else {
+      selectedCountPill.textContent = `${selPosterCount} Selected`;
+    }
+  }
+  if (shareSelectedBtn) {
+    shareSelectedBtn.disabled = totalSelected === 0;
+  }
 }
 
 function renderActiveDatePosters() {
@@ -2271,10 +2643,15 @@ function renderActiveDatePosters() {
     todayPill.classList.add("hidden");
   }
 
-  const posters = appState.postersByDate[dateStr] || [];
+  const posters = (appState.postersByDate[dateStr] || []).filter(
+    (p) => p && p.id && !(appState.deletedAssetIds || []).includes(p.id),
+  );
   const container = document.getElementById("date-posters-container");
+  const loadMoreWrap = document.getElementById("date-posters-load-more-wrap");
 
+  updateDateSelectionBarState(dateStr);
   if (posters.length === 0) {
+    if (loadMoreWrap) loadMoreWrap.classList.add("hidden");
     container.innerHTML = `
       <div class="col-span-full py-8 px-4 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/60 text-center">
         <i class="fa-regular fa-image text-3xl text-slate-600 mb-2"></i>
@@ -2283,30 +2660,200 @@ function renderActiveDatePosters() {
       </div>
     `;
   } else {
-    container.innerHTML = posters
-      .map(
-        (poster, idx) => `
-      <div class="group relative bg-slate-900 rounded-xl overflow-hidden border border-slate-700 shadow-sm aspect-4-5">
-        ${
-          poster.dataUrl && !poster.isAssetRef
-            ? `<img src="${getRenderSrc(poster.dataUrl)}" loading="lazy" decoding="async" alt="Poster ${idx + 1}" class="w-full h-full object-cover" />`
-            : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-xs font-semibold animate-pulse">Loading...</div>`
+    const visibleSlice = posters.slice(0, dateGalleryLimit);
+    const missingThumbs = [];
+
+    container.innerHTML = visibleSlice
+      .map((poster, idx) => {
+        const displaySrc = getDisplayPosterSrc(poster);
+        if (!displaySrc && appState.gdriveUrl) {
+          missingThumbs.push(poster);
         }
-        <div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-bold">
-          #${idx + 1} (4:5)
-        </div>
-        <button onclick="removeDatePoster('${dateStr}', '${poster.id}')"
-          title="Remove Poster"
-          class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
-          <i class="fa-solid fa-trash-can"></i>
+        const isChecked = selectedDatePosterIds.has(poster.id);
+        return `
+      <div class="photo-grid-card group relative bg-slate-900 rounded-xl overflow-hidden border ${isChecked ? "border-emerald-400 ring-2 ring-emerald-400/50" : "border-slate-700"} shadow-sm aspect-4-5 transition">
+        ${
+          displaySrc
+            ? `<img src="${displaySrc}" onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" loading="lazy" decoding="async" alt="${escapeHtml(poster.name || `Poster ${idx + 1}`)}" class="w-full h-full object-cover cursor-pointer" />`
+            : `<div onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-xs font-semibold animate-pulse cursor-pointer">Loading...</div>`
+        }
+        <button type="button" onclick="event.stopPropagation(); toggleDatePosterSelection('${poster.id}')"
+          title="${isChecked ? "Deselect Photo" : "Select Photo to Share"}"
+          class="app-tap absolute top-2 left-2 z-20 px-2 py-1 rounded-lg border text-[10px] font-extrabold shadow-md flex items-center gap-1 transition ${
+            isChecked
+              ? "bg-emerald-500 border-emerald-300 text-slate-950"
+              : "bg-slate-950/85 border-slate-600 text-slate-200 hover:border-emerald-400"
+          }">
+          <i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i>
+          <span>#${idx + 1}</span>
         </button>
+        <div class="absolute top-2 right-2 z-20 flex items-center gap-1">
+          <button type="button" onclick="event.stopPropagation(); openPhotoLightbox('date', '${dateStr}', '${poster.id}')"
+            title="View & Download Full Photo"
+            class="w-7 h-7 rounded-lg bg-slate-950/85 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-cyan-300 flex items-center justify-center text-xs shadow-md transition">
+            <i class="fa-solid fa-expand"></i>
+          </button>
+          <button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateStr}', '${poster.id}')"
+            title="Remove Poster"
+            class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
       </div>
-    `,
-      )
+    `;
+      })
       .join("");
+
+    if (loadMoreWrap) {
+      loadMoreWrap.classList.toggle("hidden", visibleSlice.length >= posters.length);
+    }
+    setupDatePostersObserver();
+    if (
+      missingThumbs.length > 0 &&
+      appState.gdriveUrl &&
+      !activeDateFetchSet.has(dateStr)
+    ) {
+      hydrateVisiblePosterThumbnails(missingThumbs, () => {
+        if (appState.selectedDate === dateStr) renderActiveDatePosters();
+      });
+    }
   }
 
   renderActiveDateReels(dateStr);
+}
+
+function loadMoreDatePostersPage() {
+  const dateStr = appState.selectedDate;
+  dateGalleryLimit += DATE_GALLERY_PAGE_SIZE;
+  renderActiveDatePosters();
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(dateStr, Math.max(0, dateGalleryLimit - DATE_GALLERY_PAGE_SIZE), DATE_GALLERY_PAGE_SIZE);
+  }
+}
+
+function setupDatePostersObserver() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const sentinel = document.getElementById("date-posters-scroll-sentinel");
+  if (!sentinel) return;
+  if (datePostersObserver) datePostersObserver.disconnect();
+  datePostersObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        const wrap = document.getElementById("date-posters-load-more-wrap");
+        if (wrap && !wrap.classList.contains("hidden")) {
+          loadMoreDatePostersPage();
+        }
+      }
+    },
+    { rootMargin: "240px" },
+  );
+  datePostersObserver.observe(sentinel);
+}
+
+function toggleDateReelSelection(reelId) {
+  if (!reelId) return;
+  if (selectedDateReelIds.has(reelId)) {
+    selectedDateReelIds.delete(reelId);
+  } else {
+    selectedDateReelIds.add(reelId);
+  }
+  renderActiveDateReels(appState.selectedDate);
+  updateDateSelectionBarState(appState.selectedDate);
+}
+
+async function handleDateReelPngUpload(event, dateStr, reelId) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const list = appState.reelsByDate[dateStr] || [];
+  const reel = list.find((r) => r && r.id === reelId);
+  if (!reel) return;
+  try {
+    const pngDataUrl = await readFileAsDataURL(file);
+    const oldOvId = reel.pngOverlayId;
+    const nowTs = Date.now();
+    reel.pngOverlayDataUrl = pngDataUrl;
+    reel.pngOverlayId = `rPng_${reel.id}_${nowTs}`;
+    event.target.value = "";
+    renderActiveDateReels(dateStr);
+    if (dateStr === liveTodayStr && activeClientLeaderId) {
+      enterClientSharedView(activeClientLeaderId, { preserveScroll: true });
+    }
+    if (oldOvId && oldOvId !== reel.pngOverlayId) {
+      await permanentlyDeleteAssetsFromCloudAndLocal([oldOvId]);
+    } else {
+      await saveStateToDB();
+      if (appState.gdriveUrl) syncNowToCloud(false);
+    }
+    showToast("PNG Overlay added to MP4 Reel!", "success");
+  } catch (err) {
+    console.error("Date reel PNG upload failed:", err);
+    event.target.value = "";
+    showToast("Failed to attach PNG to MP4 Reel.", "error");
+  }
+}
+
+async function removeDateReelPng(dateStr, reelId) {
+  const list = appState.reelsByDate[dateStr] || [];
+  const reel = list.find((r) => r && r.id === reelId);
+  if (!reel) return;
+  const oldOvId = reel.pngOverlayId;
+  reel.pngOverlayDataUrl = null;
+  reel.pngOverlayId = null;
+  renderActiveDateReels(dateStr);
+  if (dateStr === liveTodayStr && activeClientLeaderId) {
+    enterClientSharedView(activeClientLeaderId, { preserveScroll: true });
+  }
+  if (oldOvId) {
+    await permanentlyDeleteAssetsFromCloudAndLocal([oldOvId]);
+  } else {
+    await saveStateToDB();
+  }
+  showToast("Removed PNG Overlay from MP4 Reel.", "info");
+}
+
+async function downloadAdminDateReel(dateStr, reelId, quality = "hq") {
+  const reel = (appState.reelsByDate[dateStr] || []).find((r) => r && r.id === reelId);
+  if (!reel) return;
+  let videoUrl = reel.dataUrl;
+  if ((!videoUrl || reel.isAssetRef) && appState.gdriveUrl) {
+    videoUrl = await fetchDriveAsset(reel.id);
+    if (videoUrl) {
+      reel.dataUrl = videoUrl;
+      delete reel.isAssetRef;
+    }
+  }
+  if (!isLoadedAssetValue(videoUrl)) {
+    showToast("MP4 Video is still loading. Please try again.", "info");
+    return;
+  }
+  let pngUrl = isLoadedAssetValue(reel.pngOverlayDataUrl) ? reel.pngOverlayDataUrl : null;
+  if (!pngUrl && reel.pngOverlayId && appState.gdriveUrl) {
+    pngUrl = await fetchDriveAsset(reel.pngOverlayId);
+    if (pngUrl) reel.pngOverlayDataUrl = pngUrl;
+  }
+  const outName = `OSCA_${quality === "normal" ? "Normal" : "HQ"}_Reel_${dateStr}.mp4`;
+  if (!isLoadedAssetValue(pngUrl)) {
+    if (typeof videoUrl === "string" && videoUrl.startsWith("data:")) {
+      triggerBlobDownload(dataUrlToBlob(videoUrl), reel.name || outName);
+    } else {
+      window.open(videoUrl, "_blank", "noopener,noreferrer");
+    }
+    return;
+  }
+  try {
+    showToast(`Editing MP4 Video + PNG (${quality === "normal" ? "Normal" : "Highest"})...`, "info");
+    const outBlob = await exportBrandedReelMp4Blob(
+      getRenderSrc(videoUrl),
+      getRenderSrc(pngUrl),
+      null,
+      { quality, videoAssetId: reel.id, pngAssetId: reel.pngOverlayId },
+    );
+    triggerBlobDownload(outBlob, outName);
+    showToast(`Downloaded Video + PNG (${formatExportByteSize(outBlob.size)})!`, "success");
+  } catch (err) {
+    console.error("Admin date reel composite error:", err);
+    showToast("Video + PNG render failed: " + (err?.message || "Try local file"), "error");
+  }
 }
 
 function renderActiveDateReels(dateStr) {
@@ -2316,6 +2863,7 @@ function renderActiveDateReels(dateStr) {
   if (!wrap || !container) return;
 
   const reels = (appState.reelsByDate && appState.reelsByDate[dateStr]) || [];
+  updateDateSelectionBarState(dateStr);
   if (reels.length === 0) {
     wrap.classList.add("hidden");
     container.innerHTML = "";
@@ -2325,25 +2873,60 @@ function renderActiveDateReels(dateStr) {
   if (countEl) countEl.textContent = `${reels.length} MP4 Reel(s)`;
 
   container.innerHTML = reels
-    .map(
-      (reel, idx) => `
-    <div class="group relative bg-slate-900 rounded-xl overflow-hidden border border-cyan-500/40 shadow-sm aspect-4-5">
-      ${
-        reel.dataUrl && !reel.isAssetRef
-          ? `<video src="${getRenderSrc(reel.dataUrl)}" controls playsinline loop preload="metadata" class="w-full h-full object-cover"></video>`
-          : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-cyan-300 text-xs font-semibold animate-pulse">Loading MP4...</div>`
-      }
-      <div class="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-md bg-emerald-500/90 text-slate-950 text-[10px] font-extrabold">
-        #${idx + 1} MP4 (4:5)
+    .map((reel, idx) => {
+      const isChecked = selectedDateReelIds.has(reel.id);
+      const hasPng = isLoadedAssetValue(reel.pngOverlayDataUrl);
+      const pngSrc = hasPng ? getRenderSrc(reel.pngOverlayDataUrl) : "";
+      return `
+    <div class="group relative bg-slate-900 rounded-xl overflow-hidden border ${isChecked ? "border-emerald-400 ring-2 ring-emerald-400/50" : "border-cyan-500/40"} shadow-sm flex flex-col">
+      <div class="relative aspect-4-5 bg-slate-950 overflow-hidden">
+        ${
+          reel.dataUrl && !reel.isAssetRef
+            ? `<video src="${getRenderSrc(reel.dataUrl)}" controls playsinline loop preload="metadata" class="w-full h-full object-cover z-0"></video>`
+            : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-cyan-300 text-xs font-semibold animate-pulse">Loading MP4...</div>`
+        }
+        ${hasPng ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" alt="Reel PNG" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+        <button type="button" onclick="event.stopPropagation(); toggleDateReelSelection('${reel.id}')"
+          title="${isChecked ? "Deselect Reel" : "Select Reel to Share"}"
+          class="app-tap absolute top-2 left-2 z-20 px-2 py-1 rounded-lg border text-[10px] font-extrabold shadow-md flex items-center gap-1 transition ${
+            isChecked
+              ? "bg-emerald-500 border-emerald-300 text-slate-950"
+              : "bg-slate-950/85 border-slate-600 text-slate-200 hover:border-emerald-400"
+          }">
+          <i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i>
+          <span>#${idx + 1} MP4</span>
+        </button>
+        <div class="absolute top-2 right-2 z-20 flex items-center gap-1">
+          ${
+            hasPng
+              ? `<button type="button" onclick="event.stopPropagation(); removeDateReelPng('${dateStr}', '${reel.id}')" title="Remove PNG Overlay"
+                   class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-center justify-center text-xs shadow-md transition">
+                   <i class="fa-solid fa-layer-group"></i>
+                 </button>`
+              : ""
+          }
+          <button type="button" onclick="event.stopPropagation(); removeDateReel('${dateStr}', '${reel.id}')"
+            title="Delete MP4 Reel"
+            class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
       </div>
-      <button onclick="removeDateReel('${dateStr}', '${reel.id}')"
-        title="Delete MP4 Reel"
-        class="absolute top-2 right-2 z-20 w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition">
-        <i class="fa-solid fa-trash-can"></i>
-      </button>
+      <div class="p-1.5 grid grid-cols-2 gap-1 bg-slate-950/90 border-t border-slate-800">
+        <label class="app-tap cursor-pointer py-1 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/35 text-cyan-200 text-[10px] font-bold flex items-center justify-center gap-1 text-center">
+          <i class="fa-solid fa-image text-emerald-400"></i>
+          <span>${hasPng ? "Change PNG" : "Upload PNG"}</span>
+          <input type="file" accept="image/*" class="hidden" onchange="handleDateReelPngUpload(event, '${dateStr}', '${reel.id}')" />
+        </label>
+        <button type="button" onclick="downloadAdminDateReel('${dateStr}', '${reel.id}', 'hq')"
+          class="app-tap py-1 px-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center gap-1">
+          <i class="fa-solid fa-download"></i>
+          <span>${hasPng ? "Video+PNG" : "Save MP4"}</span>
+        </button>
+      </div>
     </div>
-  `,
-    )
+  `;
+    })
     .join("");
 }
 
@@ -2446,11 +3029,20 @@ async function handleDatePosterUpload(event) {
 
   try {
     const dataUrls = await Promise.all(files.map(readFileAsDataURL));
+    const thumbUrls = await runWithConcurrency(dataUrls, 4, (u) =>
+      createPosterThumbnailDataUrl(u, 360),
+    );
     const baseTs = Date.now();
     dataUrls.forEach((dataUrl, idx) => {
+      const pid = `poster_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 7)}`;
+      const thumbDataUrl = thumbUrls[idx] || "";
+      assetMemoryCache.set(pid, dataUrl);
+      if (thumbDataUrl) thumbMemoryCache.set(pid, thumbDataUrl);
       appState.postersByDate[dateStr].push({
-        id: `poster_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+        id: pid,
         dataUrl,
+        thumbDataUrl: thumbDataUrl || undefined,
+        dateKey: dateStr,
         name: files[idx].name,
         uploadedAt: baseTs + idx,
       });
@@ -2532,9 +3124,14 @@ function getStrictlyCurrentDatePosters() {
   const delSet = new Set(appState.deletedAssetIds || []);
   const list = appState.postersByDate[liveTodayStr];
   const ready = Array.isArray(list)
-    ? list.filter(
-        (p) => p && p.id && !delSet.has(p.id) && p.dataUrl && !p.isAssetRef,
-      )
+    ? list.filter((p) => {
+        if (!p || !p.id || delSet.has(p.id)) return false;
+        return Boolean(
+          (p.dataUrl && !p.isAssetRef) ||
+            p.thumbDataUrl ||
+            thumbMemoryCache.get(p.id),
+        );
+      })
     : [];
   if (ready.length > 0) {
     return ready;
@@ -2592,11 +3189,16 @@ function startLivePosterSlider() {
 }
 
 function syncAutoSlideButtonsUI() {
-  const labelHtml = autoSlideEnabled
-    ? `<i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide: ON`
-    : `<i class="fa-solid fa-pause text-cyan-400 mr-1"></i> Auto-Slide: OFF`;
   document.querySelectorAll(".autoslide-toggle-btn").forEach((btn) => {
-    btn.innerHTML = labelHtml;
+    if (btn.id === "client-autoslide-toggle-btn") {
+      btn.innerHTML = autoSlideEnabled
+        ? `<i class="fa-solid fa-play text-emerald-400 mr-1"></i> ऑटो-स्लाइड: चालू`
+        : `<i class="fa-solid fa-pause text-cyan-400 mr-1"></i> ऑटो-स्लाइड: बंद`;
+    } else {
+      btn.innerHTML = autoSlideEnabled
+        ? `<i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide: ON`
+        : `<i class="fa-solid fa-pause text-cyan-400 mr-1"></i> Auto-Slide: OFF`;
+    }
   });
 }
 
@@ -2604,7 +3206,13 @@ function toggleAutoSlide() {
   autoSlideEnabled = !autoSlideEnabled;
   syncAutoSlideButtonsUI();
   showToast(
-    autoSlideEnabled ? "Auto-slide resumed." : "Auto-slide paused.",
+    activeClientLeaderId
+      ? autoSlideEnabled
+        ? "ऑटो-स्लाइड चालू किया गया।"
+        : "ऑटो-स्लाइड रोका गया।"
+      : autoSlideEnabled
+        ? "Auto-slide resumed."
+        : "Auto-slide paused.",
     "info",
   );
 }
@@ -2619,12 +3227,33 @@ function manualSlidePoster(dir) {
 function updateAllLiveSlides() {
   const posters = getStrictlyCurrentDatePosters();
   const active = posters[slideIndex % posters.length];
-  const renderSrc = getRenderSrc(active.dataUrl);
-  document.querySelectorAll(".live-today-poster-img").forEach((img) => {
-    if (img.getAttribute("src") !== renderSrc) {
-      img.src = renderSrc;
-    }
-  });
+  const renderSrc = getDisplayPosterSrc(active);
+  if (renderSrc) {
+    document.querySelectorAll(".live-today-poster-img").forEach((img) => {
+      if (img.getAttribute("src") !== renderSrc) {
+        img.src = renderSrc;
+      }
+    });
+  }
+  if (
+    active &&
+    active.id &&
+    active.id !== "sample_today" &&
+    (!active.dataUrl || active.isAssetRef) &&
+    appState.gdriveUrl
+  ) {
+    ensurePosterOriginalLoaded(active).then((fullUrl) => {
+      if (fullUrl) {
+        const currentActive = getStrictlyCurrentDatePosters()[slideIndex % posters.length];
+        if (currentActive && currentActive.id === active.id) {
+          const fullSrc = getRenderSrc(fullUrl);
+          document.querySelectorAll(".live-today-poster-img").forEach((img) => {
+            img.src = fullSrc;
+          });
+        }
+      }
+    });
+  }
   document.querySelectorAll(".slide-counter-badge").forEach((badge) => {
     badge.textContent = `${(slideIndex % posters.length) + 1}/${posters.length}`;
   });
@@ -3182,7 +3811,7 @@ function renderLeadersBatch(reset = true, syncRender = false) {
 
   const posters = getStrictlyCurrentDatePosters();
   const activePoster = posters[slideIndex % posters.length];
-  const activePosterSrc = getRenderSrc(activePoster.dataUrl);
+  const activePosterSrc = getDisplayPosterSrc(activePoster);
 
   let startIdx = 0;
   if (
@@ -3203,14 +3832,17 @@ function renderLeadersBatch(reset = true, syncRender = false) {
     ? limit
     : Math.min(limit, startIdx + CHUNK_RENDER_SIZE);
   if (firstEnd > startIdx) {
-    const firstHtml = appState.leaders
-      .slice(startIdx, firstEnd)
+    const firstSlice = appState.leaders.slice(startIdx, firstEnd);
+    const firstHtml = firstSlice
       .map((l) => buildLeaderCardHtml(l, activePosterSrc, posters.length))
       .join("");
     if (startIdx === 0) {
       container.innerHTML = firstHtml;
     } else {
       container.insertAdjacentHTML("beforeend", firstHtml);
+    }
+    if (appState.gdriveUrl) {
+      firstSlice.forEach((l) => hydrateSingleLeaderOnDemand(l.id));
     }
   }
   updateLeaderBatchControls(firstEnd, total);
@@ -3219,15 +3851,18 @@ function renderLeadersBatch(reset = true, syncRender = false) {
     let cursor = firstEnd;
     const renderNextChunk = () => {
       const latestPosters = getStrictlyCurrentDatePosters();
-      const latestSrc = getRenderSrc(
-        latestPosters[slideIndex % latestPosters.length].dataUrl,
+      const latestSrc = getDisplayPosterSrc(
+        latestPosters[slideIndex % latestPosters.length],
       );
       const nextEnd = Math.min(limit, cursor + CHUNK_RENDER_SIZE);
-      const chunkHtml = appState.leaders
-        .slice(cursor, nextEnd)
+      const nextSlice = appState.leaders.slice(cursor, nextEnd);
+      const chunkHtml = nextSlice
         .map((l) => buildLeaderCardHtml(l, latestSrc, latestPosters.length))
         .join("");
       container.insertAdjacentHTML("beforeend", chunkHtml);
+      if (appState.gdriveUrl) {
+        nextSlice.forEach((l) => hydrateSingleLeaderOnDemand(l.id));
+      }
       cursor = nextEnd;
       updateLeaderBatchControls(cursor, total);
       if (cursor < limit) {
@@ -3339,6 +3974,31 @@ function getLeaderReelPngKey(slotKey = "reel1") {
   return slotKey === "reel2" ? "reel2Png" : "reel1Png";
 }
 
+function getEffectiveReelPngSlot(leader, slotKey = "reel1") {
+  if (!leader) return { data: null, id: null, prop: "reel1Png", isDedicated: false };
+  const dedProp = getLeaderReelPngKey(slotKey);
+  const dedIdProp = `${dedProp}Id`;
+  if (isLoadedAssetValue(leader[dedProp]) || leader[dedIdProp]) {
+    return {
+      data: leader[dedProp] || null,
+      id: leader[dedIdProp] || null,
+      prop: dedProp,
+      isDedicated: true,
+    };
+  }
+  const fbProp = slotKey === "reel2" ? "png2" : "png1";
+  const fbIdProp = `${fbProp}Id`;
+  if (isLoadedAssetValue(leader[fbProp]) || leader[fbIdProp]) {
+    return {
+      data: leader[fbProp] || null,
+      id: leader[fbIdProp] || null,
+      prop: fbProp,
+      isDedicated: false,
+    };
+  }
+  return { data: null, id: null, prop: dedProp, isDedicated: false };
+}
+
 function getEffectiveReelVideoForSlot(
   leader,
   slotKey = "reel1",
@@ -3373,17 +4033,39 @@ function hasPlayableReel(leader, strictCurrentDateOnly = false) {
   );
 }
 
-function getSupportedMp4MimeType() {
+function getSupportedReelMime(wantAudio = false) {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
-    return "";
+    return { mimeType: "", isMp4: false, supportsAudio: false };
   }
-  const mp4Candidates = [
-    "video/mp4;codecs=avc1.42E01E",
-    "video/mp4;codecs=avc1",
-    "video/mp4;codecs=h264",
-    "video/mp4",
-  ];
-  return mp4Candidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const candidates = wantAudio
+    ? [
+        { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", mp4: true, audio: true },
+        { mime: "video/mp4;codecs=avc1,mp4a.40.2", mp4: true, audio: true },
+        { mime: "video/mp4;codecs=h264,aac", mp4: true, audio: true },
+        { mime: "video/webm;codecs=vp9,opus", mp4: false, audio: true },
+        { mime: "video/webm;codecs=vp8,opus", mp4: false, audio: true },
+        { mime: "video/webm", mp4: false, audio: true },
+      ]
+    : [
+        { mime: "video/mp4;codecs=avc1.42E01E", mp4: true, audio: false },
+        { mime: "video/mp4;codecs=avc1", mp4: true, audio: false },
+        { mime: "video/mp4;codecs=h264", mp4: true, audio: false },
+        { mime: "video/mp4", mp4: true, audio: false },
+        { mime: "video/webm;codecs=vp9", mp4: false, audio: false },
+        { mime: "video/webm;codecs=vp8", mp4: false, audio: false },
+        { mime: "video/webm", mp4: false, audio: false },
+      ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c.mime)) {
+      return { mimeType: c.mime, isMp4: c.mp4, supportsAudio: c.audio };
+    }
+  }
+  return { mimeType: "", isMp4: false, supportsAudio: false };
+}
+
+function getSupportedMp4MimeType() {
+  const res = getSupportedReelMime(false);
+  return res.isMp4 ? res.mimeType : "";
 }
 
 function renderReelFrameCard(leader, slotKey, frameLabel) {
@@ -3402,11 +4084,15 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
   );
   const videoSrc = videoReady ? getRenderSrc(activeVideo.dataUrl) : "";
 
-  const pngData = leader[pngProp];
-  const pngReady = isLoadedAssetValue(pngData);
+  const effPng = getEffectiveReelPngSlot(leader, slotKey);
+  const dedPngData = leader[pngProp];
+  const showOverlayPng = Boolean(
+    effPng.isDedicated ? isLoadedAssetValue(effPng.data) : videoReady && isLoadedAssetValue(effPng.data),
+  );
+  const pngReady = showOverlayPng && isLoadedAssetValue(effPng.data);
   const pngPending =
-    pngData === "__ASSET_REF__" || pngData === "__LOCAL_ASSET__";
-  const pngSrc = pngReady ? getRenderSrc(pngData) : "";
+    dedPngData === "__ASSET_REF__" || dedPngData === "__LOCAL_ASSET__";
+  const pngSrc = pngReady ? getRenderSrc(effPng.data) : "";
   const isDedicatedVideo = Boolean(
     dedicatedReel && isLoadedAssetValue(dedicatedReel.dataUrl),
   );
@@ -3431,7 +4117,7 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
               : ""
           }
           ${
-            pngReady || pngPending
+            isLoadedAssetValue(dedPngData) || pngPending
               ? `<button onclick="removeLeaderReelPng('${leader.id}', '${slotKey}')" title="Remove Reel PNG Overlay"
                    class="px-2 py-0.5 rounded-lg bg-red-500/15 hover:bg-red-600 border border-red-500/30 text-red-300 hover:text-white text-[10px] font-bold transition">
                    <i class="fa-solid fa-trash-can mr-0.5"></i>PNG
@@ -3456,7 +4142,7 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
         }
         ${
           pngReady
-            ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${pngProp}')" alt="${frameLabel} PNG" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+            ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${effPng.prop}')" alt="${frameLabel} PNG" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
             : pngPending
               ? `<div class="absolute inset-x-3 top-9 z-20 rounded-xl bg-sky-950/90 text-white p-2 text-center border border-sky-400/30 pointer-events-none">
                    <p class="text-[10px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading Reel PNG...</p>
@@ -3474,15 +4160,16 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
 
         <label class="app-tap cursor-pointer flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition text-center">
           <i class="fa-solid fa-image text-emerald-400"></i>
-          <span>${pngReady || pngPending ? "Change PNG" : "Upload PNG"}</span>
-          <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderReelPngUpload(event, '${leader.id}', '${slotKey}')" />
+          <span>${isLoadedAssetValue(dedPngData) || pngPending ? "Change PNG" : "Upload PNG"}</span>
+          <input type="file" accept="image/*" class="hidden" onchange="handleLeaderReelPngUpload(event, '${leader.id}', '${slotKey}')" />
         </label>
       </div>
 
       <div class="mt-1.5 grid grid-cols-2 gap-1.5">
         <button type="button" onclick="downloadLeaderReelSlotNormal('${leader.id}', '${slotKey}')"
           class="app-tap py-1.5 px-2.5 rounded-lg ${videoReady ? "bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1">
-          <i class="fa-solid fa-download text-cyan-400"></i> Normal MP4
+          <i class="fa-solid fa-download text-cyan-400"></i>
+          <span>${pngReady && videoReady ? "Normal MP4 + PNG" : "Normal MP4"}</span>
         </button>
         <button type="button" onclick="downloadLeaderReelSlotHQ('${leader.id}', '${slotKey}')"
           class="app-tap py-1.5 px-2.5 rounded-lg ${videoReady ? "bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1">
@@ -3504,6 +4191,12 @@ function renderReelFrameCard(leader, slotKey, frameLabel) {
         <input id="reel-link-${leader.id}-${slotKey}" type="url" placeholder="Paste Google Drive / MP4 link..." class="flex-1 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 placeholder-slate-500 text-[11px] outline-none focus:border-cyan-400" />
         <button type="button" onclick="setLeaderReelSlotFromDriveLink('${leader.id}', '${slotKey}')" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold shrink-0">
           Link MP4
+        </button>
+      </div>
+      <div class="mt-1.5 flex items-center gap-1.5">
+        <input id="reel-png-link-${leader.id}-${slotKey}" type="url" placeholder="Paste Google Drive PNG overlay link..." class="flex-1 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-100 placeholder-slate-500 text-[11px] outline-none focus:border-emerald-400" />
+        <button type="button" onclick="setLeaderReelPngFromDriveLink('${leader.id}', '${slotKey}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0">
+          Link PNG
         </button>
       </div>
     </div>
@@ -3532,6 +4225,11 @@ function renderLeaderReelSection(leader) {
           <i class="fa-solid fa-cloud-arrow-up"></i>
           <span>Upload Both</span>
           <input type="file" accept="video/mp4,video/quicktime,video/*" multiple class="hidden" onchange="handleLeaderBothReelUpload(event, '${leader.id}')" />
+        </label>
+        <label class="app-tap cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-extrabold transition">
+          <i class="fa-solid fa-image"></i>
+          <span>Both PNG</span>
+          <input type="file" accept="image/*" multiple class="hidden" onchange="handleLeaderBothReelPngUpload(event, '${leader.id}')" />
         </label>
         <button type="button" onclick="downloadBothLeaderReelsNormal('${leader.id}')"
           class="app-tap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] font-bold transition">
@@ -3715,6 +4413,90 @@ async function handleLeaderReelPngUpload(event, leaderId, slotKey = "reel1") {
   }
 }
 
+async function handleLeaderBothReelPngUpload(event, leaderId) {
+  const files = Array.from(event.target.files || []).slice(0, 2);
+  if (!files.length) return;
+  const leader = appState.leaders.find((l) => l.id === leaderId);
+  if (!leader) return;
+  try {
+    const dataUrls = await Promise.all(files.map(readFileAsDataURL));
+    const nowTs = Date.now();
+    const rawOldIds = [];
+    if (dataUrls[0]) {
+      if (leader.reel1PngId) rawOldIds.push(leader.reel1PngId);
+      leader.reel1Png = dataUrls[0];
+      leader.reel1PngId = `reel1Png_${leader.id}_${nowTs}`;
+      leader.reel1PngDate = liveTodayStr;
+    }
+    if (dataUrls[1]) {
+      if (leader.reel2PngId) rawOldIds.push(leader.reel2PngId);
+      leader.reel2Png = dataUrls[1];
+      leader.reel2PngId = `reel2Png_${leader.id}_${nowTs + 1}`;
+      leader.reel2PngDate = liveTodayStr;
+    } else if (dataUrls[0] && !leader.reel2Png) {
+      if (leader.reel2PngId) rawOldIds.push(leader.reel2PngId);
+      leader.reel2Png = dataUrls[0];
+      leader.reel2PngId = `reel2Png_${leader.id}_${nowTs + 1}`;
+      leader.reel2PngDate = liveTodayStr;
+    }
+    leader.updatedAt = nowTs;
+    event.target.value = "";
+    renderSingleLeaderCard(leader.id);
+    renderSavedLibrary();
+    if (activeClientLeaderId === leader.id) {
+      enterClientSharedView(leader.id, { preserveScroll: true });
+    }
+    const oldIds = rawOldIds.filter(
+      (id) => id && id !== leader.reel1PngId && id !== leader.reel2PngId,
+    );
+    if (oldIds.length) {
+      await permanentlyDeleteAssetsFromCloudAndLocal(oldIds);
+    } else {
+      await saveStateToDB();
+      if (appState.gdriveUrl) syncNowToCloud(false);
+    }
+    showToast(`Saved PNG Overlay on MP4 Reels for #${leader.number}!`, "success");
+  } catch (err) {
+    console.error("Both Reel PNG upload failed:", err);
+    event.target.value = "";
+    showToast("Failed to save PNG overlays on MP4 Reels.", "error");
+  }
+}
+
+async function setLeaderReelPngFromDriveLink(leaderId, slotKey = "reel1") {
+  const leader = appState.leaders.find((l) => l.id === leaderId);
+  const input = document.getElementById(`reel-png-link-${leaderId}-${slotKey}`);
+  if (!leader || !input) return;
+  const converted = normalizeImageUrl(input.value);
+  if (!converted) {
+    showToast("Please paste a valid Google Drive PNG link.", "error");
+    return;
+  }
+  const pngProp = getLeaderReelPngKey(slotKey);
+  const pngIdProp = `${pngProp}Id`;
+  const pngDateProp = `${pngProp}Date`;
+  const oldId = leader[pngIdProp];
+  const nowTs = Date.now();
+  const newId = `${pngProp}_${leader.id}_${nowTs}`;
+  leader[pngProp] = converted;
+  leader[pngIdProp] = newId;
+  leader[pngDateProp] = liveTodayStr;
+  leader.updatedAt = nowTs;
+  input.value = "";
+  renderSingleLeaderCard(leader.id);
+  renderSavedLibrary();
+  if (activeClientLeaderId === leader.id) {
+    enterClientSharedView(leader.id, { preserveScroll: true });
+  }
+  if (oldId && oldId !== newId) {
+    await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+  } else {
+    await saveStateToDB();
+    if (appState.gdriveUrl) syncNowToCloud(false);
+  }
+  showToast("Google Drive PNG Overlay linked to MP4 Reel!", "success");
+}
+
 function handleLeaderReelUpload(event, leaderId) {
   return handleLeaderReelSlotUpload(event, leaderId, "reel1");
 }
@@ -3823,20 +4605,52 @@ function removeLeaderReel(leaderId) {
   return removeLeaderReelSlot(leaderId, "reel1");
 }
 
-async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
-  const mp4Mime = getSupportedMp4MimeType();
-  const chosenMime =
-    mp4Mime ||
-    (typeof MediaRecorder !== "undefined" &&
-    MediaRecorder.isTypeSupported("video/webm")
-      ? "video/webm"
-      : "");
-  if (!chosenMime) {
+async function resolveComposableMediaUrl(rawSrc, assetId = null) {
+  if (!rawSrc) return "";
+  if (typeof rawSrc === "string" && (rawSrc.startsWith("data:") || rawSrc.startsWith("blob:"))) {
+    return getRenderSrc(rawSrc);
+  }
+  if (assetId && appState.gdriveUrl) {
+    try {
+      const fetched = await fetchDriveAsset(assetId);
+      if (fetched) return getRenderSrc(fetched);
+    } catch (_) {}
+  }
+  if (typeof rawSrc === "string" && /^https?:\/\//i.test(rawSrc)) {
+    try {
+      const resp = await fetch(rawSrc, { mode: "cors", credentials: "omit" });
+      if (resp.ok) {
+        const b = await resp.blob();
+        return URL.createObjectURL(b);
+      }
+    } catch (_) {}
+  }
+  return rawSrc;
+}
+
+async function exportBrandedReelMp4Blob(
+  videoSrc,
+  pngSrc,
+  onProgress = null,
+  options = {},
+) {
+  const isNormal = options.quality === "normal";
+  const REEL_W = isNormal ? 720 : 1080;
+  const REEL_H = isNormal ? 900 : 1350;
+  const BITRATE = isNormal ? 4500000 : 8000000;
+
+  const videoCodecOnly = getSupportedReelMime(false);
+  if (!videoCodecOnly.mimeType) {
     throw new Error("MP4 MediaRecorder not supported in this browser");
   }
 
-  const REEL_W = 1080;
-  const REEL_H = 1350;
+  const [resolvedVidSrc, resolvedPngSrc] = await Promise.all([
+    resolveComposableMediaUrl(videoSrc, options.videoAssetId || null),
+    pngSrc
+      ? resolveComposableMediaUrl(pngSrc, options.pngAssetId || null)
+      : Promise.resolve(""),
+  ]);
+
   const canvas = document.createElement("canvas");
   canvas.width = REEL_W;
   canvas.height = REEL_H;
@@ -3845,10 +4659,10 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
   const vid = document.createElement("video");
   vid.playsInline = true;
   vid.loop = false;
-  if (videoSrc && /^https?:\/\//i.test(videoSrc)) {
+  if (resolvedVidSrc && /^https?:\/\//i.test(resolvedVidSrc)) {
     vid.crossOrigin = "anonymous";
   }
-  vid.src = videoSrc;
+  vid.src = resolvedVidSrc;
 
   let pngImg = null;
   let audioCtx = null;
@@ -3857,8 +4671,8 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
 
   try {
     const [loadedPng] = await Promise.all([
-      pngSrc
-        ? loadImageElement(pngSrc).catch(() => null)
+      resolvedPngSrc
+        ? loadImageElement(resolvedPngSrc).catch(() => null)
         : Promise.resolve(null),
       new Promise((resolve, reject) => {
         if (vid.readyState >= 2) return resolve();
@@ -3869,31 +4683,53 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
           () => reject(new Error("Video load failed")),
           { once: true },
         );
-        setTimeout(resolve, 4000);
+        setTimeout(resolve, 4500);
       }),
     ]);
     pngImg = loadedPng;
 
     const canvasStream = canvas.captureStream(30);
-    const tracks = [...canvasStream.getVideoTracks()];
+    const videoTracks = [...canvasStream.getVideoTracks()];
+    const audioTracks = [];
 
-    // Preserve audio track cleanly when possible without blasting device speakers
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx && !/^https?:\/\//i.test(videoSrc)) {
-        audioCtx = new AudioCtx();
-        const srcNode = audioCtx.createMediaElementSource(vid);
-        const dest = audioCtx.createMediaStreamDestination();
-        srcNode.connect(dest);
-        dest.stream.getAudioTracks().forEach((t) => tracks.push(t));
+    // Attach audio ONLY if codec supports muxed audio cleanly
+    const audioCodecInfo = getSupportedReelMime(true);
+    if (audioCodecInfo.mimeType && !/^https?:\/\//i.test(resolvedVidSrc)) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          audioCtx = new AudioCtx();
+          const srcNode = audioCtx.createMediaElementSource(vid);
+          const dest = audioCtx.createMediaStreamDestination();
+          srcNode.connect(dest);
+          dest.stream.getAudioTracks().forEach((t) => audioTracks.push(t));
+        }
+      } catch (_) {}
+    }
+
+    let chosenSpec = videoCodecOnly;
+    let recorder = null;
+    if (audioTracks.length > 0 && audioCodecInfo.mimeType) {
+      try {
+        stream = new MediaStream([...videoTracks, ...audioTracks]);
+        recorder = new MediaRecorder(stream, {
+          mimeType: audioCodecInfo.mimeType,
+          videoBitsPerSecond: BITRATE,
+        });
+        chosenSpec = audioCodecInfo;
+      } catch (_) {
+        recorder = null;
       }
-    } catch (_) {}
+    }
+    if (!recorder) {
+      stream = new MediaStream(videoTracks);
+      recorder = new MediaRecorder(stream, {
+        mimeType: videoCodecOnly.mimeType,
+        videoBitsPerSecond: BITRATE,
+      });
+      chosenSpec = videoCodecOnly;
+    }
 
-    stream = new MediaStream(tracks);
-    const recorder = new MediaRecorder(stream, {
-      mimeType: chosenMime,
-      videoBitsPerSecond: 8000000,
-    });
     const chunks = [];
     recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) chunks.push(ev.data);
@@ -3902,6 +4738,8 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
     const drawCompositeFrame = () => {
       ctx.fillStyle = "#070a12";
       ctx.fillRect(0, 0, REEL_W, REEL_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       const vw = vid.videoWidth || REEL_W;
       const vh = vid.videoHeight || REEL_H;
       const scale = Math.max(REEL_W / vw, REEL_H / vh);
@@ -3919,9 +4757,11 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
       }
     };
 
-    vid.currentTime = 0;
     try {
-      vid.muted = false;
+      vid.currentTime = 0;
+    } catch (_) {}
+    try {
+      vid.muted = chosenSpec.supportsAudio ? false : true;
       await vid.play();
     } catch (_) {
       vid.muted = true;
@@ -3930,7 +4770,7 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
 
     const dur =
       Number.isFinite(vid.duration) && vid.duration > 0
-        ? Math.min(90, vid.duration)
+        ? Math.min(120, vid.duration)
         : 6;
 
     const blob = await new Promise((resolve, reject) => {
@@ -3946,17 +4786,54 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
         if (recorder.state !== "inactive") recorder.stop();
       };
       recorder.onstop = () => {
-        resolve(new Blob(chunks, { type: mp4Mime ? "video/mp4" : chosenMime }));
+        if (onProgress) onProgress(100);
+        resolve(
+          new Blob(chunks, {
+            type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
+          }),
+        );
       };
       recorder.onerror = (err) => reject(err?.error || err);
       vid.onended = finishRecording;
 
       drawCompositeFrame();
-      recorder.start(200);
+      try {
+        recorder.start(200);
+      } catch (startErr) {
+        if (chosenSpec.supportsAudio) {
+          try {
+            stream = new MediaStream(videoTracks);
+            recorder = new MediaRecorder(stream, {
+              mimeType: videoCodecOnly.mimeType,
+              videoBitsPerSecond: BITRATE,
+            });
+            chosenSpec = videoCodecOnly;
+            recorder.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+            };
+            recorder.onstop = () => {
+              if (onProgress) onProgress(100);
+              resolve(
+                new Blob(chunks, {
+                  type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
+                }),
+              );
+            };
+            recorder.onerror = (err) => reject(err?.error || err);
+            recorder.start(200);
+          } catch (e2) {
+            reject(e2);
+            return;
+          }
+        } else {
+          reject(startErr);
+          return;
+        }
+      }
       timerId = setInterval(() => {
         drawCompositeFrame();
         const cur = vid.currentTime || (performance.now() - startMs) / 1000;
-        const pct = Math.min(100, Math.round((cur / dur) * 100));
+        const pct = Math.min(99, Math.round((cur / dur) * 100));
         if (onProgress) onProgress(pct);
         if (
           vid.ended ||
@@ -3986,51 +4863,54 @@ async function exportBrandedReelMp4Blob(videoSrc, pngSrc, onProgress = null) {
   }
 }
 
-async function downloadClientDailyDateReelHQ(reelId, pngSlotKey = "reel1") {
-  if (!activeClientLeaderId) return;
-  const leader = appState.leaders.find((l) => l.id === activeClientLeaderId);
-  if (!leader) return;
-  const reel = getStrictlyCurrentDateReels().find((r) => r.id === reelId);
-  if (!reel || !isLoadedAssetValue(reel.dataUrl)) {
+function getExportUiText(enText, hiText) {
+  return activeClientLeaderId || activeShareState ? hiText : enText;
+}
+
+async function renderOrDownloadReelWithPng({
+  videoObj,
+  pngData,
+  pngId,
+  quality = "hq",
+  outName,
+  statusEl,
+}) {
+  if ((!videoObj.dataUrl || videoObj.isAssetRef) && videoObj.id && appState.gdriveUrl) {
+    const fetchedVid = await fetchDriveAsset(videoObj.id);
+    if (fetchedVid) {
+      videoObj.dataUrl = fetchedVid;
+      delete videoObj.isAssetRef;
+    }
+  }
+  if (!isLoadedAssetValue(videoObj.dataUrl)) {
     showToast(
-      "MP4 Video is still loading. Please try again in a moment.",
+      getExportUiText(
+        "MP4 Video is still loading. Please try again in a moment.",
+        "MP4 वीडियो अभी लोड हो रहा है। कृपया थोड़ी देर में पुनः प्रयास करें।",
+      ),
       "info",
     );
     return;
   }
-  const pngProp = getLeaderReelPngKey(pngSlotKey);
-  let rawPng = pngSlotKey === "raw" ? null : leader[pngProp];
-  if (
-    rawPng === "__ASSET_REF__" &&
-    leader[`${pngProp}Id`] &&
-    appState.gdriveUrl
-  ) {
-    const fetched = await fetchDriveAsset(leader[`${pngProp}Id`]);
-    if (fetched) {
-      leader[pngProp] = fetched;
-      rawPng = fetched;
-    }
+  let rawPng = pngData;
+  if ((!rawPng || rawPng === "__ASSET_REF__" || rawPng === "__LOCAL_ASSET__") && pngId && appState.gdriveUrl) {
+    const fetchedPng = await fetchDriveAsset(pngId);
+    if (fetchedPng) rawPng = fetchedPng;
   }
-  const hasOverlay = pngSlotKey !== "raw" && isLoadedAssetValue(rawPng);
-  const safeName = String(leader.name || `Leader_${leader.number}`).replace(
-    /[^a-z0-9]/gi,
-    "_",
-  );
-  const outName = `OSCA_HQ_${safeName}_Video_${liveTodayStr}_4x5.mp4`;
-  const statusEl = document.getElementById(`client-daily-vid-status-${reelId}`);
+  const hasOverlay = isLoadedAssetValue(rawPng);
 
   if (!hasOverlay) {
-    const rawUrl = reel.dataUrl;
+    const rawUrl = videoObj.dataUrl;
     if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
       const bytes = dataUrlToUint8Array(rawUrl);
       triggerBlobDownload(
-        new Blob([bytes], { type: reel.type || "video/mp4" }),
-        reel.name || outName,
+        new Blob([bytes], { type: videoObj.type || "video/mp4" }),
+        videoObj.name || outName,
       );
     } else {
       const a = document.createElement("a");
       a.href = rawUrl;
-      a.download = reel.name || outName;
+      a.download = videoObj.name || outName;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -4038,35 +4918,114 @@ async function downloadClientDailyDateReelHQ(reelId, pngSlotKey = "reel1") {
       a.remove();
     }
     showToast(
-      `Downloading High Quality MP4 Video: ${reel.name || outName}`,
+      getExportUiText(
+        `Downloading ${quality === "normal" ? "Normal" : "High Quality"} MP4: ${videoObj.name || outName}`,
+        `${quality === "normal" ? "नॉर्मल" : "हाईएस्ट HD"} MP4 वीडियो डाउनलोड हो रहा है!`,
+      ),
       "success",
     );
     return;
   }
 
   try {
-    if (statusEl) statusEl.textContent = "Rendering HQ 4:5 MP4 + PNG... 0%";
-    showToast("Exporting High Quality MP4 Video + PNG overlay...", "info");
+    const qLabel = quality === "normal" ? "Normal 4:5 MP4 + PNG" : "HQ 4:5 MP4 + PNG";
+    if (statusEl) {
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = getExportUiText(
+        `Rendering ${qLabel}... 0%`,
+        `वीडियो + PNG तैयार हो रहा है... 0%`,
+      );
+    }
+    showToast(
+      getExportUiText(
+        `Editing ${quality === "normal" ? "Normal" : "Highest"} MP4 Video + PNG overlay...`,
+        `${quality === "normal" ? "नॉर्मल" : "हाईएस्ट"} वीडियो पर PNG फ्रेम जोड़ा जा रहा है...`,
+      ),
+      "info",
+    );
     const outBlob = await exportBrandedReelMp4Blob(
-      getRenderSrc(reel.dataUrl),
+      getRenderSrc(videoObj.dataUrl),
       getRenderSrc(rawPng),
       (pct) => {
-        if (statusEl)
-          statusEl.textContent = `Rendering HQ 4:5 MP4 + PNG... ${pct}%`;
+        if (statusEl) {
+          statusEl.textContent = getExportUiText(
+            `Rendering ${qLabel}... ${pct}%`,
+            `वीडियो + PNG तैयार हो रहा है... ${pct}%`,
+          );
+        }
       },
+      { quality, videoAssetId: videoObj.id, pngAssetId: pngId },
     );
     triggerBlobDownload(outBlob, outName);
-    if (statusEl)
-      statusEl.textContent = `Exported HQ MP4 (${formatExportByteSize(outBlob.size)})`;
+    const sizeTxt = formatExportByteSize(outBlob.size);
+    if (statusEl) {
+      statusEl.textContent =
+        quality === "normal"
+          ? getExportUiText(`Exported Normal MP4 (${sizeTxt})`, `नॉर्मल MP4 + PNG तैयार (${sizeTxt})`)
+          : getExportUiText(`Exported HQ MP4 (${sizeTxt})`, `हाईएस्ट HD MP4 + PNG तैयार (${sizeTxt})`);
+    }
     showToast(
-      `High Quality MP4 Video + PNG downloaded (${formatExportByteSize(outBlob.size)})!`,
+      getExportUiText(
+        `${quality === "normal" ? "Normal" : "High Quality"} MP4 + PNG downloaded (${sizeTxt})!`,
+        `PNG फ्रेम के साथ MP4 वीडियो डाउनलोड हो गया (${sizeTxt})!`,
+      ),
       "success",
     );
   } catch (err) {
-    console.error("Client daily video export failed:", err);
-    if (statusEl) statusEl.textContent = "Downloading raw HQ MP4 video...";
-    downloadClientDailyDateReelHQ(reelId, "raw");
+    console.error("Video+PNG composite export failed:", err);
+    if (statusEl) {
+      statusEl.textContent = getExportUiText(
+        "External CORS prevented composite; downloading MP4.",
+        "कनेक्शन समस्या के कारण मूल वीडियो डाउनलोड हो रहा है।",
+      );
+    }
+    const rawUrl = videoObj.dataUrl;
+    if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
+      triggerBlobDownload(
+        new Blob([dataUrlToUint8Array(rawUrl)], {
+          type: videoObj.type || "video/mp4",
+        }),
+        outName,
+      );
+    } else {
+      window.open(rawUrl, "_blank", "noopener,noreferrer");
+    }
   }
+}
+
+async function downloadClientDailyDateReelHQ(reelId, pngSlotKey = "reel1") {
+  if (!activeClientLeaderId) return;
+  const leader = appState.leaders.find((l) => l.id === activeClientLeaderId);
+  if (!leader) return;
+  const reel = getStrictlyCurrentDateReels().find((r) => r.id === reelId);
+  if (!reel) return;
+  const isNormal = pngSlotKey === "normal";
+  const quality = isNormal ? "normal" : "hq";
+  const slotFallback = getEffectiveReelPngSlot(leader, "reel1");
+  const pngData =
+    pngSlotKey === "raw"
+      ? null
+      : isLoadedAssetValue(reel.pngOverlayDataUrl)
+        ? reel.pngOverlayDataUrl
+        : slotFallback.data;
+  const pngId =
+    pngSlotKey === "raw"
+      ? null
+      : reel.pngOverlayId || slotFallback.id;
+  const safeName = String(leader.name || `Leader_${leader.number}`).replace(
+    /[^a-z0-9]/gi,
+    "_",
+  );
+  const outName = `OSCA_${isNormal ? "Normal" : "HQ"}_${safeName}_Video_${liveTodayStr}_4x5.mp4`;
+  const statusEl = document.getElementById(`client-daily-vid-status-${reelId}`);
+  await renderOrDownloadReelWithPng({
+    videoObj: reel,
+    pngData,
+    pngId,
+    quality,
+    outName,
+    statusEl,
+  });
 }
 
 async function downloadLeaderReelSlotNormal(leaderId, slotKey = "reel1") {
@@ -4076,36 +5035,33 @@ async function downloadLeaderReelSlotNormal(leaderId, slotKey = "reel1") {
     activeClientLeaderId === leader.id || isLeaderDirectoryReadOnly;
   const eff = getEffectiveReelVideoForSlot(leader, slotKey, isClientCtx);
   const activeVideo = eff.reel;
-  if (!activeVideo || !isLoadedAssetValue(activeVideo.dataUrl)) {
-    showToast("No MP4 video uploaded for today yet.", "info");
+  if (!activeVideo) {
+    showToast(
+      getExportUiText(
+        "No MP4 video uploaded for today yet.",
+        "आज के लिए कोई MP4 वीडियो उपलब्ध नहीं है।",
+      ),
+      "info",
+    );
     return;
   }
+  const effPng = getEffectiveReelPngSlot(leader, slotKey);
   const safeName = String(leader.name || `Leader_${leader.number}`).replace(
     /[^a-z0-9]/gi,
     "_",
   );
   const outName = `OSCA_Normal_${safeName}_${slotKey}_${liveTodayStr}_4x5.mp4`;
-  const rawUrl = activeVideo.dataUrl;
-  if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
-    const bytes = dataUrlToUint8Array(rawUrl);
-    triggerBlobDownload(
-      new Blob([bytes], { type: activeVideo.type || "video/mp4" }),
-      activeVideo.name || outName,
-    );
-  } else {
-    const link = document.createElement("a");
-    link.href = rawUrl;
-    link.download = activeVideo.name || outName;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  }
-  showToast(
-    `Downloading Normal MP4: ${activeVideo.name || outName}`,
-    "success",
-  );
+  const statusEl =
+    document.getElementById(`reel-dl-status-${leader.id}-${slotKey}`) ||
+    document.getElementById(`client-reel-dl-status-${slotKey}`);
+  await renderOrDownloadReelWithPng({
+    videoObj: activeVideo,
+    pngData: effPng.data,
+    pngId: effPng.id,
+    quality: "normal",
+    outName,
+    statusEl,
+  });
 }
 
 async function downloadLeaderReelSlotHQ(leaderId, slotKey = "reel1") {
@@ -4115,31 +5071,22 @@ async function downloadLeaderReelSlotHQ(leaderId, slotKey = "reel1") {
     activeClientLeaderId === leader.id || isLeaderDirectoryReadOnly;
   const eff = getEffectiveReelVideoForSlot(leader, slotKey, isClientCtx);
   const activeVideo = eff.reel;
-  if (!activeVideo || !isLoadedAssetValue(activeVideo.dataUrl)) {
+  if (!activeVideo) {
     const ded = getLeaderReelSlotData(leader, slotKey);
     showToast(
-      ded && !isLoadedAssetValue(ded.dataUrl)
-        ? "MP4 Reel is still loading from Google Drive. Please wait."
-        : "Upload an MP4 video first in this Reel frame.",
+      getExportUiText(
+        ded && !isLoadedAssetValue(ded.dataUrl)
+          ? "MP4 Reel is still loading from Google Drive. Please wait."
+          : "Upload an MP4 video first in this Reel frame.",
+        ded && !isLoadedAssetValue(ded.dataUrl)
+          ? "MP4 वीडियो अभी लोड हो रहा है, कृपया प्रतीक्षा करें।"
+          : "इस रील फ्रेम में अभी कोई वीडियो नहीं है।",
+      ),
       "info",
     );
     return;
   }
-
-  const pngProp = getLeaderReelPngKey(slotKey);
-  let rawPng = leader[pngProp];
-  if (
-    rawPng === "__ASSET_REF__" &&
-    leader[`${pngProp}Id`] &&
-    appState.gdriveUrl
-  ) {
-    const fetched = await fetchDriveAsset(leader[`${pngProp}Id`]);
-    if (fetched) {
-      leader[pngProp] = fetched;
-      rawPng = fetched;
-    }
-  }
-  const hasPngOverlay = isLoadedAssetValue(rawPng);
+  const effPng = getEffectiveReelPngSlot(leader, slotKey);
   const safeName = String(leader.name || `Leader_${leader.number}`).replace(
     /[^a-z0-9]/gi,
     "_",
@@ -4148,68 +5095,14 @@ async function downloadLeaderReelSlotHQ(leaderId, slotKey = "reel1") {
   const statusEl =
     document.getElementById(`reel-dl-status-${leader.id}-${slotKey}`) ||
     document.getElementById(`client-reel-dl-status-${slotKey}`);
-
-  // If no PNG overlay attached, download the native uploaded High Quality MP4 file directly
-  if (!hasPngOverlay) {
-    const rawUrl = activeVideo.dataUrl;
-    if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
-      const bytes = dataUrlToUint8Array(rawUrl);
-      const blob = new Blob([bytes], { type: activeVideo.type || "video/mp4" });
-      triggerBlobDownload(blob, activeVideo.name || outName);
-    } else {
-      const link = document.createElement("a");
-      link.href = rawUrl;
-      link.download = activeVideo.name || outName;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
-    showToast(
-      `Downloading High Quality MP4: ${activeVideo.name || outName}`,
-      "success",
-    );
-    return;
-  }
-
-  // Video + PNG Overlay present: Composite into High Quality 1080x1350 MP4 (8 Mbps)
-  try {
-    if (statusEl) statusEl.textContent = "Rendering HQ 4:5 MP4 + PNG... 0%";
-    showToast(
-      "Exporting High Quality MP4 + PNG overlay (1080×1350)...",
-      "info",
-    );
-    const vidSrc = getRenderSrc(activeVideo.dataUrl);
-    const pngSrc = getRenderSrc(rawPng);
-    const outBlob = await exportBrandedReelMp4Blob(vidSrc, pngSrc, (pct) => {
-      if (statusEl)
-        statusEl.textContent = `Rendering HQ 4:5 MP4 + PNG... ${pct}%`;
-    });
-    triggerBlobDownload(outBlob, outName);
-    if (statusEl) {
-      statusEl.textContent = `Exported HQ MP4 (${formatExportByteSize(outBlob.size)})`;
-    }
-    showToast(
-      `High Quality MP4 + PNG downloaded (${formatExportByteSize(outBlob.size)})!`,
-      "success",
-    );
-  } catch (err) {
-    console.error("HQ MP4+PNG export error:", err);
-    if (statusEl)
-      statusEl.textContent =
-        "Could not composite external video; downloading raw MP4.";
-    const rawUrl = activeVideo.dataUrl;
-    if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
-      const bytes = dataUrlToUint8Array(rawUrl);
-      triggerBlobDownload(
-        new Blob([bytes], { type: activeVideo.type || "video/mp4" }),
-        outName,
-      );
-    } else {
-      window.open(rawUrl, "_blank", "noopener,noreferrer");
-    }
-  }
+  await renderOrDownloadReelWithPng({
+    videoObj: activeVideo,
+    pngData: effPng.data,
+    pngId: effPng.id,
+    quality: "hq",
+    outName,
+    statusEl,
+  });
 }
 
 async function downloadBothLeaderReelsNormal(leaderId) {
@@ -6218,8 +7111,12 @@ function getDownloadQualityLabel(scale = downloadQualityScale) {
 function syncDownloadQualityControlsUI() {
   const activeMode = normalizeQualityMode(downloadQualityScale);
   const specText = getDownloadQualityLabel(activeMode);
+  const hindiSpecText =
+    activeMode === "hq"
+      ? "हाईएस्ट क्वालिटी (Max 10 MB • 3240×4050)"
+      : "नॉर्मल क्वालिटी (1080×1350)";
   document.querySelectorAll(".admin-quality-spec").forEach((el) => {
-    el.textContent = specText;
+    el.textContent = el.id === "client-quality-spec" ? hindiSpecText : specText;
   });
   document.querySelectorAll(".quality-scale-btn").forEach((btn) => {
     const btnMode = normalizeQualityMode(btn.getAttribute("data-quality-btn"));
@@ -6242,7 +7139,14 @@ function setDownloadQualityScale(scale) {
     downloadEnhanceEnabled ? "1" : "0",
   );
   syncDownloadQualityControlsUI();
-  showToast(`Download quality set to ${getDownloadQualityLabel()}`, "info");
+  showToast(
+    activeClientLeaderId
+      ? normalized === "hq"
+        ? "डाउनलोड क्वालिटी: हाईएस्ट HD चुनी गई"
+        : "डाउनलोड क्वालिटी: नॉर्मल चुनी गई"
+      : `Download quality set to ${getDownloadQualityLabel()}`,
+    "info",
+  );
 }
 
 function toggleDownloadEnhance() {
@@ -6554,6 +7458,15 @@ function applyCanvasClarityEnhance(
 }
 
 async function renderCompositeExport(leader, slotKey, chosenPoster, opts = {}) {
+  if (
+    chosenPoster &&
+    chosenPoster.id &&
+    chosenPoster.id !== "sample_today" &&
+    (!chosenPoster.dataUrl || chosenPoster.isAssetRef) &&
+    appState.gdriveUrl
+  ) {
+    await ensurePosterOriginalLoaded(chosenPoster);
+  }
   let rawOverlay = leader[slotKey];
   if (
     rawOverlay === "__ASSET_REF__" &&
@@ -6569,7 +7482,7 @@ async function renderCompositeExport(leader, slotKey, chosenPoster, opts = {}) {
       renderSingleLeaderCard(leader.id);
     }
   }
-  const baseSrc = getRenderSrc(chosenPoster.dataUrl);
+  const baseSrc = getDisplayPosterSrc(chosenPoster);
   const overlaySrc = isLoadedAssetValue(rawOverlay)
     ? getRenderSrc(rawOverlay)
     : null;
@@ -7712,7 +8625,7 @@ function submitClientPortalPassword(event) {
   if (cooldownMs > 0) {
     const secs = Math.ceil(cooldownMs / 1000);
     if (errorEl) {
-      errorEl.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> Too many failed attempts. Locked for ${secs}s.`;
+      errorEl.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> कई गलत प्रयास हुए। कृपया ${secs} सेकंड बाद पुनः प्रयास करें।`;
       errorEl.classList.remove("hidden");
     }
     if (input) input.value = "";
@@ -7733,14 +8646,14 @@ function submitClientPortalPassword(event) {
       });
     }
     enterClientSharedView(paramLeader);
-    showToast("Leader Portal unlocked!", "success");
+    showToast("लीडर पोर्टल सफलतापूर्वक खुल गया!", "success");
   } else {
     const failRes = recordFailedPasswordAttempt(scope);
     if (errorEl) {
       errorEl.innerHTML =
         failRes.lockedMs > 0
-          ? `<i class="fa-solid fa-shield-halved mr-1"></i> Too many wrong attempts. Portal locked for ${Math.ceil(failRes.lockedMs / 1000)}s.`
-          : `<i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect portal password (${failRes.remainingAttempts} attempt(s) remaining).`;
+          ? `<i class="fa-solid fa-shield-halved mr-1"></i> कई गलत प्रयास हुए। पोर्टल ${Math.ceil(failRes.lockedMs / 1000)} सेकंड के लिए लॉक हो गया।`
+          : `<i class="fa-solid fa-circle-exclamation mr-1"></i> गलत पासवर्ड (${failRes.remainingAttempts} प्रयास शेष हैं)।`;
       errorEl.classList.remove("hidden");
     }
     if (lockCard) {
@@ -7787,20 +8700,32 @@ function lockClientPortal() {
   const params = new URLSearchParams(window.location.search);
   const leaderParam = params.get("leader") || activeClientLeaderId;
   enterClientSharedView(leaderParam);
-  showToast("Leader Portal locked cleanly.", "info");
+  showToast("लीडर पोर्टल सुरक्षित रूप से लॉक हो गया।", "info");
 }
 
 const CLIENT_FRONT_POSTER_LIMIT = 10;
 let clientPosterShowAll = false;
+let clientVisiblePosterLimit = CLIENT_FRONT_POSTER_LIMIT;
 let lastClientLeaderRenderedId = null;
 
-function selectClientTodayPoster(posterIdx) {
-  const posters = getStrictlyCurrentDatePosters();
-  if (!posters.length) return;
-  slideIndex = Math.max(
-    0,
-    Math.min(posters.length - 1, Number(posterIdx) || 0),
+async function selectClientTodayPoster(posterIdx) {
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const rawToday = (appState.postersByDate[liveTodayStr] || []).filter(
+    (p) => p && p.id && !delSet.has(p.id),
   );
+  const posters = getStrictlyCurrentDatePosters();
+  const targetPoster = rawToday[Number(posterIdx) || 0] || posters[Number(posterIdx) || 0];
+  if (!targetPoster) return;
+  if ((!targetPoster.dataUrl || targetPoster.isAssetRef) && targetPoster.id !== "sample_today" && appState.gdriveUrl) {
+    showToast("फुल HD क्वालिटी पोस्टर लोड हो रहा है...", "info");
+    await ensurePosterOriginalLoaded(targetPoster);
+  }
+  const updatedPosters = getStrictlyCurrentDatePosters();
+  const resolvedIdx = Math.max(
+    0,
+    updatedPosters.findIndex((p) => p && p.id === targetPoster.id),
+  );
+  slideIndex = resolvedIdx;
   updateAllLiveSlides();
   if (activeClientLeaderId) {
     enterClientSharedView(activeClientLeaderId, { preserveScroll: true });
@@ -7812,7 +8737,17 @@ function selectClientTodayPoster(posterIdx) {
 }
 
 function toggleClientPostersViewMore() {
-  clientPosterShowAll = !clientPosterShowAll;
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const totalCount = (appState.postersByDate[liveTodayStr] || []).filter(
+    (p) => p && p.id && !delSet.has(p.id),
+  ).length;
+  if (clientVisiblePosterLimit >= totalCount) {
+    clientVisiblePosterLimit = CLIENT_FRONT_POSTER_LIMIT;
+    clientPosterShowAll = false;
+  } else {
+    clientVisiblePosterLimit = Math.min(totalCount, clientVisiblePosterLimit + 12);
+    clientPosterShowAll = clientVisiblePosterLimit >= totalCount;
+  }
   if (activeClientLeaderId) {
     enterClientSharedView(activeClientLeaderId, { preserveScroll: true });
   }
@@ -7857,7 +8792,7 @@ function enterClientSharedView(leaderParam, options = {}) {
     if (framesEl) framesEl.innerHTML = "";
     if (gridEl) gridEl.innerHTML = "";
     document.getElementById("mode-badge").innerHTML =
-      `<i class="fa-solid fa-link-slash text-[10px]"></i> Link Disabled`;
+      `<i class="fa-solid fa-link-slash text-[10px]"></i> लिंक बंद`;
     return;
   }
 
@@ -7870,13 +8805,13 @@ function enterClientSharedView(leaderParam, options = {}) {
     const lockNameEl = document.getElementById("client-lock-leader-name");
     const lockSubEl = document.getElementById("client-lock-date-subtitle");
     if (lockNameEl) {
-      lockNameEl.textContent = leader.name || `Leader #${leader.number}`;
+      lockNameEl.textContent = leader.name || `लीडर #${leader.number}`;
     }
     if (lockSubEl) {
-      lockSubEl.textContent = `Enter password to unlock today's poster (${formatDisplayDate(liveTodayStr)}) & downloads.`;
+      lockSubEl.textContent = `आज (${formatDisplayDate(liveTodayStr)}) के पोस्टर और वीडियो खोलने के लिए पासवर्ड दर्ज करें।`;
     }
     document.getElementById("mode-badge").innerHTML =
-      `<i class="fa-solid fa-user-lock text-[10px]"></i> Locked`;
+      `<i class="fa-solid fa-user-lock text-[10px]"></i> लॉक्ड`;
     setTimeout(() => {
       const inp = document.getElementById("client-password-input");
       if (inp) inp.focus();
@@ -7896,15 +8831,15 @@ function enterClientSharedView(leaderParam, options = {}) {
   }
 
   document.getElementById("mode-badge").innerHTML =
-    `<i class="fa-solid fa-calendar-day text-[10px]"></i> Daily Portal`;
+    `<i class="fa-solid fa-calendar-day text-[10px]"></i> दैनिक पोर्टल`;
   const slotBadgeEl = document.getElementById("client-slot-badge");
   if (slotBadgeEl) slotBadgeEl.textContent = `#${leader.number}`;
   const securityPillEl = document.getElementById("client-security-pill");
   if (securityPillEl) {
     const hasPw = Boolean(getExpectedLeaderPasswordHash(leader));
     securityPillEl.innerHTML = hasPw
-      ? `<i class="fa-solid fa-shield-halved text-emerald-400 mr-1"></i> Protected`
-      : `<i class="fa-solid fa-calendar-check text-emerald-400 mr-1"></i> Today Only`;
+      ? `<i class="fa-solid fa-shield-halved text-emerald-400 mr-1"></i> सुरक्षित`
+      : `<i class="fa-solid fa-calendar-check text-emerald-400 mr-1"></i> केवल आज के लिए`;
   }
   const pkgPillEl = document.getElementById("client-leader-package-pill");
   if (pkgPillEl) {
@@ -7947,22 +8882,31 @@ function enterClientSharedView(leaderParam, options = {}) {
     "client-daily-videos-count",
   );
 
+  let hasReelsToShow = false;
+  let todayDailyReels = [];
   if (clientReelSection && clientReelsContainer) {
     const slotDefs = [
-      { key: "reel1", label: "MP4 Reel 1 (4:5 Size)" },
-      { key: "reel2", label: "MP4 Reel 2 (4:5 Size)" },
+      { key: "reel1", label: "MP4 रील 1 (4:5)" },
+      { key: "reel2", label: "MP4 रील 2 (4:5)" },
     ];
     const availableSlots = slotDefs.filter((s) => {
       const eff = getEffectiveReelVideoForSlot(leader, s.key, true);
+      const ded = getLeaderReelSlotData(leader, s.key);
+      const videoPending = Boolean(ded && (ded.isAssetRef || ded.dataUrl === "__ASSET_REF__"));
       const pngReady = isLoadedAssetValue(leader[getLeaderReelPngKey(s.key)]);
-      return Boolean(eff.reel || pngReady);
+      return Boolean(eff.reel || videoPending || pngReady);
     });
     const hasPlayableSlotVideos = slotDefs.some((s) =>
       Boolean(getEffectiveReelVideoForSlot(leader, s.key, true).reel),
     );
-    const todayDailyReels = getStrictlyCurrentDateReels();
+    const delSetR = new Set(appState.deletedAssetIds || []);
+    const rawDailyTodayReels = ((appState.reelsByDate && appState.reelsByDate[liveTodayStr]) || []).filter(
+      (r) => r && r.id && !delSetR.has(r.id),
+    );
+    todayDailyReels = getStrictlyCurrentDateReels();
+    hasReelsToShow = availableSlots.length > 0 || rawDailyTodayReels.length > 0;
 
-    if (availableSlots.length > 0 || todayDailyReels.length > 0) {
+    if (hasReelsToShow) {
       if (clientReelDownloadBothBtn) {
         clientReelDownloadBothBtn.classList.toggle(
           "hidden",
@@ -7974,19 +8918,23 @@ function enterClientSharedView(leaderParam, options = {}) {
         clientReelsContainer.innerHTML = slotDefs
           .map(({ key, label }) => {
             const eff = getEffectiveReelVideoForSlot(leader, key, true);
+            const ded = getLeaderReelSlotData(leader, key);
             const vObj = eff.reel;
+            const vPending = Boolean(
+              !vObj && ded && (ded.isAssetRef || ded.isLocalAsset || ded.dataUrl === "__ASSET_REF__"),
+            );
             const vReady = Boolean(vObj && isLoadedAssetValue(vObj.dataUrl));
             const vSrc = vReady ? getRenderSrc(vObj.dataUrl) : "";
-            const pngProp = getLeaderReelPngKey(key);
-            const pngReady = isLoadedAssetValue(leader[pngProp]);
-            const pngSrc = pngReady ? getRenderSrc(leader[pngProp]) : "";
+            const effPng = getEffectiveReelPngSlot(leader, key);
+            const pngReady = isLoadedAssetValue(effPng.data);
+            const pngSrc = pngReady ? getRenderSrc(effPng.data) : "";
 
             return `
               <div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col">
                 <div class="flex items-center justify-between mb-3 gap-2">
                   <span class="font-display font-bold text-sm text-white">${label}</span>
                   <span class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
-                    ${vReady && pngReady ? "MP4 + PNG" : vReady ? "4:5 MP4" : "PNG Ready"}
+                    ${vReady && pngReady ? "MP4 + PNG तैयार" : vReady ? "4:5 MP4 तैयार" : vPending ? "लोड हो रहा है..." : "PNG तैयार"}
                   </span>
                 </div>
                 <div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner">
@@ -7994,29 +8942,30 @@ function enterClientSharedView(leaderParam, options = {}) {
                     vReady
                       ? `<video id="client-reel-video-${key}" src="${vSrc}" controls playsinline loop preload="metadata" class="w-full h-full object-cover z-0"></video>`
                       : `<div class="w-full h-full flex flex-col items-center justify-center p-4 text-center text-slate-400">
-                           <i class="fa-solid fa-film text-2xl mb-2 text-cyan-400/50"></i>
-                           <span class="text-xs font-bold">${label} Empty</span>
+                           <i class="fa-solid ${vPending ? "fa-spinner fa-spin text-cyan-400" : "fa-film text-cyan-400/50"} text-2xl mb-2"></i>
+                           <span class="text-xs font-bold">${vPending ? "MP4 वीडियो तेज़ी से लोड हो रहा है..." : `${label} खाली है`}</span>
                          </div>`
                   }
                   ${
                     pngReady
-                      ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${pngProp}')" alt="${label} PNG" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+                      ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${effPng.prop}')" alt="${label} PNG" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
                       : ""
                   }
                 </div>
                 <div class="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onclick="downloadLeaderReelSlotNormal('${leader.id}', '${key}')"
                     class="app-tap py-2.5 px-3 rounded-xl ${vReady ? "bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-download text-cyan-400"></i> Normal MP4
+                    <i class="fa-solid fa-download text-cyan-400"></i>
+                    <span>${pngReady ? "नॉर्मल (Video+PNG)" : "नॉर्मल MP4"}</span>
                   </button>
                   <button type="button" onclick="downloadLeaderReelSlotHQ('${leader.id}', '${key}')"
                     class="app-tap py-2.5 px-3 rounded-xl ${vReady ? "bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold shadow-xs" : "bg-slate-900 text-slate-500 border border-slate-800 font-semibold"} text-xs transition flex items-center justify-center gap-1.5">
                     <i class="fa-solid fa-gem"></i>
-                    <span>${pngReady && vReady ? "Highest (Video+PNG)" : "Highest MP4"}</span>
+                    <span>${pngReady ? "हाईएस्ट (Video+PNG)" : "हाईएस्ट MP4"}</span>
                   </button>
                 </div>
                 <p id="client-reel-dl-status-${key}" class="text-[11px] text-slate-400 text-center mt-1.5 truncate">
-                  ${vReady ? escapeHtml(vObj.name || "4:5 High Quality MP4") : "Upload pending by Studio"}
+                  ${vReady ? escapeHtml(vObj.name || "4:5 HD MP4 वीडियो") : vPending ? "वीडियो लोड हो रहा है..." : "स्टूडियो द्वारा अपलोड प्रतीक्षारत"}
                 </p>
               </div>
             `;
@@ -8028,43 +8977,56 @@ function enterClientSharedView(leaderParam, options = {}) {
       }
 
       if (dailyVideosBlock && dailyVideosContainer) {
-        if (todayDailyReels.length > 0) {
+        if (rawDailyTodayReels.length > 0) {
           dailyVideosBlock.classList.remove("hidden");
           if (dailyVideosCountEl) {
-            dailyVideosCountEl.textContent = `${todayDailyReels.length} Video(s) for ${formatDisplayDate(liveTodayStr)}`;
+            dailyVideosCountEl.textContent = `आज (${formatDisplayDate(liveTodayStr)}) के ${rawDailyTodayReels.length} वीडियो`;
           }
-          const hasR1Png = isLoadedAssetValue(leader.reel1Png);
-          const r1PngSrc = hasR1Png ? getRenderSrc(leader.reel1Png) : "";
-          dailyVideosContainer.innerHTML = todayDailyReels
-            .map(
-              (vr, vIdx) => `
+          const slot1Fallback = getEffectiveReelPngSlot(leader, "reel1");
+          dailyVideosContainer.innerHTML = rawDailyTodayReels
+            .map((vr, vIdx) => {
+              const vReady = isLoadedAssetValue(vr.dataUrl);
+              const pngData = isLoadedAssetValue(vr.pngOverlayDataUrl)
+                ? vr.pngOverlayDataUrl
+                : slot1Fallback.data;
+              const hasOverlay = isLoadedAssetValue(pngData);
+              const overlaySrc = hasOverlay ? getRenderSrc(pngData) : "";
+              const overlayAltProp = isLoadedAssetValue(vr.pngOverlayDataUrl)
+                ? "reel1Png"
+                : slot1Fallback.prop;
+              return `
                 <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-3 flex flex-col gap-2">
                   <div class="flex items-center justify-between text-xs font-bold text-slate-200">
-                    <span>Video #${vIdx + 1} (4:5 MP4)</span>
+                    <span>वीडियो #${vIdx + 1} (4:5 MP4)</span>
                     <span class="text-emerald-300">${formatDisplayDate(liveTodayStr)}</span>
                   </div>
                   <div class="relative w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-800">
-                    <video src="${getRenderSrc(vr.dataUrl)}" controls playsinline loop preload="metadata" class="w-full h-full object-cover z-0"></video>
-                    ${hasR1Png ? `<img src="${r1PngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'reel1Png')" alt="Video PNG Overlay" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
-                  </div>
-                  <div class="grid ${hasR1Png ? "grid-cols-2" : "grid-cols-1"} gap-1.5">
-                    <button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'raw')" class="app-tap py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1">
-                      <i class="fa-solid fa-download text-cyan-400"></i> Normal MP4
-                    </button>
                     ${
-                      hasR1Png
-                        ? `<button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'reel1')" class="app-tap py-2 px-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[11px] font-extrabold transition flex items-center justify-center gap-1">
-                             <i class="fa-solid fa-gem"></i> Highest (Video+PNG)
-                           </button>`
-                        : ""
+                      vReady
+                        ? `<video src="${getRenderSrc(vr.dataUrl)}" controls playsinline loop preload="metadata" class="w-full h-full object-cover z-0"></video>`
+                        : `<div class="w-full h-full flex flex-col items-center justify-center p-3 text-center text-slate-400">
+                             <i class="fa-solid fa-spinner fa-spin text-xl text-cyan-400 mb-1.5"></i>
+                             <span class="text-[11px] font-bold">वीडियो लोड हो रहा है...</span>
+                           </div>`
                     }
+                    ${hasOverlay ? `<img src="${overlaySrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${overlayAltProp}')" alt="वीडियो PNG ओवरले" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+                  </div>
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'normal')" class="app-tap py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1">
+                      <i class="fa-solid fa-download text-cyan-400"></i>
+                      <span>${hasOverlay ? "नॉर्मल (Video+PNG)" : "नॉर्मल MP4"}</span>
+                    </button>
+                    <button type="button" onclick="downloadClientDailyDateReelHQ('${vr.id}', 'reel1')" class="app-tap py-2 px-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[11px] font-extrabold transition flex items-center justify-center gap-1">
+                      <i class="fa-solid fa-gem"></i>
+                      <span>${hasOverlay ? "हाईएस्ट (Video+PNG)" : "हाईएस्ट MP4"}</span>
+                    </button>
                   </div>
                   <p id="client-daily-vid-status-${vr.id}" class="text-[10px] text-slate-400 truncate text-center">
                     ${escapeHtml(vr.name || "Today_4x5_Reel.mp4")}
                   </p>
                 </div>
-              `,
-            )
+              `;
+            })
             .join("");
         } else {
           dailyVideosBlock.classList.add("hidden");
@@ -8073,7 +9035,7 @@ function enterClientSharedView(leaderParam, options = {}) {
       }
 
       if (clientReelMeta) {
-        clientReelMeta.textContent = `${availableSlots.length} reel frame(s) & ${todayDailyReels.length} daily video(s) ready for ${formatDisplayDate(liveTodayStr)} (1080×1350 MP4)`;
+        clientReelMeta.textContent = `${availableSlots.length} रील फ्रेम व ${rawDailyTodayReels.length} दैनिक वीडियो (${formatDisplayDate(liveTodayStr)} • 1080×1350 MP4)`;
       }
       clientReelSection.classList.remove("hidden");
     } else {
@@ -8086,35 +9048,55 @@ function enterClientSharedView(leaderParam, options = {}) {
     }
   }
 
+  const delSetClient = new Set(appState.deletedAssetIds || []);
+  const allTodayPosters = (appState.postersByDate[liveTodayStr] || []).filter(
+    (p) => p && p.id && !delSetClient.has(p.id),
+  );
+  const hasRealTodayPosters = allTodayPosters.length > 0;
+  const hasLeaderPosterFrames =
+    isLoadedAssetValue(leader.png1) ||
+    isLoadedAssetValue(leader.png2) ||
+    Boolean(leader.png1Id || leader.png2Id);
+  const showPosterFramesArea = hasRealTodayPosters || hasLeaderPosterFrames || !hasReelsToShow;
+
+  const clientQualityBar = document.getElementById("client-quality-bar");
+  if (clientQualityBar) {
+    clientQualityBar.classList.toggle("hidden", !showPosterFramesArea);
+  }
+  if (framesEl) {
+    framesEl.classList.toggle("hidden", !showPosterFramesArea);
+  }
+
   const todaysPosters = getStrictlyCurrentDatePosters();
   const activePoster = todaysPosters[slideIndex % todaysPosters.length];
   const activePosterSrc = getRenderSrc(activePoster.dataUrl);
   const navHiddenClass = todaysPosters.length > 1 ? "" : "hidden";
 
-  document.getElementById("client-frames-container").innerHTML = [
-    "png1",
-    "png2",
-  ]
-    .map((slotKey, idx) => {
-      const pngData = leader[slotKey];
-      const pngId = leader[`${slotKey}Id`];
-      const pngReady = isLoadedAssetValue(pngData);
-      const pngPending =
-        !pngReady &&
-        (pngData === "__ASSET_REF__" ||
-          pngData === "__LOCAL_ASSET__" ||
-          Boolean(pngId && !(appState.deletedAssetIds || []).includes(pngId)));
-      const pngSrc = pngReady ? getRenderSrc(pngData) : "";
-      return `
+  if (showPosterFramesArea) {
+    document.getElementById("client-frames-container").innerHTML = [
+      "png1",
+      "png2",
+    ]
+      .map((slotKey, idx) => {
+        const pngData = leader[slotKey];
+        const pngId = leader[`${slotKey}Id`];
+        const pngReady = isLoadedAssetValue(pngData);
+        const pngPending =
+          !pngReady &&
+          (pngData === "__ASSET_REF__" ||
+            pngData === "__LOCAL_ASSET__" ||
+            Boolean(pngId && !(appState.deletedAssetIds || []).includes(pngId)));
+        const pngSrc = pngReady ? getRenderSrc(pngData) : "";
+        return `
       <div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col">
         <div class="flex items-center justify-between mb-3 gap-2">
           <span class="font-display font-bold text-sm text-white flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
-            PNG Frame ${idx + 1}
+            PNG फ्रेम ${idx + 1}
           </span>
           <div class="flex items-center gap-1.5">
             <span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold">
-              ${pngReady ? "Frame Ready" : pngPending ? "Loading PNG..." : "No Frame"}
+              ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"}
             </span>
             <span class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
               ${(slideIndex % todaysPosters.length) + 1}/${todaysPosters.length}
@@ -8123,13 +9105,13 @@ function enterClientSharedView(leaderParam, options = {}) {
         </div>
 
         <div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner">
-          <img src="${activePosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />
+          <img src="${activePosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />
           ${
             pngReady
-              ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="Leader Frame" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+              ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
               : pngPending
                 ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2 text-center border border-sky-400/30">
-                     <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading PNG Frame ${idx + 1} from Drive...</p>
+                     <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> PNG फ्रेम ${idx + 1} लोड हो रहा है...</p>
                    </div>`
                 : ""
           }
@@ -8144,51 +9126,55 @@ function enterClientSharedView(leaderParam, options = {}) {
         <div class="mt-3 grid grid-cols-2 gap-2">
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })"
             class="app-tap py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5">
-            <i class="fa-solid fa-download text-cyan-400"></i> Download Normal
+            <i class="fa-solid fa-download text-cyan-400"></i> डाउनलोड नॉर्मल
           </button>
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })"
             class="app-tap py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 shadow">
-            <i class="fa-solid fa-gem"></i> Download Highest
+            <i class="fa-solid fa-gem"></i> डाउनलोड हाईएस्ट
           </button>
         </div>
       </div>
     `;
-    })
-    .join("");
+      })
+      .join("");
+  } else {
+    framesEl.innerHTML = "";
+  }
 
   const allSection = document.getElementById("client-all-today-section");
   const allGrid = document.getElementById("client-all-today-grid");
   const viewMoreWrap = document.getElementById("client-posters-view-more-wrap");
   const viewMoreBtn = document.getElementById("client-posters-view-more-btn");
   const subTextEl = document.getElementById("client-posters-subtext");
-  const readyPosters = todaysPosters.filter(
-    (p) => p && p.id !== "sample_today" && p.dataUrl && !p.isAssetRef,
-  );
-  if (readyPosters.length > 0) {
+  const readyPosters = allTodayPosters.filter((p) => Boolean(getDisplayPosterSrc(p)));
+  if (allTodayPosters.length > 0) {
     allSection.classList.remove("hidden");
-    const activeIdx = slideIndex % todaysPosters.length;
-    const totalCount = readyPosters.length;
+    const activePosterObj = todaysPosters[slideIndex % todaysPosters.length];
+    const activePosterId = activePosterObj ? activePosterObj.id : "";
+    const totalCount = allTodayPosters.length;
+    const effectiveLimit = clientPosterShowAll ? totalCount : clientVisiblePosterLimit;
     const hasMore = totalCount > CLIENT_FRONT_POSTER_LIMIT;
-    const visiblePosters = clientPosterShowAll
-      ? readyPosters
-      : readyPosters.slice(0, CLIENT_FRONT_POSTER_LIMIT);
+    const visiblePosters = allTodayPosters.slice(0, effectiveLimit);
+    const missingClientThumbs = [];
+
     document.getElementById("client-today-count-pill").textContent =
-      hasMore && !clientPosterShowAll
-        ? `Showing ${visiblePosters.length} of ${totalCount} Today`
-        : `${totalCount} Poster(s) Today`;
+      visiblePosters.length < totalCount
+        ? `${totalCount} में से ${visiblePosters.length} पोस्टर`
+        : `आज के ${totalCount} पोस्टर`;
     if (subTextEl) {
       subTextEl.textContent =
-        hasMore && !clientPosterShowAll
-          ? `Showing 10 posters for ${formatDisplayDate(liveTodayStr)}. Click "View More" to see all ${totalCount} posters.`
-          : `Strictly ${formatDisplayDate(liveTodayStr)} posters. Tap any poster to preview on Frame 1 & Frame 2 above or download.`;
+        visiblePosters.length < totalCount
+          ? `आज (${formatDisplayDate(liveTodayStr)}) के ${visiblePosters.length} पोस्टर दिख रहे हैं। और देखने के लिए "और पोस्टर देखें" दबाएं।`
+          : `केवल आज (${formatDisplayDate(liveTodayStr)}) के पोस्टर। ऊपर फ्रेम पर देखने या डाउनलोड करने के लिए किसी भी पोस्टर पर टैप करें।`;
     }
     if (viewMoreWrap && viewMoreBtn) {
       if (hasMore) {
-        const remaining = totalCount - CLIENT_FRONT_POSTER_LIMIT;
+        const remaining = totalCount - visiblePosters.length;
         viewMoreWrap.classList.remove("hidden");
-        viewMoreBtn.innerHTML = clientPosterShowAll
-          ? `<i class="fa-solid fa-chevron-up"></i> <span>Show Less (Top 10 Posters)</span>`
-          : `<i class="fa-solid fa-images"></i> <span>View More Posters (+${remaining} More)</span>`;
+        viewMoreBtn.innerHTML =
+          remaining <= 0
+            ? `<i class="fa-solid fa-chevron-up"></i> <span>कम पोस्टर दिखाएं (शीर्ष 10)</span>`
+            : `<i class="fa-solid fa-images"></i> <span>अगले ${Math.min(12, remaining)} पोस्टर देखें (+${remaining} और)</span>`;
       } else {
         viewMoreWrap.classList.add("hidden");
       }
@@ -8197,17 +9183,24 @@ function enterClientSharedView(leaderParam, options = {}) {
       ? getRenderSrc(leader.png1)
       : "";
     allGrid.innerHTML = visiblePosters
-      .map(
-        (p, pIdx) => `
-      <div class="rounded-xl border ${pIdx === activeIdx ? "border-cyan-400 ring-1 ring-cyan-400/50 bg-slate-900" : "border-slate-800 bg-slate-900/75"} p-2 flex flex-col gap-2 transition">
+      .map((p, pIdx) => {
+        const dispSrc = getDisplayPosterSrc(p);
+        if (!dispSrc && appState.gdriveUrl) missingClientThumbs.push(p);
+        const isCurrent = p.id === activePosterId;
+        return `
+      <div class="photo-grid-card rounded-xl border ${isCurrent ? "border-cyan-400 ring-1 ring-cyan-400/50 bg-slate-900" : "border-slate-800 bg-slate-900/75"} p-2 flex flex-col gap-2 transition">
         <div class="flex items-center justify-between text-[11px] font-bold text-slate-200">
           <span>#${pIdx + 1}</span>
           <span class="text-cyan-300 text-[10px]">${formatDisplayDate(liveTodayStr)}</span>
         </div>
-        <button type="button" onclick="selectClientTodayPoster(${pIdx})" title="Preview Poster #${pIdx + 1} on Frames"
+        <button type="button" onclick="selectClientTodayPoster(${pIdx})" title="फ्रेम पर पोस्टर #${pIdx + 1} देखें"
           class="relative w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 hover:border-cyan-400 transition block text-left">
-          <img src="${getRenderSrc(p.dataUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Poster ${pIdx + 1}" class="w-full h-full object-cover" />
-          ${frame1Src ? `<img src="${frame1Src}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'png1')" alt="Frame 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+          ${
+            dispSrc
+              ? `<img src="${dispSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="पोस्टर ${pIdx + 1}" class="w-full h-full object-cover" />`
+              : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse">लोड हो रहा है...</div>`
+          }
+          ${frame1Src ? `<img src="${frame1Src}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'png1')" alt="फ्रेम 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
         </button>
         <div class="grid grid-cols-3 gap-1">
           <button type="button" onclick="downloadCompositeHD('${leader.id}', 'png1', ${pIdx})"
@@ -8220,13 +9213,21 @@ function enterClientSharedView(leaderParam, options = {}) {
           </button>
           <button type="button" onclick="downloadBothLeaderFramesHD('${leader.id}', ${pIdx})"
             class="app-tap py-1.5 px-1 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[10px] font-extrabold transition">
-            Both
+            दोनों
           </button>
         </div>
       </div>
-    `,
-      )
+    `;
+      })
       .join("");
+
+    if (missingClientThumbs.length > 0 && appState.gdriveUrl) {
+      hydrateVisiblePosterThumbnails(missingClientThumbs, () => {
+        if (activeClientLeaderId === leader.id) {
+          enterClientSharedView(leader.id, { preserveScroll: true });
+        }
+      });
+    }
   } else {
     allSection.classList.add("hidden");
     if (viewMoreWrap) viewMoreWrap.classList.add("hidden");
@@ -8235,25 +9236,29 @@ function enterClientSharedView(leaderParam, options = {}) {
   const oscaStatusEl = document.getElementById("client-extra-posters-status");
   if (oscaStatusEl) {
     const rawToday = appState.postersByDate[liveTodayStr] || [];
-    const pendingCount = rawToday.filter((p) => p && p.isAssetRef).length;
+    const pendingCount = rawToday.filter((p) => p && !getDisplayPosterSrc(p)).length;
     oscaStatusEl.textContent =
       pendingCount > 0
-        ? `1st poster ready • Loading ${pendingCount} more poster(s) in background...`
-        : "Download Frame 1 + Frame 2 HD PNG together";
+        ? `पहला पोस्टर तैयार • बाकी ${Math.min(10, pendingCount)} थंबनेल लोड हो रहे हैं`
+        : "फ्रेम 1 + फ्रेम 2 HD PNG एक साथ डाउनलोड करें";
   }
 
-  // Update Top Live Content Stats Strip
+  // Update Top Live Content Stats Strip (Hindi)
   const statPostersEl = document.getElementById("client-stat-posters");
   if (statPostersEl) {
-    statPostersEl.textContent = `${readyPosters.length} Ready`;
+    statPostersEl.textContent = `${allTodayPosters.length || readyPosters.length} तैयार`;
   }
   const statVideosEl = document.getElementById("client-stat-videos");
   if (statVideosEl) {
-    const dedicatedCount = ["reel1", "reel2"].filter(
-      (k) => getEffectiveReelVideoForSlot(leader, k, true).source === "leader",
+    const dedicatedCount = ["reel1", "reel2"].filter((k) => {
+      const ded = getLeaderReelSlotData(leader, k);
+      return Boolean(getEffectiveReelVideoForSlot(leader, k, true).source === "leader" || (ded && ded.id));
+    }).length;
+    const rawDailyCount = ((appState.reelsByDate && appState.reelsByDate[liveTodayStr]) || []).filter(
+      (r) => r && r.id && !delSetClient.has(r.id),
     ).length;
-    const sVideoCount = dedicatedCount + getStrictlyCurrentDateReels().length;
-    statVideosEl.textContent = `${sVideoCount} Ready`;
+    const sVideoCount = dedicatedCount + rawDailyCount;
+    statVideosEl.textContent = `${sVideoCount} तैयार`;
   }
   const statFramesEl = document.getElementById("client-stat-frames");
   if (statFramesEl) {
@@ -8262,10 +9267,10 @@ function enterClientSharedView(leaderParam, options = {}) {
       (isLoadedAssetValue(leader.png2) ? 1 : 0);
     statFramesEl.textContent =
       readyFrameCount === 2
-        ? "2/2 Ready"
+        ? "2/2 तैयार"
         : readyFrameCount === 1
-          ? "1/2 Ready"
-          : "Pending";
+          ? "1/2 तैयार"
+          : "प्रतीक्षारत";
   }
   syncAutoSlideButtonsUI();
   syncDownloadQualityControlsUI();
@@ -8548,12 +9553,18 @@ function buildCompactStatePayload(forceUploadAll = false) {
             (forceUploadAll || !syncedAssetIds.has(p.id)) &&
             !seenUploadIds.has(p.id)
           ) {
-            targetQueue.push({ assetId: p.id, dataUrl: p.dataUrl });
+            targetQueue.push({
+              assetId: p.id,
+              dataUrl: p.dataUrl,
+              thumbDataUrl:
+                p.thumbDataUrl || thumbMemoryCache.get(p.id) || "",
+            });
             seenUploadIds.add(p.id);
           }
           return {
             id: p.id,
             name: p.name,
+            dateKey: p.dateKey || dateKey,
             uploadedAt: p.uploadedAt || Date.now(),
             isAssetRef: true,
           };
@@ -8569,6 +9580,21 @@ function buildCompactStatePayload(forceUploadAll = false) {
     const rList = (appState.reelsByDate[dateKey] || [])
       .filter((r) => r && r.id && !delSet.has(r.id))
       .map((r) => {
+        let ovId = r.pngOverlayId || null;
+        if (
+          r &&
+          r.pngOverlayDataUrl &&
+          r.pngOverlayDataUrl.startsWith("data:")
+        ) {
+          ovId = ovId || `rPng_${r.id}`;
+          if (
+            (forceUploadAll || !syncedAssetIds.has(ovId)) &&
+            !seenUploadIds.has(ovId)
+          ) {
+            targetQueue.push({ assetId: ovId, dataUrl: r.pngOverlayDataUrl });
+            seenUploadIds.add(ovId);
+          }
+        }
         if (
           r &&
           r.dataUrl &&
@@ -8591,10 +9617,14 @@ function buildCompactStatePayload(forceUploadAll = false) {
             size: r.size || 0,
             dateKey: r.dateKey || dateKey,
             uploadedAt: r.uploadedAt || Date.now(),
+            pngOverlayId: ovId,
+            pngOverlayDataUrl: ovId ? "__ASSET_REF__" : r.pngOverlayDataUrl || null,
             isAssetRef: true,
           };
         }
-        return r;
+        return ovId && r.pngOverlayDataUrl && r.pngOverlayDataUrl.startsWith("data:")
+          ? { ...r, pngOverlayId: ovId, pngOverlayDataUrl: "__ASSET_REF__" }
+          : r;
       });
     if (rList.length > 0) compactReelsByDate[dateKey] = rList;
   });
@@ -8793,7 +9823,7 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
 
     // Fast metadata-only merge first so saveBatch can combine state cleanly
     const remoteState = await fetchJsonWithTimeout(
-      `${appState.gdriveUrl}?action=getState&t=${Date.now()}`,
+      `${appState.gdriveUrl}?action=getState&metaOnly=1&t=${Date.now()}`,
       { cache: "no-store" },
       12000,
     );
@@ -9150,13 +10180,266 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
 }
 
 async function fetchDriveAsset(assetId) {
-  if (!appState.gdriveUrl || !assetId) return null;
-  const data = await fetchJsonWithTimeout(
-    `${appState.gdriveUrl}?action=getAsset&id=${encodeURIComponent(assetId)}&t=${Date.now()}`,
-    { cache: "no-store" },
-    15000,
+  if (!assetId) return null;
+  if (assetMemoryCache.has(assetId)) return assetMemoryCache.get(assetId);
+  const idbVal = await readSingleAssetFromIDB(assetId);
+  if (idbVal) {
+    assetMemoryCache.set(assetId, idbVal);
+    return idbVal;
+  }
+  if (!appState.gdriveUrl) return null;
+  const inflightKey = `full:${assetId}`;
+  if (inFlightAssetPromises.has(inflightKey)) {
+    return await inFlightAssetPromises.get(inflightKey);
+  }
+  const p = (async () => {
+    try {
+      const data = await fetchJsonWithTimeout(
+        `${appState.gdriveUrl}?action=getAsset&id=${encodeURIComponent(assetId)}&t=${Date.now()}`,
+        { cache: "no-store" },
+        15000,
+      );
+      if (data && data.dataUrl) {
+        assetMemoryCache.set(assetId, data.dataUrl);
+        writeSingleAssetToIDB(assetId, data.dataUrl);
+        return data.dataUrl;
+      }
+      return null;
+    } finally {
+      inFlightAssetPromises.delete(inflightKey);
+    }
+  })();
+  inFlightAssetPromises.set(inflightKey, p);
+  return await p;
+}
+
+async function fetchDriveAssetThumb(assetId) {
+  if (!assetId) return null;
+  if (assetMemoryCache.has(assetId)) return assetMemoryCache.get(assetId);
+  if (thumbMemoryCache.has(assetId)) return thumbMemoryCache.get(assetId);
+  const idbThumb = await readSingleAssetFromIDB(`thm_${assetId}`);
+  if (idbThumb) {
+    thumbMemoryCache.set(assetId, idbThumb);
+    return idbThumb;
+  }
+  const idbFull = await readSingleAssetFromIDB(assetId);
+  if (idbFull) {
+    assetMemoryCache.set(assetId, idbFull);
+    return idbFull;
+  }
+  if (!appState.gdriveUrl) return null;
+  const inflightKey = `thm:${assetId}`;
+  if (inFlightAssetPromises.has(inflightKey)) {
+    return await inFlightAssetPromises.get(inflightKey);
+  }
+  const p = (async () => {
+    try {
+      const actionName = remoteApiVersion >= 3 ? "getAssetThumb" : "getAsset";
+      const data = await fetchJsonWithTimeout(
+        `${appState.gdriveUrl}?action=${actionName}&id=${encodeURIComponent(assetId)}&t=${Date.now()}`,
+        { cache: "no-store" },
+        12000,
+      );
+      if (data && data.dataUrl) {
+        if (data.isThumb) {
+          thumbMemoryCache.set(assetId, data.dataUrl);
+          writeSingleAssetToIDB(`thm_${assetId}`, data.dataUrl);
+        } else {
+          assetMemoryCache.set(assetId, data.dataUrl);
+          writeSingleAssetToIDB(assetId, data.dataUrl);
+        }
+        return data.dataUrl;
+      }
+      return null;
+    } finally {
+      inFlightAssetPromises.delete(inflightKey);
+    }
+  })();
+  inFlightAssetPromises.set(inflightKey, p);
+  return await p;
+}
+
+async function hydrateVisiblePosterThumbnails(postersList, onBatchUpdate) {
+  if (!appState.gdriveUrl || !Array.isArray(postersList) || postersList.length === 0) {
+    return;
+  }
+  const queue = postersList.filter(
+    (p) => p && p.id && !getDisplayPosterSrc(p),
   );
-  return data && data.dataUrl ? data.dataUrl : null;
+  if (!queue.length) return;
+  const results = await runWithConcurrency(
+    queue,
+    DOWNLOAD_CONCURRENCY,
+    async (poster) => {
+      const url = await fetchDriveAssetThumb(poster.id);
+      if (!url) return false;
+      if (thumbMemoryCache.get(poster.id) === url && !assetMemoryCache.has(poster.id)) {
+        poster.thumbDataUrl = url;
+      } else {
+        poster.dataUrl = url;
+        delete poster.isAssetRef;
+      }
+      syncedAssetIds.add(poster.id);
+      return true;
+    },
+  );
+  if (results.some(Boolean)) {
+    saveStateToDB();
+    updateAllLiveSlides();
+    if (typeof onBatchUpdate === "function") onBatchUpdate();
+  }
+}
+
+async function loadDateStateFromDrive(
+  dateStr,
+  offset = 0,
+  limit = DATE_GALLERY_PAGE_SIZE,
+) {
+  if (!appState.gdriveUrl || !dateStr) return false;
+  if (remoteApiVersion < 3) {
+    const existingList = (appState.postersByDate[dateStr] || []).slice(
+      offset,
+      offset + limit,
+    );
+    await hydrateVisiblePosterThumbnails(existingList, () => {
+      if (appState.selectedDate === dateStr) renderActiveDatePosters();
+      renderSavedLibrary();
+    });
+    return true;
+  }
+  const pageKey = `${dateStr}:${offset}:${limit}`;
+  if (loadedDatePages.has(pageKey)) {
+    const slice = (appState.postersByDate[dateStr] || []).slice(
+      offset,
+      offset + limit,
+    );
+    await hydrateVisiblePosterThumbnails(slice, () => {
+      if (appState.selectedDate === dateStr) renderActiveDatePosters();
+    });
+    return true;
+  }
+  loadedDatePages.add(pageKey);
+  activeDateFetchSet.add(dateStr);
+  try {
+    const url = `${appState.gdriveUrl}?action=getDateState&date=${encodeURIComponent(dateStr)}&offset=${offset}&limit=${limit}&t=${Date.now()}`;
+    const data = await fetchJsonWithTimeout(url, { cache: "no-store" }, 12000);
+    if (!data || data.error) {
+      loadedDatePages.delete(pageKey);
+      return false;
+    }
+    if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+    const delSet = new Set(appState.deletedAssetIds || []);
+    const existing = appState.postersByDate[dateStr] || [];
+    const byId = new Map(existing.filter((x) => x && x.id).map((x) => [x.id, x]));
+    const remotePosters = Array.isArray(data.posters) ? data.posters : [];
+
+    remotePosters.forEach((rp) => {
+      if (!rp || !rp.id || delSet.has(rp.id)) return;
+      const thumbVal = rp.thumbDataUrl || rp.thumbUrl || "";
+      const cur = byId.get(rp.id);
+      if (cur) {
+        if (thumbVal && !cur.thumbDataUrl) {
+          cur.thumbDataUrl = thumbVal;
+          thumbMemoryCache.set(rp.id, thumbVal);
+          writeSingleAssetToIDB(`thm_${rp.id}`, thumbVal);
+        }
+        if (rp.dataUrl && (!cur.dataUrl || cur.isAssetRef)) {
+          cur.dataUrl = rp.dataUrl;
+          delete cur.isAssetRef;
+          assetMemoryCache.set(rp.id, rp.dataUrl);
+          writeSingleAssetToIDB(rp.id, rp.dataUrl);
+        }
+      } else {
+        const entry = {
+          id: rp.id,
+          name: rp.name || "Poster",
+          dateKey: rp.dateKey || dateStr,
+          uploadedAt: rp.uploadedAt || Date.now(),
+          thumbDataUrl: thumbVal || undefined,
+          dataUrl: rp.dataUrl || undefined,
+          isAssetRef: rp.dataUrl ? undefined : true,
+        };
+        if (entry.thumbDataUrl) thumbMemoryCache.set(entry.id, entry.thumbDataUrl);
+        if (entry.dataUrl) assetMemoryCache.set(entry.id, entry.dataUrl);
+        existing.push(entry);
+        byId.set(entry.id, entry);
+      }
+    });
+    if (existing.length > 0) appState.postersByDate[dateStr] = existing;
+    const remoteTotal =
+      typeof data.totalPosters === "number"
+        ? data.totalPosters
+        : typeof data.totalCount === "number"
+          ? data.totalCount
+          : null;
+    if (remoteTotal !== null) {
+      availableDateCounts[dateStr] = remoteTotal;
+    }
+
+    const remoteReels = Array.isArray(data.reels) ? data.reels : [];
+    if (remoteReels.length > 0) {
+      const existingR = appState.reelsByDate[dateStr] || [];
+      const rById = new Map(existingR.filter((x) => x && x.id).map((x) => [x.id, x]));
+      const ovFetches = [];
+      remoteReels.forEach((rr) => {
+        if (!rr || !rr.id || delSet.has(rr.id)) return;
+        let targetR = rById.get(rr.id);
+        if (targetR) {
+          if (rr.dataUrl && (!targetR.dataUrl || targetR.isAssetRef)) {
+            targetR.dataUrl = rr.dataUrl;
+            delete targetR.isAssetRef;
+          }
+          if (rr.pngOverlayId && !targetR.pngOverlayId) targetR.pngOverlayId = rr.pngOverlayId;
+          if (isLoadedAssetValue(rr.pngOverlayDataUrl) && !isLoadedAssetValue(targetR.pngOverlayDataUrl)) {
+            targetR.pngOverlayDataUrl = rr.pngOverlayDataUrl;
+          }
+        } else {
+          targetR = {
+            ...rr,
+            isAssetRef: rr.dataUrl && !rr.isAssetRef ? undefined : true,
+          };
+          existingR.push(targetR);
+          rById.set(rr.id, targetR);
+        }
+        if (
+          targetR.pngOverlayId &&
+          !delSet.has(targetR.pngOverlayId) &&
+          !isLoadedAssetValue(targetR.pngOverlayDataUrl)
+        ) {
+          ovFetches.push(
+            fetchDriveAsset(targetR.pngOverlayId).then((ovUrl) => {
+              if (ovUrl) {
+                targetR.pngOverlayDataUrl = ovUrl;
+                syncedAssetIds.add(targetR.pngOverlayId);
+              }
+            }),
+          );
+        }
+      });
+      if (existingR.length > 0) appState.reelsByDate[dateStr] = existingR;
+      if (ovFetches.length > 0) await Promise.all(ovFetches);
+    }
+
+    activeDateFetchSet.delete(dateStr);
+    await hydrateVisiblePosterThumbnails(
+      (appState.postersByDate[dateStr] || []).slice(offset, offset + limit),
+      () => {
+        if (appState.selectedDate === dateStr) renderActiveDatePosters();
+      },
+    );
+    saveStateToDB();
+    updateAllLiveSlides();
+    if (appState.selectedDate === dateStr) {
+      renderActiveDatePosters();
+      renderActiveDateReels();
+    }
+    renderSavedLibrary();
+    return true;
+  } catch (_) {
+    activeDateFetchSet.delete(dateStr);
+    loadedDatePages.delete(pageKey);
+    return false;
+  }
 }
 
 async function restoreFromDriveManual() {
@@ -9321,6 +10604,36 @@ function upsertClientLeaderInState(remoteLeader) {
   const mPng2 = pickLeaderSlotAsset("png2");
   const mR1Png = pickLeaderSlotAsset("reel1Png");
   const mR2Png = pickLeaderSlotAsset("reel2Png");
+  const pickLeaderMediaObj = (remObj, prevObj, hasKey) => {
+    if (remObj && remObj.id && delSet.has(remObj.id)) return null;
+    if (remObj && isLoadedAssetValue(remObj.dataUrl)) {
+      return { ...remObj, isAssetRef: undefined };
+    }
+    if (remObj && remObj.id && !delSet.has(remObj.id)) {
+      if (prevObj && prevObj.id === remObj.id && isLoadedAssetValue(prevObj.dataUrl)) {
+        return { ...remObj, dataUrl: prevObj.dataUrl, isAssetRef: undefined };
+      }
+      return { ...remObj, isAssetRef: true };
+    }
+    if (hasKey && remObj === null) return null;
+    if (prevObj && (!prevObj.id || !delSet.has(prevObj.id))) return prevObj;
+    return null;
+  };
+  const mReel1 = pickLeaderMediaObj(
+    remoteLeader.reel1 || remoteLeader.reel,
+    prev.reel1 || prev.reel,
+    "reel1" in remoteLeader || "reel" in remoteLeader,
+  );
+  const mReel2 = pickLeaderMediaObj(
+    remoteLeader.reel2,
+    prev.reel2,
+    "reel2" in remoteLeader,
+  );
+  const mBill = pickLeaderMediaObj(
+    remoteLeader.bill,
+    prev.bill,
+    "bill" in remoteLeader,
+  );
   const merged = {
     id: remoteLeader.id || prev.id || String(remoteLeader.number),
     number: remoteLeader.number || prev.number,
@@ -9355,30 +10668,10 @@ function upsertClientLeaderInState(remoteLeader) {
     reel2Png: mR2Png.val,
     reel2PngId: mR2Png.id,
     reel2PngDate: remoteLeader.reel2PngDate || prev.reel2PngDate || "",
-    reel:
-      (remoteLeader.reel1 &&
-        remoteLeader.reel1.dataUrl &&
-        remoteLeader.reel1) ||
-      (remoteLeader.reel && remoteLeader.reel.dataUrl && remoteLeader.reel) ||
-      prev.reel1 ||
-      prev.reel ||
-      null,
-    reel1:
-      (remoteLeader.reel1 &&
-        remoteLeader.reel1.dataUrl &&
-        remoteLeader.reel1) ||
-      (remoteLeader.reel && remoteLeader.reel.dataUrl && remoteLeader.reel) ||
-      prev.reel1 ||
-      prev.reel ||
-      null,
-    reel2:
-      remoteLeader.reel2 && remoteLeader.reel2.dataUrl
-        ? remoteLeader.reel2
-        : prev.reel2 || null,
-    bill:
-      remoteLeader.bill && remoteLeader.bill.dataUrl
-        ? remoteLeader.bill
-        : prev.bill || null,
+    reel: mReel1,
+    reel1: mReel1,
+    reel2: mReel2,
+    bill: mBill,
     billMeta:
       remoteLeader.billMeta !== undefined
         ? remoteLeader.billMeta
@@ -9389,6 +10682,8 @@ function upsertClientLeaderInState(remoteLeader) {
   };
   if (merged.png1 && merged.png1Id) syncedAssetIds.add(merged.png1Id);
   if (merged.png2 && merged.png2Id) syncedAssetIds.add(merged.png2Id);
+  if (merged.reel1Png && merged.reel1PngId) syncedAssetIds.add(merged.reel1PngId);
+  if (merged.reel2Png && merged.reel2PngId) syncedAssetIds.add(merged.reel2PngId);
   if (idx !== -1) {
     appState.leaders[idx] = merged;
   } else {
@@ -9409,7 +10704,7 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
   lastCloudPullAt = Date.now();
   const isBg = Boolean(options.isBackground);
   if (!isBg) {
-    setClientLoadingStatus("Loading 1st Poster & Your PNG Frames...");
+    setClientLoadingStatus("आज का पहला पोस्टर, वीडियो और PNG फ्रेम लोड हो रहा है...");
   }
 
   try {
@@ -9472,6 +10767,7 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
       existingToday.filter((p) => p && p.id).map((p) => [p.id, p]),
     );
     let extraPosterRefs = [];
+    const asyncReelRefs = [];
 
     if (data.fastBundle) {
       if (data.lockedByServer && data.leader) {
@@ -9572,18 +10868,29 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
           });
         } else {
           const cached = existingById.get(ref.id);
+          if (ref.thumbDataUrl) {
+            thumbMemoryCache.set(ref.id, ref.thumbDataUrl);
+            writeSingleAssetToIDB(`thm_${ref.id}`, ref.thumbDataUrl);
+          }
           if (cached && cached.dataUrl && !cached.isAssetRef) {
             syncedAssetIds.add(ref.id);
+            if (ref.thumbDataUrl && !cached.thumbDataUrl) {
+              cached.thumbDataUrl = ref.thumbDataUrl;
+            }
             mergedToday.push(cached);
           } else {
             const placeholder = {
               id: ref.id,
               name: ref.name,
+              dateKey: ref.dateKey || liveTodayStr,
+              thumbDataUrl: ref.thumbDataUrl || (cached && cached.thumbDataUrl) || thumbMemoryCache.get(ref.id) || undefined,
               uploadedAt: ref.uploadedAt || Date.now(),
               isAssetRef: true,
             };
             mergedToday.push(placeholder);
-            extraPosterRefs.push(placeholder);
+            if (!placeholder.thumbDataUrl && idx < clientVisiblePosterLimit) {
+              extraPosterRefs.push(placeholder);
+            }
           }
         }
       });
@@ -9606,27 +10913,51 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
       );
       if (reelRefs.length > 0 || hydratedReels.length > 0) {
         const mergedReels = [];
+        const fastOverlayFetches = [];
         reelRefs.forEach((ref) => {
           const matchH = hydratedReels.find(
             (x) => x && x.id === ref.id && x.dataUrl,
           );
           const cachedR = existingReelById.get(ref.id);
+          let entry = null;
           if (matchH) {
             syncedAssetIds.add(ref.id);
-            mergedReels.push({
+            entry = {
               ...ref,
+              pngOverlayId: matchH.pngOverlayId || ref.pngOverlayId || null,
+              pngOverlayDataUrl: matchH.pngOverlayDataUrl || ref.pngOverlayDataUrl || null,
               dataUrl: matchH.dataUrl,
               isAssetRef: undefined,
-            });
+            };
           } else if (cachedR && cachedR.dataUrl && !cachedR.isAssetRef) {
             syncedAssetIds.add(ref.id);
-            mergedReels.push(cachedR);
+            if (ref.pngOverlayId && !cachedR.pngOverlayId) cachedR.pngOverlayId = ref.pngOverlayId;
+            if (ref.pngOverlayDataUrl && !cachedR.pngOverlayDataUrl) cachedR.pngOverlayDataUrl = ref.pngOverlayDataUrl;
+            entry = cachedR;
           } else {
-            const rPlaceholder = { ...ref, isAssetRef: true };
-            mergedReels.push(rPlaceholder);
-            extraPosterRefs.push(rPlaceholder);
+            entry = { ...ref, type: ref.type || "video/mp4", isAssetRef: true };
+            asyncReelRefs.push(entry);
           }
+          if (
+            entry.pngOverlayId &&
+            !deletedSet.has(entry.pngOverlayId) &&
+            !isLoadedAssetValue(entry.pngOverlayDataUrl)
+          ) {
+            const ovId = entry.pngOverlayId;
+            fastOverlayFetches.push(
+              fetchDriveAsset(ovId).then((ovUrl) => {
+                if (ovUrl) {
+                  entry.pngOverlayDataUrl = ovUrl;
+                  syncedAssetIds.add(ovId);
+                }
+              }),
+            );
+          }
+          mergedReels.push(entry);
         });
+        if (fastOverlayFetches.length > 0) {
+          await Promise.all(fastOverlayFetches);
+        }
         if (mergedReels.length > 0)
           appState.reelsByDate[liveTodayStr] = mergedReels;
         else delete appState.reelsByDate[liveTodayStr];
@@ -9802,7 +11133,7 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
               }),
             );
           } else {
-            extraPosterRefs.push(rPlaceholder);
+            asyncReelRefs.push(rPlaceholder);
           }
         } else {
           syncedAssetIds.add(rItem.id);
@@ -9837,7 +11168,7 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
                 }
               }),
             );
-          } else {
+          } else if (idx < clientVisiblePosterLimit) {
             extraPosterRefs.push(placeholder);
           }
         } else {
@@ -9855,16 +11186,20 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
     saveStateToDB();
     enterClientSharedView(leaderParam, { preserveScroll: isBg });
 
-    // Background fetch for any extra today posters (#2, #3...) AFTER 1st poster is already visible
+    // Lazily fetch remaining front-page thumbnails (#2..#10) & MP4 reels asynchronously
     if (extraPosterRefs.length > 0) {
       runWithConcurrency(
-        extraPosterRefs,
+        extraPosterRefs.slice(0, clientVisiblePosterLimit),
         DOWNLOAD_CONCURRENCY,
         async (placeholder) => {
-          const url = await fetchDriveAsset(placeholder.id);
+          const url = await fetchDriveAssetThumb(placeholder.id);
           if (url) {
-            placeholder.dataUrl = url;
-            delete placeholder.isAssetRef;
+            if (thumbMemoryCache.get(placeholder.id) === url && !assetMemoryCache.has(placeholder.id)) {
+              placeholder.thumbDataUrl = url;
+            } else {
+              placeholder.dataUrl = url;
+              delete placeholder.isAssetRef;
+            }
             syncedAssetIds.add(placeholder.id);
             return true;
           }
@@ -9873,6 +11208,46 @@ async function loadClientFastFromDrive(leaderParam, options = {}) {
       )
         .then((bgRes) => {
           if (bgRes.some(Boolean)) {
+            saveStateToDB();
+            if (activeClientLeaderId) {
+              enterClientSharedView(activeClientLeaderId, {
+                preserveScroll: true,
+              });
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (asyncReelRefs.length > 0) {
+      runWithConcurrency(
+        asyncReelRefs,
+        2,
+        async (rPlaceholder) => {
+          let changed = false;
+          if (
+            rPlaceholder.pngOverlayId &&
+            !isLoadedAssetValue(rPlaceholder.pngOverlayDataUrl)
+          ) {
+            const ovUrl = await fetchDriveAsset(rPlaceholder.pngOverlayId);
+            if (ovUrl) {
+              rPlaceholder.pngOverlayDataUrl = ovUrl;
+              syncedAssetIds.add(rPlaceholder.pngOverlayId);
+              changed = true;
+            }
+          }
+          const vUrl = await fetchDriveAsset(rPlaceholder.id);
+          if (vUrl) {
+            rPlaceholder.dataUrl = vUrl;
+            delete rPlaceholder.isAssetRef;
+            syncedAssetIds.add(rPlaceholder.id);
+            changed = true;
+          }
+          return changed;
+        },
+      )
+        .then((rRes) => {
+          if (rRes.some(Boolean)) {
             saveStateToDB();
             if (activeClientLeaderId) {
               enterClientSharedView(activeClientLeaderId, {
@@ -9902,15 +11277,19 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
   if (!appState.gdriveUrl || isPullingNow) return false;
   isPullingNow = true;
   lastCloudPullAt = Date.now();
-  if (notify) setSyncPillVisible(true, "Loading from Drive...");
+  if (notify) {
+    setSyncPillVisible(true, "Loading from Drive...");
+    loadedDatePages.clear();
+  }
 
   try {
     const endpointAction = options.scanFolders
       ? "scanDriveFolders"
       : "getState";
     const reqTimeout = options.scanFolders ? 25000 : DRIVE_FETCH_TIMEOUT_MS;
+    const metaSuffix = options.scanFolders ? "" : "&metaOnly=1";
     const data = await fetchJsonWithTimeout(
-      `${appState.gdriveUrl}?action=${endpointAction}&t=${Date.now()}`,
+      `${appState.gdriveUrl}?action=${endpointAction}${metaSuffix}&t=${Date.now()}`,
       { cache: "no-store" },
       reqTimeout,
     );
@@ -9923,6 +11302,9 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
     )
       return false;
     if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+    if (data.availableDates && typeof data.availableDates === "object") {
+      availableDateCounts = { ...data.availableDates };
+    }
 
     let changed = false;
     const deletedSet = new Set([
@@ -9932,9 +11314,9 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
     appState.deletedAssetIds = Array.from(deletedSet).slice(-1500);
 
     const priorityLibDate =
-      libraryFilterMode === "date"
-        ? libraryFilterDate || appState.selectedDate || liveTodayStr
-        : liveTodayStr;
+      appState.selectedDate ||
+      (libraryFilterMode === "date" ? libraryFilterDate : liveTodayStr) ||
+      liveTodayStr;
 
     const deletedLeaderSet = new Set(
       [
@@ -9995,6 +11377,11 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
             const placeholder = {
               id: item.id,
               name: item.name,
+              dateKey: item.dateKey || dateKey,
+              thumbDataUrl:
+                thumbMemoryCache.get(item.id) ||
+                item.thumbDataUrl ||
+                undefined,
               uploadedAt: item.uploadedAt || Date.now(),
               isAssetRef: true,
             };
@@ -10007,14 +11394,15 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
               assetId: item.id,
               placeholder,
             };
-            if (dateKey === liveTodayStr) {
-              if (!todayFirstTask) todayFirstTask = task;
-              else todayRestTasks.push(task);
-            } else if (dateKey === priorityLibDate) {
+            if (dateKey === liveTodayStr && !todayFirstTask) {
+              todayFirstTask = task;
+            } else if (
+              dateKey === priorityLibDate &&
+              todayRestTasks.length < DATE_GALLERY_PAGE_SIZE
+            ) {
               todayRestTasks.push(task);
-            } else {
-              otherDateTasks.push(task);
             }
+            // Note: otherDateTasks are NOT fetched eagerly; they load lazily when user selects that date!
           } else {
             mergedList.push(item);
             seenIds.add(item.id);
@@ -10507,7 +11895,19 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
 
     ensureLeaderSlots();
 
-    const executePosterTask = async (task) => {
+    const executePosterTask = async (task, thumbOnly = false) => {
+      if (thumbOnly && remoteApiVersion >= 3) {
+        const fetchedThumb = await fetchDriveAssetThumb(task.assetId);
+        if (!fetchedThumb) return false;
+        if (thumbMemoryCache.get(task.assetId) === fetchedThumb && !assetMemoryCache.has(task.assetId)) {
+          task.placeholder.thumbDataUrl = fetchedThumb;
+        } else {
+          task.placeholder.dataUrl = fetchedThumb;
+          delete task.placeholder.isAssetRef;
+        }
+        syncedAssetIds.add(task.assetId);
+        return true;
+      }
       const fetchedUrl = await fetchDriveAsset(task.assetId);
       if (!fetchedUrl) return false;
       task.placeholder.dataUrl = fetchedUrl;
@@ -10538,14 +11938,27 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
       return anyUpdated;
     };
 
-    // 1) Load 1st today poster FIRST for instant live display
+    // 1) Load 1st today poster + first page thumbnails of active date FIRST (batched, no per-item flood)
+    const initTasks = [];
     if (todayFirstTask) {
-      const ok = await executePosterTask(todayFirstTask);
-      if (ok) {
-        changed = true;
-        updateAllLiveSlides();
-        if (isAdminUnlocked()) renderCalendar();
-      }
+      initTasks.push(
+        executePosterTask(todayFirstTask, false).then((ok) => {
+          if (ok) changed = true;
+        }),
+      );
+    }
+    if (remoteApiVersion >= 3 && priorityLibDate) {
+      initTasks.push(
+        loadDateStateFromDrive(priorityLibDate, 0, DATE_GALLERY_PAGE_SIZE).then(
+          (ok) => {
+            if (ok) changed = true;
+          },
+        ),
+      );
+    }
+    if (initTasks.length > 0) {
+      await Promise.all(initTasks);
+      if (changed) updateAllLiveSlides();
     }
 
     if (changed && isAdminUnlocked()) {
@@ -10561,12 +11974,12 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
       if (lResults.some(Boolean)) changed = true;
     }
 
-    // 3) Load remaining today posters (#2, #3...)
-    if (todayRestTasks.length > 0) {
+    // 3) Fallback thumbnail loading only for legacy v1/v2 scripts
+    if (remoteApiVersion < 3 && todayRestTasks.length > 0) {
       const rResults = await runWithConcurrency(
-        todayRestTasks,
+        todayRestTasks.slice(0, DATE_GALLERY_PAGE_SIZE),
         DOWNLOAD_CONCURRENCY,
-        executePosterTask,
+        (t) => executePosterTask(t, true),
       );
       if (rResults.some(Boolean)) {
         changed = true;
@@ -10580,36 +11993,6 @@ async function loadFromGoogleDrive(notify = false, options = {}) {
         renderCalendar();
         renderSavedLibrary();
       }
-    }
-
-    // 4) Background load remaining leaders (#21..#500) in number order + other dates
-    if (backgroundLeaderBundles.length > 0 || otherDateTasks.length > 0) {
-      (async () => {
-        let bgUpdated = false;
-        if (backgroundLeaderBundles.length > 0) {
-          const bRes = await runWithConcurrency(
-            backgroundLeaderBundles,
-            2,
-            (b) => executeLeaderBundle(b, true),
-          );
-          if (bRes.some(Boolean)) bgUpdated = true;
-        }
-        if (otherDateTasks.length > 0) {
-          const oRes = await runWithConcurrency(
-            otherDateTasks,
-            DOWNLOAD_CONCURRENCY,
-            executePosterTask,
-          );
-          if (oRes.some(Boolean)) bgUpdated = true;
-        }
-        if (bgUpdated) {
-          saveStateToDB();
-          if (isAdminUnlocked() && !activeClientLeaderId) {
-            renderCalendar();
-            renderSavedLibrary();
-          }
-        }
-      })().catch(() => {});
     }
 
     let hasPendingLocalUploads = false;
@@ -10682,7 +12065,8 @@ function startBackgroundCloudPolling() {
       document.visibilityState === "visible" &&
       appState.gdriveUrl &&
       !isSyncingNow &&
-      !isPullingNow
+      !isPullingNow &&
+      !activeShareState
     ) {
       if (activeClientLeaderId) {
         loadClientFastFromDrive(activeClientLeaderId, { isBackground: true });
@@ -10741,6 +12125,1195 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+/*************************************************************************
+ * 15. SELECTED-PHOTOS SHARING, LIGHTBOX & PURE-JS CRC-32 ZIP DOWNLOAD
+ *************************************************************************/
+function generateSecureShareId() {
+  try {
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      const buf = new Uint8Array(12);
+      crypto.getRandomValues(buf);
+      return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+  } catch (_) {}
+  return (
+    Date.now().toString(36) +
+    Math.random().toString(36).slice(2, 10) +
+    Math.random().toString(36).slice(2, 8)
+  );
+}
+
+function toggleDatePosterSelection(posterId) {
+  if (!posterId) return;
+  if (selectedDatePosterIds.has(posterId)) {
+    selectedDatePosterIds.delete(posterId);
+  } else {
+    selectedDatePosterIds.add(posterId);
+  }
+  renderActiveDatePosters();
+}
+
+let activeCreatedShareContext = null;
+
+function selectAllVisibleDatePosters() {
+  const dateStr = appState.selectedDate;
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const posters = (appState.postersByDate[dateStr] || []).filter(
+    (p) => p && p.id && !delSet.has(p.id),
+  );
+  const visibleSlice = posters.slice(0, dateGalleryLimit);
+  visibleSlice.forEach((p) => selectedDatePosterIds.add(p.id));
+  const reels = (appState.reelsByDate[dateStr] || []).filter(
+    (r) => r && r.id && !delSet.has(r.id),
+  );
+  reels.forEach((r) => selectedDateReelIds.add(r.id));
+  renderActiveDatePosters();
+  renderActiveDateReels();
+}
+
+function clearDatePosterSelection() {
+  selectedDatePosterIds.clear();
+  selectedDateReelIds.clear();
+  renderActiveDatePosters();
+  renderActiveDateReels();
+}
+
+function syncPhotoShareOverlayUI(fileName = "") {
+  const statusEl = document.getElementById("photo-share-overlay-status");
+  const clearBtn = document.getElementById("photo-share-overlay-clear-btn");
+  if (statusEl) {
+    statusEl.textContent = pendingShareOverlayDataUrl
+      ? `Attached: ${fileName || "Custom PNG Frame Ready"} (will embed on shared reels)`
+      : "No extra share-level PNG overlay selected";
+    statusEl.className = pendingShareOverlayDataUrl
+      ? "text-[10px] text-emerald-300 font-semibold truncate"
+      : "text-[10px] text-slate-400 truncate";
+  }
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", !pendingShareOverlayDataUrl);
+  }
+}
+
+async function applyOverlayUpdateToActiveCreatedShare() {
+  if (!activeCreatedShareContext || !activeCreatedShareContext.shareId) return;
+  const ctx = activeCreatedShareContext;
+  const ovId = pendingShareOverlayDataUrl ? `sh_ov_${ctx.shareId}` : null;
+  if (ovId && pendingShareOverlayDataUrl) {
+    assetMemoryCache.set(ovId, pendingShareOverlayDataUrl);
+    await writeSingleAssetToIDB(ovId, pendingShareOverlayDataUrl);
+  }
+  ctx.items = (ctx.items || []).map((it) => {
+    if (it.kind !== "reel") return it;
+    if (pendingShareOverlayDataUrl) {
+      return {
+        ...it,
+        pngOverlayId: ovId,
+        pngOverlayDataUrl: pendingShareOverlayDataUrl,
+      };
+    }
+    return {
+      ...it,
+      pngOverlayId: it.originalPngOverlayId || null,
+      pngOverlayDataUrl: it.originalPngOverlayDataUrl || null,
+    };
+  });
+  saveLocalShareRecord({
+    shareId: ctx.shareId,
+    title: ctx.title,
+    dateKey: ctx.dateKey,
+    createdAt: ctx.createdAt,
+    items: ctx.items,
+  });
+  if (appState.gdriveUrl) {
+    try {
+      await postToDriveWithRetry({
+        action: "createShareLink",
+        shareId: ctx.shareId,
+        dateKey: ctx.dateKey,
+        title: ctx.title,
+        items: ctx.items,
+      });
+    } catch (_) {}
+  }
+}
+
+function onPhotoShareOverlaySelected(event) {
+  const file = event && event.target && event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type || !file.type.startsWith("image/")) {
+    showToast("Please select a PNG / Image overlay file.", "error");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    pendingShareOverlayDataUrl = String(ev.target.result || "");
+    syncPhotoShareOverlayUI(file.name);
+    await applyOverlayUpdateToActiveCreatedShare();
+    showToast("PNG overlay attached for shared reels!", "success");
+  };
+  reader.readAsDataURL(file);
+  event.target.value = "";
+}
+
+async function clearPhotoShareOverlay() {
+  pendingShareOverlayDataUrl = "";
+  syncPhotoShareOverlayUI("");
+  await applyOverlayUpdateToActiveCreatedShare();
+  showToast("Cleared share-level PNG overlay.", "info");
+}
+
+function buildSelectedPhotoShareUrl(shareId) {
+  const baseUrl = getBasePortalUrl();
+  const u = new URL(baseUrl);
+  u.search = "";
+  u.searchParams.set("share", shareId);
+  return u.toString();
+}
+
+async function createAndOpenSelectedPhotosShareModal() {
+  const dateStr = appState.selectedDate || liveTodayStr;
+  const delSet = new Set(appState.deletedAssetIds || []);
+  const posters = (appState.postersByDate[dateStr] || []).filter(
+    (p) =>
+      p &&
+      p.id &&
+      selectedDatePosterIds.has(p.id) &&
+      !delSet.has(p.id),
+  );
+  const reels = (appState.reelsByDate[dateStr] || []).filter(
+    (r) =>
+      r &&
+      r.id &&
+      selectedDateReelIds.has(r.id) &&
+      !delSet.has(r.id),
+  );
+  if (posters.length === 0 && reels.length === 0) {
+    showToast("Select at least 1 poster or MP4 reel first to create a share link.", "error");
+    return;
+  }
+
+  const shareId = generateSecureShareId();
+  const titleInput = document.getElementById("photo-share-title-input");
+  const defaultHindiTitle =
+    posters.length > 0 && reels.length > 0
+      ? `चयनित पोस्टर और रील्स — ${formatDisplayDate(dateStr)}`
+      : reels.length > 0
+        ? `चयनित MP4 रील्स — ${formatDisplayDate(dateStr)}`
+        : `चयनित पोस्टर — ${formatDisplayDate(dateStr)}`;
+  const shareTitle =
+    (titleInput && titleInput.value.trim()) || defaultHindiTitle;
+  if (titleInput && !titleInput.value.trim()) {
+    titleInput.value = defaultHindiTitle;
+  }
+
+  const shareOverlayId = pendingShareOverlayDataUrl ? `sh_ov_${shareId}` : null;
+  if (shareOverlayId && pendingShareOverlayDataUrl) {
+    assetMemoryCache.set(shareOverlayId, pendingShareOverlayDataUrl);
+    await writeSingleAssetToIDB(shareOverlayId, pendingShareOverlayDataUrl);
+  }
+
+  const shareItems = [
+    ...posters.map((p) => ({
+      id: p.id,
+      kind: "poster",
+      type: "image/jpeg",
+      name: p.name || "Poster",
+      dateKey: p.dateKey || dateStr,
+      uploadedAt: p.uploadedAt || Date.now(),
+    })),
+    ...reels.map((r) => {
+      const ownPng = isLoadedAssetValue(r.pngOverlayDataUrl) ? r.pngOverlayDataUrl : null;
+      const ownPngId = r.pngOverlayId || null;
+      const effectivePng = ownPng || pendingShareOverlayDataUrl || null;
+      const effectivePngId = ownPngId || (pendingShareOverlayDataUrl ? shareOverlayId : null);
+      return {
+        id: r.id,
+        kind: "reel",
+        type: r.type || "video/mp4",
+        name: r.name || "Reel.mp4",
+        dateKey: r.dateKey || dateStr,
+        uploadedAt: r.uploadedAt || Date.now(),
+        originalPngOverlayId: ownPngId,
+        originalPngOverlayDataUrl: ownPng,
+        pngOverlayId: effectivePngId,
+        pngOverlayDataUrl: effectivePng,
+      };
+    }),
+  ];
+
+  const createdAt = Date.now();
+  activeCreatedShareContext = {
+    shareId,
+    title: shareTitle,
+    dateKey: dateStr,
+    createdAt,
+    items: shareItems,
+  };
+
+  saveLocalShareRecord({
+    shareId,
+    title: shareTitle,
+    dateKey: dateStr,
+    createdAt,
+    items: shareItems,
+  });
+
+  if (appState.gdriveUrl) {
+    try {
+      await postToDriveWithRetry({
+        action: "createShareLink",
+        shareId,
+        dateKey: dateStr,
+        title: shareTitle,
+        hasPosters: posters.length > 0,
+        hasReels: reels.length > 0,
+        items: shareItems.map(({ originalPngOverlayId, originalPngOverlayDataUrl, ...rest }) => rest),
+      });
+    } catch (err) {
+      console.warn("Drive share link save fallback to local:", err);
+    }
+  }
+
+  const shareUrl = buildSelectedPhotoShareUrl(shareId);
+  const linkInput = document.getElementById("photo-share-link-input");
+  const subEl = document.getElementById("photo-share-modal-subtitle");
+  const waBtn = document.getElementById("photo-share-wa-btn");
+  syncPhotoShareOverlayUI("");
+  if (linkInput) linkInput.value = shareUrl;
+  const adminSummaryParts = [];
+  if (posters.length > 0) adminSummaryParts.push(`${posters.length} poster(s)`);
+  if (reels.length > 0) adminSummaryParts.push(`${reels.length} MP4 reel(s)`);
+  if (subEl) {
+    subEl.textContent = `${adminSummaryParts.join(" + ")} from ${formatDisplayDate(dateStr)} • Only selected files visible`;
+  }
+  if (waBtn) {
+    const hiCountText =
+      posters.length > 0 && reels.length > 0
+        ? `${posters.length} पोस्टर व ${reels.length} MP4 रील्स`
+        : reels.length > 0
+          ? `${reels.length} MP4 रील्स`
+          : `${posters.length} पोस्टर`;
+    const waText = encodeURIComponent(
+      `${shareTitle}\nदेखें और डाउनलोड करें (${hiCountText}):\n${shareUrl}`,
+    );
+    waBtn.href = `https://wa.me/?text=${waText}`;
+  }
+
+  const modal = document.getElementById("photo-share-modal");
+  if (modal) {
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+  }
+  showToast(
+    `Created secure share link for ${shareItems.length} selected item(s)!`,
+    "success",
+  );
+}
+
+function closePhotoShareModal() {
+  activeCreatedShareContext = null;
+  const modal = document.getElementById("photo-share-modal");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+}
+
+async function copySelectedPhotoShareLink() {
+  const input = document.getElementById("photo-share-link-input");
+  if (!input || !input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast("Selected share link copied!", "success");
+  } catch (_) {
+    input.select();
+    document.execCommand("copy");
+    showToast("Selected share link copied!", "success");
+  }
+}
+
+function openSelectedPhotoSharePreview() {
+  const input = document.getElementById("photo-share-link-input");
+  if (!input || !input.value) return;
+  window.open(input.value, "_blank", "noopener,noreferrer");
+}
+
+async function openPhotoLightbox(sourceType, dateOrShareKey, itemId) {
+  const modal = document.getElementById("photo-lightbox-modal");
+  const imgEl = document.getElementById("photo-lightbox-img");
+  const loadingEl = document.getElementById("photo-lightbox-loading");
+  const titleEl = document.getElementById("photo-lightbox-title");
+  const dlBtn = document.getElementById("photo-lightbox-download-btn");
+  if (!modal || !imgEl) return;
+
+  let targetItem = null;
+  if (sourceType === "share" && activeShareState) {
+    targetItem = (activeShareState.items || []).find((it) => it.id === itemId);
+  } else {
+    targetItem = (appState.postersByDate[dateOrShareKey] || []).find(
+      (it) => it.id === itemId,
+    );
+  }
+  if (!targetItem) return;
+
+  const isShareCtx = sourceType === "share" || Boolean(activeShareState);
+  activeLightboxAsset = { sourceType, dateOrShareKey, item: targetItem };
+  if (titleEl) {
+    titleEl.textContent =
+      targetItem.name || (isShareCtx ? "फुल क्वालिटी पोस्टर" : "Full Resolution Photo");
+  }
+  const thumbOrReady = getDisplayPosterSrc(targetItem);
+  if (thumbOrReady) {
+    imgEl.src = thumbOrReady;
+  } else {
+    imgEl.removeAttribute("src");
+  }
+  if (loadingEl) {
+    loadingEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> ${
+      isShareCtx ? "ओरिजिनल क्वालिटी लोड हो रही है..." : "Loading original quality..."
+    }`;
+  }
+  if (dlBtn) {
+    dlBtn.innerHTML = `<i class="fa-solid fa-download"></i> ${
+      isShareCtx ? "ओरिजिनल डाउनलोड करें" : "Download Original"
+    }`;
+    dlBtn.onclick = () => downloadSinglePhotoFromLightbox();
+  }
+
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+
+  if (!targetItem.dataUrl || targetItem.isAssetRef) {
+    if (loadingEl) loadingEl.classList.remove("hidden");
+    const fullUrl =
+      sourceType === "share"
+        ? await fetchShareAsset(dateOrShareKey, itemId, false)
+        : await ensurePosterOriginalLoaded(targetItem);
+    if (
+      activeLightboxAsset &&
+      activeLightboxAsset.item &&
+      activeLightboxAsset.item.id === itemId &&
+      fullUrl
+    ) {
+      targetItem.dataUrl = fullUrl;
+      delete targetItem.isAssetRef;
+      imgEl.src = getRenderSrc(fullUrl);
+    }
+    if (loadingEl) loadingEl.classList.add("hidden");
+  } else if (loadingEl) {
+    loadingEl.classList.add("hidden");
+  }
+}
+
+function closePhotoLightbox() {
+  const modal = document.getElementById("photo-lightbox-modal");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+  activeLightboxAsset = null;
+}
+
+async function downloadSinglePhotoFromLightbox() {
+  if (!activeLightboxAsset || !activeLightboxAsset.item) return;
+  const { sourceType, item } = activeLightboxAsset;
+  if (sourceType === "share") {
+    await downloadSingleSharedPhoto(item.id);
+    return;
+  }
+  const fullUrl = await ensurePosterOriginalLoaded(item);
+  if (!fullUrl) {
+    showToast("Unable to download full original right now.", "error");
+    return;
+  }
+  const blob = dataUrlToBlob(fullUrl);
+  if (blob) {
+    triggerBlobDownload(blob, normalizeShareDownloadFilename(item, 0));
+  }
+}
+
+function normalizeShareDownloadFilename(item, index = 0) {
+  const prefix = String(index + 1).padStart(3, "0");
+  const isReel =
+    item &&
+    (item.kind === "reel" ||
+      String(item.type || "").startsWith("video/") ||
+      (typeof item.dataUrl === "string" && item.dataUrl.startsWith("data:video/")));
+  const fallbackName = isReel ? `reel_${index + 1}.mp4` : `photo_${index + 1}.jpg`;
+  const raw = String((item && item.name) || fallbackName)
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .trim();
+  if (isReel) {
+    const base = raw.replace(/\.(mp4|mov|webm|m4v|jpg|jpeg|png)$/i, "");
+    return `${prefix}_${base}.mp4`;
+  }
+  if (/\.(png|jpg|jpeg|webp)$/i.test(raw)) return `${prefix}_${raw}`;
+  const isPng =
+    item &&
+    typeof item.dataUrl === "string" &&
+    item.dataUrl.startsWith("data:image/png");
+  return `${prefix}_${raw}.${isPng ? "png" : "jpg"}`;
+}
+
+async function fetchShareAsset(shareId, assetId, thumbOnly = false) {
+  if (!shareId || !assetId) return null;
+  if (!thumbOnly && assetMemoryCache.has(assetId)) {
+    return assetMemoryCache.get(assetId);
+  }
+  if (thumbOnly) {
+    if (assetMemoryCache.has(assetId)) return assetMemoryCache.get(assetId);
+    if (thumbMemoryCache.has(assetId)) return thumbMemoryCache.get(assetId);
+  }
+  const localKey = thumbOnly ? `thm_${assetId}` : assetId;
+  const cachedIDB = await readSingleAssetFromIDB(localKey);
+  if (cachedIDB) {
+    if (thumbOnly) thumbMemoryCache.set(assetId, cachedIDB);
+    else assetMemoryCache.set(assetId, cachedIDB);
+    return cachedIDB;
+  }
+  if (thumbOnly) {
+    const fullLocal = await readSingleAssetFromIDB(assetId);
+    if (fullLocal) {
+      assetMemoryCache.set(assetId, fullLocal);
+      return fullLocal;
+    }
+  }
+  if (!appState.gdriveUrl) return null;
+
+  const inflightKey = `share:${shareId}:${thumbOnly ? "thm" : "full"}:${assetId}`;
+  if (inFlightAssetPromises.has(inflightKey)) {
+    return await inFlightAssetPromises.get(inflightKey);
+  }
+  const p = (async () => {
+    try {
+      const url = `${appState.gdriveUrl}?action=getShareAsset&shareId=${encodeURIComponent(shareId)}&id=${encodeURIComponent(assetId)}&thumb=${thumbOnly ? "1" : "0"}&t=${Date.now()}`;
+      const data = await fetchJsonWithTimeout(url, { cache: "no-store" }, 15000);
+      if (data && data.dataUrl) {
+        if (data.isThumb) {
+          thumbMemoryCache.set(assetId, data.dataUrl);
+          writeSingleAssetToIDB(`thm_${assetId}`, data.dataUrl);
+        } else {
+          assetMemoryCache.set(assetId, data.dataUrl);
+          writeSingleAssetToIDB(assetId, data.dataUrl);
+        }
+        return data.dataUrl;
+      }
+      return null;
+    } finally {
+      inFlightAssetPromises.delete(inflightKey);
+    }
+  })();
+  inFlightAssetPromises.set(inflightKey, p);
+  return await p;
+}
+
+function normalizeSharedGalleryItem(it) {
+  if (!it || !it.id) return null;
+  const isVideo =
+    it.kind === "reel" ||
+    String(it.type || "").startsWith("video/") ||
+    /\.(mp4|mov|webm|m4v)$/i.test(String(it.name || ""));
+  const ovId = it.pngOverlayId || null;
+  const ovDataUrl =
+    (isLoadedAssetValue(it.pngOverlayDataUrl) ? it.pngOverlayDataUrl : "") ||
+    (ovId ? assetMemoryCache.get(ovId) || "" : "");
+  const thumbVal = it.thumbDataUrl || it.thumbUrl || thumbMemoryCache.get(it.id) || "";
+  if (thumbVal && !isVideo) thumbMemoryCache.set(it.id, thumbVal);
+  if (it.dataUrl) assetMemoryCache.set(it.id, it.dataUrl);
+  if (ovId && ovDataUrl) assetMemoryCache.set(ovId, ovDataUrl);
+  return {
+    ...it,
+    kind: isVideo ? "reel" : "poster",
+    type: it.type || (isVideo ? "video/mp4" : "image/jpeg"),
+    thumbDataUrl: isVideo ? "" : thumbVal,
+    dataUrl: it.dataUrl || assetMemoryCache.get(it.id) || "",
+    pngOverlayId: ovId,
+    pngOverlayDataUrl: ovDataUrl,
+    isAssetRef: !(it.dataUrl || assetMemoryCache.has(it.id)),
+  };
+}
+
+function setSharedGalleryFilterKind(kind = "all") {
+  sharedGalleryFilterKind = kind === "poster" || kind === "reel" ? kind : "all";
+  document.querySelectorAll("[data-share-kind-btn]").forEach((btn) => {
+    const k = btn.getAttribute("data-share-kind-btn");
+    const active = k === sharedGalleryFilterKind;
+    btn.className = active
+      ? "app-tap px-3 py-1 rounded-lg bg-cyan-500 text-slate-950 text-xs font-extrabold transition"
+      : "app-tap px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition";
+  });
+  renderSharedPhotosGrid();
+}
+
+async function hydrateShareOverlaysForItems(shareId, itemsList) {
+  if (!shareId || !Array.isArray(itemsList)) return;
+  const uniqueOvIds = Array.from(
+    new Set(
+      itemsList
+        .filter((it) => it && it.kind === "reel" && it.pngOverlayId && !isLoadedAssetValue(it.pngOverlayDataUrl))
+        .map((it) => it.pngOverlayId),
+    ),
+  );
+  if (!uniqueOvIds.length) return;
+  await runWithConcurrency(uniqueOvIds, 3, async (ovId) => {
+    const ovData = await fetchShareAsset(shareId, ovId, false);
+    if (ovData && activeShareState) {
+      (activeShareState.items || []).forEach((it) => {
+        if (it && it.pngOverlayId === ovId) {
+          it.pngOverlayDataUrl = ovData;
+        }
+      });
+    }
+  });
+}
+
+async function enterSelectedPhotosShareView(shareId) {
+  document.documentElement.classList.add("is-client-link", "is-share-link");
+  document.documentElement.classList.remove("admin-locked");
+  document.getElementById("client-loading-screen")?.classList.add("hidden");
+  document.getElementById("admin-view")?.classList.add("hidden");
+  document.getElementById("client-view")?.classList.add("hidden");
+  document.getElementById("admin-header-controls")?.classList.add("hidden");
+  document.getElementById("bottom-search-bar")?.classList.add("hidden");
+
+  const shareMain = document.getElementById("shared-photos-view");
+  const errBanner = document.getElementById("share-error-banner");
+  const activeContent = document.getElementById("share-active-content");
+  if (shareMain) shareMain.classList.remove("hidden");
+
+  const modeBadge = document.getElementById("mode-badge");
+  if (modeBadge) {
+    modeBadge.innerHTML = `<i class="fa-solid fa-images text-[10px]"></i> शेयर की गई गैलरी`;
+  }
+
+  let initialBundle = null;
+  if (appState.gdriveUrl) {
+    try {
+      const url = `${appState.gdriveUrl}?action=getShareBundle&shareId=${encodeURIComponent(shareId)}&offset=0&limit=${SHARE_PAGE_SIZE}&t=${Date.now()}`;
+      const res = await fetchJsonWithTimeout(url, { cache: "no-store" }, 12000);
+      if (res && (res.ok || res.validShare) && Array.isArray(res.items)) {
+        initialBundle = res;
+      }
+    } catch (_) {}
+  }
+
+  if (!initialBundle) {
+    const localRec = getLocalShareRecord(shareId);
+    if (localRec && Array.isArray(localRec.items)) {
+      initialBundle = {
+        ok: true,
+        validShare: true,
+        shareId,
+        title: localRec.title,
+        dateKey: localRec.dateKey,
+        hasPosters: localRec.hasPosters,
+        hasReels: localRec.hasReels,
+        totalCount: localRec.items.length,
+        offset: 0,
+        limit: SHARE_PAGE_SIZE,
+        hasMore: localRec.items.length > SHARE_PAGE_SIZE,
+        items: localRec.items.slice(0, SHARE_PAGE_SIZE).map((it) => ({
+          ...it,
+          thumbDataUrl: thumbMemoryCache.get(it.id) || "",
+          pngOverlayDataUrl: it.pngOverlayId ? assetMemoryCache.get(it.pngOverlayId) || "" : "",
+          isAssetRef: true,
+        })),
+      };
+    }
+  }
+
+  if (!initialBundle || (!initialBundle.validShare && !initialBundle.ok)) {
+    if (errBanner) errBanner.classList.remove("hidden");
+    if (activeContent) activeContent.classList.add("hidden");
+    return;
+  }
+
+  if (errBanner) errBanner.classList.add("hidden");
+  if (activeContent) activeContent.classList.remove("hidden");
+
+  const normalizedItems = (initialBundle.items || [])
+    .map(normalizeSharedGalleryItem)
+    .filter(Boolean);
+
+  const posterCount = normalizedItems.filter((it) => it.kind !== "reel").length;
+  const reelCount = normalizedItems.filter((it) => it.kind === "reel").length;
+  const hasPosters = posterCount > 0 || Boolean(initialBundle.hasPosters);
+  const hasReels = reelCount > 0 || Boolean(initialBundle.hasReels);
+
+  const defaultHindiShareTitle =
+    hasPosters && hasReels
+      ? "चयनित पोस्टर और MP4 रील्स"
+      : hasReels
+        ? "चयनित MP4 रील्स / वीडियो"
+        : "चयनित पोस्टर";
+  const rawTitle = String(initialBundle.title || "").trim();
+  const displayHindiTitle =
+    !rawTitle || /^Selected (Photos|Posters)/i.test(rawTitle)
+      ? `${defaultHindiShareTitle}${initialBundle.dateKey ? ` — ${formatDisplayDate(initialBundle.dateKey)}` : ""}`
+      : rawTitle;
+
+  activeShareState = {
+    shareId,
+    title: displayHindiTitle,
+    dateKey: initialBundle.dateKey || liveTodayStr,
+    hasPosters,
+    hasReels,
+    totalCount: Number(initialBundle.totalCount || normalizedItems.length || 0),
+    offset: Number(normalizedItems.length || 0),
+    hasMore: Boolean(initialBundle.hasMore),
+    isLoadingMore: false,
+    items: normalizedItems,
+    failedZipItemIds: [],
+    completedZipFiles: new Map(),
+  };
+
+  sharedGalleryFilterKind = "all";
+  const filterBar = document.getElementById("shared-kind-filter-bar");
+  if (filterBar) {
+    filterBar.classList.toggle("hidden", !(hasPosters && hasReels));
+  }
+
+  const dateBadge = document.getElementById("share-view-date-badge");
+  const countPill = document.getElementById("share-view-count-pill");
+  const titleEl = document.getElementById("share-view-title");
+  if (dateBadge) {
+    dateBadge.textContent = activeShareState.dateKey
+      ? formatDisplayDate(activeShareState.dateKey)
+      : "चयनित तिथि";
+  }
+  if (countPill) {
+    const tCount = activeShareState.totalCount;
+    if (hasPosters && !hasReels) {
+      countPill.textContent = `${tCount} पोस्टर`;
+    } else if (hasReels && !hasPosters) {
+      countPill.textContent = `${tCount} MP4 रील्स`;
+    } else {
+      countPill.textContent = `${tCount} फ़ाइलें (${posterCount} पोस्टर • ${reelCount} रील्स)`;
+    }
+  }
+  if (titleEl) {
+    titleEl.textContent = activeShareState.title;
+  }
+
+  await hydrateShareOverlaysForItems(shareId, activeShareState.items);
+  setSharedGalleryFilterKind("all");
+  setupSharedPhotosObserver();
+  await hydrateMissingShareThumbnails(activeShareState.items);
+}
+
+function updateSharedGalleryProgressUI() {
+  if (!activeShareState) return;
+  const total = Math.max(0, activeShareState.totalCount || 0);
+  const loaded = (activeShareState.items || []).filter((it) =>
+    it.kind === "reel" ? isLoadedAssetValue(it.dataUrl) : Boolean(getDisplayPosterSrc(it)),
+  ).length;
+  const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 100;
+  const txtEl = document.getElementById("share-view-progress-text");
+  const pctEl = document.getElementById("share-view-progress-pct");
+  const barEl = document.getElementById("share-view-progress-bar");
+  if (txtEl) {
+    txtEl.textContent =
+      loaded >= total
+        ? `सभी ${total} चयनित फ़ाइलें तैयार हैं`
+        : `लोड हो रहा है ${loaded} / ${total} चयनित फ़ाइलें...`;
+  }
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (barEl) barEl.style.width = `${pct}%`;
+}
+
+function renderSharedPhotosGrid() {
+  if (!activeShareState) return;
+  const grid = document.getElementById("shared-photos-grid");
+  const loadMoreWrap = document.getElementById("shared-photos-load-more-wrap");
+  if (!grid) return;
+
+  const visibleItems = (activeShareState.items || []).filter((it) => {
+    if (sharedGalleryFilterKind === "poster") return it.kind !== "reel";
+    if (sharedGalleryFilterKind === "reel") return it.kind === "reel";
+    return true;
+  });
+
+  grid.innerHTML = visibleItems
+    .map((item, idx) => {
+      if (item.kind === "reel") {
+        const vReady = isLoadedAssetValue(item.dataUrl);
+        const hasOv = isLoadedAssetValue(item.pngOverlayDataUrl);
+        const ovSrc = hasOv ? getRenderSrc(item.pngOverlayDataUrl) : "";
+        return `
+      <div class="photo-grid-card group relative rounded-xl overflow-hidden bg-slate-900 border border-cyan-500/35 shadow-md flex flex-col transition">
+        <div class="relative w-full aspect-4-5 bg-slate-950 overflow-hidden">
+          ${
+            vReady
+              ? `<video src="${getRenderSrc(item.dataUrl)}" controls playsinline loop preload="metadata" class="w-full h-full object-cover z-0"></video>`
+              : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800/80 text-slate-300 text-[11px] font-bold animate-pulse gap-1.5 px-2 text-center">
+                   <i class="fa-solid fa-film text-lg text-cyan-400"></i>
+                   <span>वीडियो लोड हो रहा है #${idx + 1}...</span>
+                 </div>`
+          }
+          ${hasOv ? `<img src="${ovSrc}" decoding="async" referrerpolicy="no-referrer" alt="PNG फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+          <span class="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[10px] font-extrabold z-20">
+            #${idx + 1} MP4
+          </span>
+        </div>
+        <div class="p-2 space-y-1.5 bg-slate-950/90 border-t border-slate-800">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" onclick="downloadSharedReelVideo('${item.id}', 'normal')"
+              class="app-tap py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[10px] sm:text-[11px] font-bold flex items-center justify-center gap-1 transition">
+              <i class="fa-solid fa-download text-cyan-400"></i>
+              <span>${hasOv ? "नॉर्मल (Video+PNG)" : "नॉर्मल MP4"}</span>
+            </button>
+            <button type="button" onclick="downloadSharedReelVideo('${item.id}', 'hq')"
+              class="app-tap py-1.5 px-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[10px] sm:text-[11px] font-extrabold flex items-center justify-center gap-1 transition">
+              <i class="fa-solid fa-gem"></i>
+              <span>${hasOv ? "हाईएस्ट (Video+PNG)" : "हाईएस्ट MP4"}</span>
+            </button>
+          </div>
+          <p id="shared-reel-status-${item.id}" class="text-[10px] text-slate-400 truncate text-center">
+            ${escapeHtml(item.name || `रील #${idx + 1}`)}
+          </p>
+        </div>
+      </div>
+        `;
+      }
+      const dispSrc = getDisplayPosterSrc(item);
+      return `
+      <div class="photo-grid-card group relative rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-cyan-400/70 shadow-md flex flex-col transition">
+        <button type="button" onclick="openPhotoLightbox('share', '${activeShareState.shareId}', '${item.id}')"
+          class="relative w-full aspect-4-5 bg-slate-950 overflow-hidden block text-left">
+          ${
+            dispSrc
+              ? `<img src="${dispSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="${escapeHtml(item.name || `पोस्टर ${idx + 1}`)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
+              : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800/80 text-slate-400 text-[11px] font-bold animate-pulse gap-1.5 px-2 text-center">
+                   <i class="fa-solid fa-image text-lg text-cyan-400"></i>
+                   <span>लोड हो रहा है #${idx + 1}...</span>
+                 </div>`
+          }
+          <span class="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[10px] font-extrabold">
+            #${idx + 1}
+          </span>
+        </button>
+        <div class="p-2 flex items-center justify-between gap-1.5 bg-slate-950/80 border-t border-slate-800">
+          <span class="text-[11px] font-semibold text-slate-300 truncate">${escapeHtml(item.name || `पोस्टर ${idx + 1}`)}</span>
+          <button type="button" onclick="downloadSingleSharedPhoto('${item.id}')"
+            title="ओरिजिनल पोस्टर डाउनलोड करें"
+            class="app-tap shrink-0 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition">
+            <i class="fa-solid fa-download"></i>
+            <span>सेव करें</span>
+          </button>
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+
+  if (loadMoreWrap) {
+    loadMoreWrap.classList.toggle("hidden", !activeShareState.hasMore);
+  }
+  updateSharedGalleryProgressUI();
+}
+
+async function hydrateMissingShareThumbnails(itemsList) {
+  if (!activeShareState || !Array.isArray(itemsList) || itemsList.length === 0) {
+    updateSharedGalleryProgressUI();
+    return;
+  }
+  const shareId = activeShareState.shareId;
+  await hydrateShareOverlaysForItems(shareId, itemsList);
+  const posterQueue = itemsList.filter((it) => it && it.id && it.kind !== "reel" && !getDisplayPosterSrc(it));
+  const reelQueue = itemsList.filter((it) => it && it.id && it.kind === "reel" && !isLoadedAssetValue(it.dataUrl));
+
+  if (posterQueue.length > 0) {
+    await runWithConcurrency(posterQueue, DOWNLOAD_CONCURRENCY, async (item) => {
+      const thumbOrFull = await fetchShareAsset(shareId, item.id, true);
+      if (thumbOrFull) {
+        if (thumbMemoryCache.get(item.id) === thumbOrFull && !assetMemoryCache.has(item.id)) {
+          item.thumbDataUrl = thumbOrFull;
+        } else {
+          item.dataUrl = thumbOrFull;
+          item.isAssetRef = false;
+        }
+        renderSharedPhotosGrid();
+        return true;
+      }
+      return false;
+    });
+  }
+  if (reelQueue.length > 0) {
+    await runWithConcurrency(reelQueue, 2, async (item) => {
+      const vidUrl = await fetchShareAsset(shareId, item.id, false);
+      if (vidUrl) {
+        item.dataUrl = vidUrl;
+        item.isAssetRef = false;
+        renderSharedPhotosGrid();
+        return true;
+      }
+      return false;
+    });
+  }
+  updateSharedGalleryProgressUI();
+}
+
+async function loadMoreSharedPhotosBatch() {
+  if (
+    !activeShareState ||
+    !activeShareState.hasMore ||
+    activeShareState.isLoadingMore
+  ) {
+    return;
+  }
+  activeShareState.isLoadingMore = true;
+  const shareId = activeShareState.shareId;
+  const nextOffset = activeShareState.items.length;
+
+  try {
+    let nextItems = [];
+    let hasMore = false;
+    if (appState.gdriveUrl) {
+      const url = `${appState.gdriveUrl}?action=getShareBundle&shareId=${encodeURIComponent(shareId)}&offset=${nextOffset}&limit=${SHARE_PAGE_SIZE}&t=${Date.now()}`;
+      const res = await fetchJsonWithTimeout(url, { cache: "no-store" }, 12000);
+      if (res && (res.ok || res.validShare) && Array.isArray(res.items)) {
+        nextItems = res.items;
+        hasMore = Boolean(res.hasMore);
+      }
+    } else {
+      const localRec = getLocalShareRecord(shareId);
+      const slice = ((localRec && localRec.items) || []).slice(
+        nextOffset,
+        nextOffset + SHARE_PAGE_SIZE,
+      );
+      nextItems = slice.map((it) => ({
+        ...it,
+        thumbDataUrl: thumbMemoryCache.get(it.id) || "",
+        pngOverlayDataUrl: it.pngOverlayId ? assetMemoryCache.get(it.pngOverlayId) || "" : "",
+        isAssetRef: true,
+      }));
+      hasMore =
+        nextOffset + slice.length < ((localRec && localRec.items) || []).length;
+    }
+
+    const existingIds = new Set(activeShareState.items.map((x) => x.id));
+    const newlyAdded = [];
+    nextItems.forEach((raw) => {
+      const normalized = normalizeSharedGalleryItem(raw);
+      if (!normalized || existingIds.has(normalized.id)) return;
+      activeShareState.items.push(normalized);
+      newlyAdded.push(normalized);
+    });
+    activeShareState.hasMore = hasMore;
+    await hydrateShareOverlaysForItems(shareId, newlyAdded);
+    renderSharedPhotosGrid();
+    await hydrateMissingShareThumbnails(newlyAdded);
+  } finally {
+    if (activeShareState) activeShareState.isLoadingMore = false;
+  }
+}
+
+function setupSharedPhotosObserver() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const sentinel = document.getElementById("shared-photos-sentinel");
+  if (!sentinel) return;
+  if (sharedPhotosObserver) sharedPhotosObserver.disconnect();
+  sharedPhotosObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        loadMoreSharedPhotosBatch();
+      }
+    },
+    { rootMargin: "260px" },
+  );
+  sharedPhotosObserver.observe(sentinel);
+}
+
+async function fetchShareAssetWithRetry(shareId, assetId, maxRetries = 2) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const val = await fetchShareAsset(shareId, assetId, false);
+    if (val) return val;
+    if (attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+    }
+  }
+  return null;
+}
+
+async function downloadSharedReelVideo(itemId, quality = "hq") {
+  if (!activeShareState || !itemId) return;
+  const item = (activeShareState.items || []).find((it) => it.id === itemId);
+  if (!item) return;
+  const shareId = activeShareState.shareId;
+  if (!isLoadedAssetValue(item.dataUrl)) {
+    const vidData = await fetchShareAssetWithRetry(shareId, item.id, 2);
+    if (vidData) {
+      item.dataUrl = vidData;
+      item.isAssetRef = false;
+    }
+  }
+  if (!isLoadedAssetValue(item.pngOverlayDataUrl) && item.pngOverlayId) {
+    const ovData = await fetchShareAssetWithRetry(shareId, item.pngOverlayId, 2);
+    if (ovData) item.pngOverlayDataUrl = ovData;
+  }
+  const safeBase = String(item.name || "Reel").replace(/[^a-z0-9]/gi, "_");
+  const outName = `OSCA_${quality === "normal" ? "Normal" : "HQ"}_${safeBase}_${activeShareState.dateKey || liveTodayStr}_4x5.mp4`;
+  const statusEl = document.getElementById(`shared-reel-status-${item.id}`);
+  await renderOrDownloadReelWithPng({
+    videoObj: item,
+    pngData: item.pngOverlayDataUrl || "",
+    pngId: item.pngOverlayId || null,
+    quality: quality === "normal" ? "normal" : "hq",
+    outName,
+    statusEl,
+  });
+}
+
+async function downloadSingleSharedPhoto(itemId) {
+  if (!activeShareState || !itemId) return;
+  const idx = activeShareState.items.findIndex((it) => it.id === itemId);
+  const item =
+    idx >= 0
+      ? activeShareState.items[idx]
+      : { id: itemId, name: "Selected_Photo.jpg" };
+  if (item.kind === "reel") {
+    return await downloadSharedReelVideo(itemId, "hq");
+  }
+  showToast("ओरिजिनल क्वालिटी डाउनलोड तैयार हो रहा है...", "info");
+  let dataUrl = item.dataUrl && !item.isAssetRef ? item.dataUrl : null;
+  if (!dataUrl) {
+    dataUrl = await fetchShareAssetWithRetry(activeShareState.shareId, itemId, 2);
+    if (dataUrl && idx >= 0) {
+      item.dataUrl = dataUrl;
+      item.isAssetRef = false;
+    }
+  }
+  if (!dataUrl) {
+    showToast("डाउनलोड विफल रहा। कृपया नेटवर्क जांच कर पुनः प्रयास करें।", "error");
+    return;
+  }
+  const blob = dataUrlToBlob(dataUrl);
+  if (!blob) {
+    showToast("फ़ाइल डिकोड नहीं हो सकी।", "error");
+    return;
+  }
+  triggerBlobDownload(blob, normalizeShareDownloadFilename(item, Math.max(0, idx)));
+  showToast("ओरिजिनल पोस्टर डाउनलोड हो गया!", "success");
+}
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Uint8(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipBlob(entries) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  entries.forEach((entry) => {
+    const nameBytes = encoder.encode(entry.name);
+    const dataBytes = entry.bytes;
+    const crc = crc32Uint8(dataBytes);
+    const size = dataBytes.length;
+
+    const lfh = new Uint8Array(30 + nameBytes.length);
+    const lfv = new DataView(lfh.buffer);
+    lfv.setUint32(0, 0x04034b50, true);
+    lfv.setUint16(4, 20, true);
+    lfv.setUint16(6, 0x0800, true); // UTF-8
+    lfv.setUint16(8, 0, true); // Store (method 0)
+    lfv.setUint16(10, 0, true);
+    lfv.setUint16(12, 0x5421, true);
+    lfv.setUint32(14, crc, true);
+    lfv.setUint32(18, size, true);
+    lfv.setUint32(22, size, true);
+    lfv.setUint16(26, nameBytes.length, true);
+    lfv.setUint16(28, 0, true);
+    lfh.set(nameBytes, 30);
+    localParts.push(lfh, dataBytes);
+
+    const cdh = new Uint8Array(46 + nameBytes.length);
+    const cdv = new DataView(cdh.buffer);
+    cdv.setUint32(0, 0x02014b50, true);
+    cdv.setUint16(4, 20, true);
+    cdv.setUint16(6, 20, true);
+    cdv.setUint16(8, 0x0800, true);
+    cdv.setUint16(10, 0, true);
+    cdv.setUint16(12, 0, true);
+    cdv.setUint16(14, 0x5421, true);
+    cdv.setUint32(16, crc, true);
+    cdv.setUint32(20, size, true);
+    cdv.setUint32(24, size, true);
+    cdv.setUint16(28, nameBytes.length, true);
+    cdv.setUint16(30, 0, true);
+    cdv.setUint16(32, 0, true);
+    cdv.setUint16(34, 0, true);
+    cdv.setUint16(36, 0, true);
+    cdv.setUint32(38, 0, true);
+    cdv.setUint32(42, offset, true);
+    cdh.set(nameBytes, 46);
+    centralParts.push(cdh);
+
+    offset += lfh.length + size;
+  });
+
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob([...localParts, ...centralParts, eocd], {
+    type: "application/zip",
+  });
+}
+
+async function fetchAllManifestItemsForShare(shareId) {
+  if (!activeShareState) return [];
+  while (activeShareState.hasMore) {
+    await loadMoreSharedPhotosBatch();
+  }
+  return activeShareState.items || [];
+}
+
+async function downloadAllSharedPhotosZip(onlyFailed = false) {
+  if (!activeShareState) return;
+  const shareId = activeShareState.shareId;
+  const wrap = document.getElementById("share-zip-progress-wrap");
+  const statusEl = document.getElementById("share-zip-status");
+  const pctEl = document.getElementById("share-zip-pct");
+  const barEl = document.getElementById("share-zip-bar");
+  const retryBtn = document.getElementById("share-retry-failed-btn");
+  const dlAllBtn = document.getElementById("share-download-all-zip-btn");
+
+  if (wrap) wrap.classList.remove("hidden");
+  if (retryBtn) retryBtn.classList.add("hidden");
+  if (dlAllBtn) dlAllBtn.disabled = true;
+
+  try {
+    const allItems = await fetchAllManifestItemsForShare(shareId);
+    if (!allItems.length) {
+      showToast("ZIP में पैक करने के लिए कोई चयनित फ़ाइल नहीं है।", "error");
+      return;
+    }
+
+    const targets = onlyFailed
+      ? allItems.filter((it) => activeShareState.failedZipItemIds.includes(it.id))
+      : allItems.filter((it) => !activeShareState.completedZipFiles.has(it.id));
+
+    let completedCount = activeShareState.completedZipFiles.size;
+    const totalCount = allItems.length;
+    const updateZipProgress = (msg) => {
+      const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 100;
+      if (statusEl) statusEl.textContent = msg;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (barEl) barEl.style.width = `${pct}%`;
+    };
+    updateZipProgress(`डाउनलोड हो रहा है ${completedCount} / ${totalCount} फ़ाइलें...`);
+
+    const failedIds = [];
+    await runWithConcurrency(targets, ZIP_DOWNLOAD_CONCURRENCY, async (item) => {
+      try {
+        const idx = allItems.findIndex((x) => x.id === item.id);
+        let dataUrl = item.dataUrl && !item.isAssetRef ? item.dataUrl : null;
+        if (!dataUrl) {
+          dataUrl = await fetchShareAssetWithRetry(shareId, item.id, 2);
+        }
+        if (!dataUrl) {
+          failedIds.push(item.id);
+          return;
+        }
+        let blob = null;
+        if (item.kind === "reel") {
+          let ovUrl = isLoadedAssetValue(item.pngOverlayDataUrl) ? item.pngOverlayDataUrl : null;
+          if (!ovUrl && item.pngOverlayId) {
+            ovUrl = await fetchShareAssetWithRetry(shareId, item.pngOverlayId, 2);
+          }
+          if (isLoadedAssetValue(ovUrl)) {
+            updateZipProgress(`वीडियो + PNG तैयार हो रहा है (${completedCount + 1}/${totalCount})...`);
+            try {
+              blob = await exportBrandedReelMp4Blob(
+                getRenderSrc(dataUrl),
+                getRenderSrc(ovUrl),
+                null,
+                { quality: "normal", videoAssetId: item.id, pngAssetId: item.pngOverlayId },
+              );
+            } catch (_) {
+              blob = dataUrlToBlob(dataUrl);
+            }
+          } else {
+            blob = dataUrlToBlob(dataUrl);
+          }
+        } else {
+          blob = dataUrlToBlob(dataUrl);
+        }
+        if (!blob) {
+          failedIds.push(item.id);
+          return;
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        activeShareState.completedZipFiles.set(item.id, {
+          name: normalizeShareDownloadFilename({ ...item, dataUrl }, Math.max(0, idx)),
+          bytes,
+        });
+        completedCount = activeShareState.completedZipFiles.size;
+        updateZipProgress(`तैयार: ${completedCount} / ${totalCount} फ़ाइलें...`);
+      } catch (_) {
+        failedIds.push(item.id);
+      }
+    });
+
+    activeShareState.failedZipItemIds = failedIds;
+    if (failedIds.length > 0 && retryBtn) {
+      retryBtn.classList.remove("hidden");
+      if (statusEl) {
+        statusEl.textContent = `${completedCount}/${totalCount} तैयार • ${failedIds.length} विफल (पुनः प्रयास करें)`;
+      }
+      showToast(
+        `${failedIds.length} फ़ाइलें डाउनलोड नहीं हो सकीं। कृपया पुनः प्रयास बटन दबाएं।`,
+        "error",
+      );
+      return;
+    }
+
+    updateZipProgress(`ZIP फ़ाइल बन रही है (${completedCount} फ़ाइलें)...`);
+    const orderedEntries = [];
+    allItems.forEach((it) => {
+      const fileObj = activeShareState.completedZipFiles.get(it.id);
+      if (fileObj) orderedEntries.push(fileObj);
+    });
+    const zipBlob = buildZipBlob(orderedEntries);
+    const zipFilename = `OSCA_Selected_${activeShareState.dateKey || liveTodayStr}_${orderedEntries.length}_Files.zip`;
+    triggerBlobDownload(zipBlob, zipFilename);
+    updateZipProgress(`ZIP तैयार है (${orderedEntries.length} चयनित फ़ाइलें)!`);
+    showToast(`${zipFilename} डाउनलोड हो गया!`, "success");
+  } finally {
+    if (dlAllBtn) dlAllBtn.disabled = false;
+  }
+}
+
+function retryFailedSharedZip() {
+  return downloadAllSharedPhotosZip(true);
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -10761,6 +13334,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   ensureLeaderSlots();
   updateGDriveStatus();
 
+  const shareParam = params.get("share");
   const sharedLeaderParam = params.get("leader");
   const viewModeParam = params.get("view");
 
@@ -10768,6 +13342,11 @@ window.addEventListener("DOMContentLoaded", async () => {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("gdrive");
     window.history.replaceState({}, "", cleanUrl.toString());
+  }
+
+  if (shareParam) {
+    await enterSelectedPhotosShareView(shareParam.trim());
+    return;
   }
 
   if (sharedLeaderParam) {
@@ -10779,11 +13358,19 @@ window.addEventListener("DOMContentLoaded", async () => {
     const hasCachedTodayFirst = Boolean(
       (appState.postersByDate[liveTodayStr] || []).some(
         (p) => p && p.dataUrl && !p.isAssetRef,
-      ),
+      ) ||
+        (appState.reelsByDate[liveTodayStr] || []).some(
+          (r) => r && r.dataUrl && !r.isAssetRef,
+        ),
     );
     const hasCachedFrames = Boolean(
       resolved &&
-      (isLoadedAssetValue(resolved.png1) || isLoadedAssetValue(resolved.png2)),
+      (isLoadedAssetValue(resolved.png1) ||
+        isLoadedAssetValue(resolved.png2) ||
+        isLoadedAssetValue(resolved.reel1Png) ||
+        isLoadedAssetValue(resolved.reel2Png) ||
+        Boolean(getLeaderReelSlotData(resolved, "reel1")?.dataUrl) ||
+        Boolean(getLeaderReelSlotData(resolved, "reel2")?.dataUrl)),
     );
 
     if (
@@ -10838,6 +13425,7 @@ function triggerVisibilityRefresh() {
     appState.gdriveUrl &&
     !isSyncingNow &&
     !isPullingNow &&
+    !activeShareState &&
     Date.now() - lastCloudPullAt > 4000 &&
     (activeClientLeaderId || isAdminUnlocked())
   ) {
