@@ -272,20 +272,18 @@
               <p class="font-bold text-amber-300 flex items-center gap-1.5">
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <span
-                  >Apps Script Update Required for Videos &gt; 6 MB (Unlimited
-                  Size Sync)</span
+                  >Google Drive Cloud Sync Update (Unlimited Photo &amp; Video Size)</span
                 >
               </p>
               <p class="text-[11px] text-amber-100/90 leading-relaxed">
-                आपका लाइव Google Apps Script पुराना है। नीचे
+                आपका लाइव Google Apps Script पुराना है। बड़े फोटो/वीडियो बिना किसी साइज लिमिट के Google Drive पर सिंक करने के लिए नीचे
                 <strong>Copy Script Code (v5)</strong> दबाएं &rarr;
                 <strong>script.google.com</strong> पर पेस्ट करके
                 <strong
                   >Deploy &rarr; Manage deployments &rarr; Edit &rarr; New
                   version &rarr; Deploy</strong
                 >
-                करें (तभी बिना किसी साइज लिमिट के सभी बड़े MP4 वीडियो सिंक
-                होंगे)।
+                करें।
               </p>
             </div>
             <div class="flex items-center justify-between mb-2 gap-2">
@@ -1931,7 +1929,7 @@ function doGet(e) {
     parsed.apiVersion = OSCA_API_VERSION;
     return jsonOut(parsed);
   } catch (err) {
-    return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, reelsByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [] });
   }
 }</textarea
             >
@@ -4497,6 +4495,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.12" charset="UTF-8"></script>
+    <script src="app.js?v=3.14" charset="UTF-8"></script>
   </body>
 </html>
