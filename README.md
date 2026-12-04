@@ -21,7 +21,7 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
   - Select **`Normal`** or **`Highest`** quality across Admin, Leader View, and Client Portals (for both Frame Posters and MP4 Reel + PNG composites).
 - **Multi-Layer Local & Google Drive Storage**:
   - **Local**: Split IndexedDB database (`OscaIndiaPoliticalDB_Final`) separating metadata (`politicalStore`), configuration (`configStore`), and binary data URLs (`assetsStore`) with transaction-safe `dbCachedAssetIds` tracking and a redacted `localStorage` metadata fallback (`osca_state_meta_backup`).
-  - **Cloud Sync**: Google Apps Script v4 backend storing assets in the `Osca_India_Political_Assets` Drive folder with `saveBatch`, chunked uploads (`saveAssetChunk` / `finalizeAssetChunks`) up to `200 MB`, `getLeaderFast`, `getDateState`, `getShareBundle`, 200 MB `getDriveFile` range streaming, `scanDriveFolders`, and `deleteLeaderCompletely`.
+  - **Cloud Sync**: Google Apps Script v5 backend storing assets in the `Osca_India_Political_Assets` Drive folder with `ping`, `saveBatch`, unlimited chunked uploads (`saveAssetChunk` / `finalizeAssetChunks`), `getLeaderFast`, `getDateState`, `getShareBundle`, unlimited `getDriveFile` range streaming, `scanDriveFolders`, and `deleteLeaderCompletely`.
 - **Installable Mobile & Desktop Web App (PWA)**: Styled in `oscaindia.com`'s dark cyber-navy (`#070a12`) and neon cyan (`#00f0ff`) theme (`Plus Jakarta Sans`, `Space Grotesk`, `Noto Sans Devanagari`), responsive across phones and desktops with offline app-shell caching (`sw.js`) and Web App Manifest (`manifest.webmanifest`).
 
 ---
@@ -30,17 +30,17 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
 
 All production files reside in the project root directory:
 
-| File                          | Purpose                                                                                                                                                                                                                |
-| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.html`                  | Main HTML shell, modals (Drive Setup, Selected-Photos Share Link, Photo Lightbox, Leader Share Link, Bill PDF Customizer), Client Portal, Share Gallery, Admin View, and embedded Apps Script v4 (`#apps-script-code`) |
-| `app.js`                      | Consolidated application state, SHA-256 security gates, IndexedDB persistence, 500-leader directory, MP4+PNG compositor, Google Drive 200 MB chunk sync, Client Portal, Share Gallery & A4 PDF bill generator          |
-| `styles.css`                  | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation                       |
-| `route-guard.js`              | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes                                                                                       |
-| `tailwind-config.js`          | Tailwind CSS CDN theme extension matching `oscaindia.com`                                                                                                                                                              |
-| `manifest.webmanifest`        | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons                                                                                                                             |
-| `sw.js`                       | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files                                                                                           |
-| `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file                                                                                                                                                            |
-| `README.md`                   | Project documentation and setup guide                                                                                                                                                                                  |
+| File                          | Purpose                                                                                                                                                                                                                         |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `index.html`                  | Main HTML shell, modals (Drive Setup, Selected-Photos Share Link, Photo Lightbox, Leader Share Link, Bill PDF Customizer), Client Portal, Share Gallery, Admin View, and embedded Apps Script v5 (`#apps-script-code`)          |
+| `app.js`                      | Consolidated application state, SHA-256 security gates, IndexedDB persistence, 500-leader directory, MP4+PNG compositor, unlimited Google Drive chunk/Blob streaming sync, Client Portal, Share Gallery & A4 PDF bill generator |
+| `styles.css`                  | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation                                |
+| `route-guard.js`              | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes                                                                                                |
+| `tailwind-config.js`          | Tailwind CSS CDN theme extension matching `oscaindia.com`                                                                                                                                                                       |
+| `manifest.webmanifest`        | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons                                                                                                                                      |
+| `sw.js`                       | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files                                                                                                    |
+| `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file                                                                                                                                                                     |
+| `README.md`                   | Project documentation and setup guide                                                                                                                                                                                           |
 
 ---
 

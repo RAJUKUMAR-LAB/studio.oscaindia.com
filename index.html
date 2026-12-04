@@ -272,32 +272,34 @@
               <p class="font-bold text-amber-300 flex items-center gap-1.5">
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <span
-                  >Apps Script Update Required for Videos &gt; 6 MB (Up to 200
-                  MB)</span
+                  >Apps Script Update Required for Videos &gt; 6 MB (Unlimited
+                  Size Sync)</span
                 >
               </p>
               <p class="text-[11px] text-amber-100/90 leading-relaxed">
                 आपका लाइव Google Apps Script पुराना है। नीचे
-                <strong>Copy Script Code (v4)</strong> दबाएं &rarr;
+                <strong>Copy Script Code (v5)</strong> दबाएं &rarr;
                 <strong>script.google.com</strong> पर पेस्ट करके
                 <strong
                   >Deploy &rarr; Manage deployments &rarr; Edit &rarr; New
                   version &rarr; Deploy</strong
                 >
-                करें (तभी 200 MB तक के बड़े MP4 वीडियो सिंक होंगे)।
+                करें (तभी बिना किसी साइज लिमिट के सभी बड़े MP4 वीडियो सिंक
+                होंगे)।
               </p>
             </div>
             <div class="flex items-center justify-between mb-2 gap-2">
               <span
                 class="font-bold text-slate-200 text-xs uppercase tracking-wider"
-                >Google Apps Script v4 Code (Up to 200 MB Video Storage):</span
+                >Google Apps Script v5 Code (Unlimited Video Storage — No
+                Limit):</span
               >
               <button
                 type="button"
                 onclick="copyAppsScriptCode()"
                 class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition"
               >
-                <i class="fa-regular fa-copy mr-1"></i> Copy Script Code (v4)
+                <i class="fa-regular fa-copy mr-1"></i> Copy Script Code (v5)
               </button>
             </div>
             <ol
@@ -309,7 +311,7 @@
                 existing project or click <strong>New Project</strong>.
               </li>
               <li>
-                Paste the v4 code below &rarr; Click
+                Paste the v5 code below &rarr; Click
                 <strong
                   >Deploy &rarr; Manage deployments &rarr; Edit (Pencil) &rarr;
                   Version: New version &rarr; Deploy</strong
@@ -317,8 +319,9 @@
               </li>
               <li>
                 Ensure <em>Execute as: Me</em> and
-                <em>Who has access: Anyone</em> &rarr; Supports up to
-                <strong>200 MB MP4 Videos</strong> via chunked Drive streaming.
+                <em>Who has access: Anyone</em> &rarr; Supports
+                <strong>Unlimited Size MP4 Videos</strong> (no size cap) via
+                chunked Drive streaming.
               </li>
             </ol>
             <textarea
@@ -327,7 +330,7 @@
               rows="8"
               class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none"
             >
-var OSCA_API_VERSION = 4;
+var OSCA_API_VERSION = 5;
 
 function getOscaFolder() {
   var props = PropertiesService.getScriptProperties();
@@ -1269,8 +1272,11 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  var folder = getOscaFolder();
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "getState";
+  if (action === "ping") {
+    return jsonOut({ ok: true, apiVersion: OSCA_API_VERSION });
+  }
+  var folder = getOscaFolder();
   if (action === "getAsset" && e.parameter.id) {
     var gId = String(e.parameter.id);
     var gManifest = readAssetManifestFast(folder, gId);
@@ -1298,8 +1304,8 @@ function doGet(e) {
     try {
       var drvFile = DriveApp.getFileById(dfId);
       var drvSize = drvFile ? drvFile.getSize() : 0;
-      if (!drvFile || drvSize > 205 * 1024 * 1024) {
-        return jsonOut({ ok: false, error: "File exceeds 200 MB limit or is unavailable" });
+      if (!drvFile) {
+        return jsonOut({ ok: false, error: "File is unavailable" });
       }
       var drvMime = drvFile.getMimeType() || "video/mp4";
       var reqChunk = e.parameter.chunk !== undefined ? parseInt(e.parameter.chunk, 10) : -1;
@@ -3881,23 +3887,15 @@ function doGet(e) {
             </div>
             <div
               id="client-reel-download-both-btn"
-              class="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 shrink-0"
+              class="w-full sm:w-auto flex items-center gap-2 shrink-0"
             >
               <button
                 type="button"
                 onclick="downloadBothClientReelsNormal()"
-                class="app-tap px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs sm:text-sm transition flex items-center justify-center gap-1.5"
+                class="app-tap w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
               >
-                <i class="fa-solid fa-download text-cyan-400"></i>
-                <span>दोनों नॉर्मल (PNG सहित)</span>
-              </button>
-              <button
-                type="button"
-                onclick="downloadBothClientReelsHQ()"
-                class="app-tap px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
-              >
-                <i class="fa-solid fa-gem"></i>
-                <span>दोनों हाईएस्ट (Video+PNG)</span>
+                <i class="fa-solid fa-download"></i>
+                <span>दोनों वीडियो डाउनलोड करें (PNG सहित)</span>
               </button>
             </div>
           </div>
@@ -4499,6 +4497,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.10" charset="UTF-8"></script>
+    <script src="app.js?v=3.12" charset="UTF-8"></script>
   </body>
 </html>
