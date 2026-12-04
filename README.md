@@ -13,31 +13,32 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
 - **12-Month Calendar & Daily 4:5 Poster Engine**: Organize and upload multiple `1080x1350` posters per date (`YYYY-MM-DD`) or attach Google Drive image links. Only the live current date (`liveTodayStr`) unlocks on shared client links.
 - **Numbered Leaders Directory (`#1`–`#500`)**:
   - Fast chunked rendering with CSS `content-visibility: auto`, quick range jump pills (`#1`, `#100`–`#500`), dedicated `?view=leaders` directory view, and a sticky bottom search bar (name, phone, or `#slot`).
-  - Supports **Personal Details Form** (Name, Phone Number, Address), dedicated **Bill Upload & Official PDF Customizer** (auto-fills leader details + optional receipt photo into downloadable/shareable A4 PDFs), **Dual PNG Frame 1 & Frame 2** (single or simultaneous both-frame upload), and editable WhatsApp/copy share links.
-- **Complete Delete & Share Link Lock**: Deleting a leader clears local state, IndexedDB assets, and Google Drive files/subfolders (`deleteLeaderCompletely`), records tombstones (`isDeleted`, `deletedLeaderIds`, `deletedAssetIds`), and disables that leader's `?leader=<id>` portal with a `"Link Disabled"` notice unless explicitly reopened via **Reuse Slot #N**.
-- **High Quality (Max 10 MB) Enhanced Poster Export**:
-  - Select **`1x HD` (`1080×1350`)**, **`2x Ultra HD` (`2160×2700`)**, or **`High Quality` (`3240×4050`, max `10 MB`)** alongside a **Clarity Enhance** toggle (enforcing both an automatic `16.2 MP` iOS WebKit ceiling and a strict `10 MB` file-size cap).
-  - Performs multi-pass progressive upscaling (`<= 1.75x` per step), contrast LUT + vibrance tuning, and an $O(1)$ separable luminance Unsharp Mask with alpha clamping so transparent PNG overlays sharpen without dark border halos.
+  - Supports **Personal Details Form** (Name, Phone Number, Address, Portal Password), **Official PDF Bill Customizer** (auto-fills leader details into downloadable/shareable A4 PDFs), **Dual PNG Frame 1 & Frame 2** (strictly scoped by upload date), **4:5 MP4 Reel 1 & Reel 2** with PNG overlay composition, and WhatsApp/copy share links.
+- **Selected-Photos Sharing & Fast Download (`?share=...`)**:
+  - Select specific posters and/or reels from any calendar date to generate a unique share link (`?share=<id>`). Unselected assets return HTTP `403` when requested via Google Apps Script.
+  - Paginated lazy thumbnail loading, one-click individual file downloads, retry recovery, and pure-JS CRC-32 ZIP export.
+- **Clean Export Quality Options**:
+  - Select **`Normal`** or **`Highest`** quality across Admin, Leader View, and Client Portals (for both Frame Posters and MP4 Reel + PNG composites).
 - **Multi-Layer Local & Google Drive Storage**:
-  - **Local**: Split IndexedDB v3 database (`OscaIndiaPoliticalDB_Final`) separating metadata (`politicalStore`), configuration (`configStore`), and binary data URLs (`assetsStore`) with transaction-safe `dbCachedAssetIds` tracking and a `localStorage` metadata fallback (`osca_state_meta_backup`).
-  - **Cloud Sync**: Google Apps Script v2 backend storing assets in the `Osca_India_Political_Assets` Drive folder with `saveBatch`, `getLeaderFast`, `scanDriveFolders`, `deleteLeaderCompletely`, and chunked `CacheService` caching.
-- **Installable Mobile & Desktop App (PWA)**: Styled in `oscaindia.com`'s dark cyber-navy (`#070a12`) and neon cyan (`#00f0ff`) glassmorphic theme (`Plus Jakarta Sans` + `Space Grotesk`), responsive across `320px` phones through `1280px+` desktops, with fixed mobile bottom navigation (`#mobile-app-nav`), offline app-shell caching (`sw.js`), Web App Manifest (`manifest.webmanifest`), direct Google-hosted app icon & brand logo URLs (`lh3.googleusercontent.com`), and an in-app **Download App** modal (`beforeinstallprompt` + iOS/Android/Desktop steps).
+  - **Local**: Split IndexedDB database (`OscaIndiaPoliticalDB_Final`) separating metadata (`politicalStore`), configuration (`configStore`), and binary data URLs (`assetsStore`) with transaction-safe `dbCachedAssetIds` tracking and a redacted `localStorage` metadata fallback (`osca_state_meta_backup`).
+  - **Cloud Sync**: Google Apps Script v4 backend storing assets in the `Osca_India_Political_Assets` Drive folder with `saveBatch`, chunked uploads (`saveAssetChunk` / `finalizeAssetChunks`) up to `200 MB`, `getLeaderFast`, `getDateState`, `getShareBundle`, 200 MB `getDriveFile` range streaming, `scanDriveFolders`, and `deleteLeaderCompletely`.
+- **Installable Mobile & Desktop Web App (PWA)**: Styled in `oscaindia.com`'s dark cyber-navy (`#070a12`) and neon cyan (`#00f0ff`) theme (`Plus Jakarta Sans`, `Space Grotesk`, `Noto Sans Devanagari`), responsive across phones and desktops with offline app-shell caching (`sw.js`) and Web App Manifest (`manifest.webmanifest`).
 
 ---
 
 ## Project Structure
 
-All project files reside in a single flat folder:
+All production files reside in the project root directory:
 
 | File | Purpose |
 | :--- | :--- |
-| `index.html` | Main HTML shell, modals (Drive Setup, Share Link, Bill PDF Customizer, Promo Popup, Install App), Client View, Admin View, and embedded Apps Script v2 code (`#apps-script-code`) |
-| `app.js` | Core application state, IndexedDB v3 persistence, Drive batch sync, 500-leader directory, PDF invoice generator, client portal, PWA installer, and 10 MB High Quality image enhancer |
+| `index.html` | Main HTML shell, modals (Drive Setup, Selected-Photos Share Link, Photo Lightbox, Leader Share Link, Bill PDF Customizer), Client Portal, Share Gallery, Admin View, and embedded Apps Script v4 (`#apps-script-code`) |
+| `app.js` | Core application state, IndexedDB persistence, Drive chunked batch sync, 500-leader directory, PDF invoice generator, client portal, selected-photo sharing, ZIP builder, and MP4+PNG compositor |
 | `styles.css` | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation |
-| `route-guard.js` | Pre-render query guard switching `is-client-link` on `?leader=` URLs to prevent admin UI flashes |
-| `tailwind-config.js` | Tailwind CSS CDN theme extension matching `oscaindia.com` (`Plus Jakarta Sans`, `Space Grotesk`, dark `navy` surfaces `#070a12`/`#0a0f1c`/`#0e1526`, and cyan accents) |
-| `manifest.webmanifest` | PWA manifest configuring `standalone` display, `#070a12` theme/background colors, app shortcuts, and direct `oscaindia.com` (`lh3.googleusercontent.com`) PNG icons (`192x192` & `512x512`) |
-| `sw.js` | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`), external `oscaindia.com`, and Google verification files |
+| `route-guard.js` | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes |
+| `tailwind-config.js` | Tailwind CSS CDN theme extension matching `oscaindia.com` |
+| `manifest.webmanifest` | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons |
+| `sw.js` | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files |
 | `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file |
 | `README.md` | Project documentation and setup guide |
 
@@ -72,6 +73,6 @@ Then open `http://127.0.0.1:8123/` in your browser.
 
 ## Deploying to Production & Verification
 
-1. Upload all files from the project root directory to your static web host (e.g., `https://studio.oscaindia.com/`). Ensure HTTPS is enabled so mobile and desktop browsers offer **Install App**.
+1. Upload all files from the project root directory to your static web host (e.g., `https://studio.oscaindia.com/`). Ensure HTTPS is enabled so mobile and desktop browsers support PWA installation.
 2. Keep `googlef5157d5a05adca06.html` at the site root (`https://studio.oscaindia.com/googlef5157d5a05adca06.html`) to retain Google Search Console verification.
 3. Set `ADMIN_ACCESS_PASSWORD_CUSTOM` and `DEFAULT_GDRIVE_URL` inside `app.js` prior to public deployment if customizing the Admin password or pre-linking a Drive Web App endpoint.

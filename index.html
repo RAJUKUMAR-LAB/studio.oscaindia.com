@@ -26,10 +26,10 @@
     <link rel="apple-touch-icon" sizes="180x180" href="https://lh3.googleusercontent.com/d/1lE8_S_VYTuZnV7byEIFJiisUi4FoaE-e=w180" />
 
     <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-    <script src="route-guard.js?v=3.6" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.8" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.6" />
+    <link rel="stylesheet" href="styles.css?v=3.8" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
@@ -246,16 +246,29 @@
           </div>
 
           <div class="border-t border-slate-800 pt-4">
-            <div class="flex items-center justify-between mb-2">
+            <div
+              id="gdrive-version-alert"
+              class="hidden mb-3 rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-xs text-amber-200 space-y-1"
+            >
+              <p class="font-bold text-amber-300 flex items-center gap-1.5">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>Apps Script Update Required for Videos &gt; 6 MB (Up to 200 MB)</span>
+              </p>
+              <p class="text-[11px] text-amber-100/90 leading-relaxed">
+                आपका लाइव Google Apps Script पुराना है। नीचे <strong>Copy Script Code (v4)</strong> दबाएं &rarr; <strong>script.google.com</strong> पर पेस्ट करके <strong>Deploy &rarr; Manage deployments &rarr; Edit &rarr; New version &rarr; Deploy</strong> करें (तभी 200 MB तक के बड़े MP4 वीडियो सिंक होंगे)।
+              </p>
+            </div>
+            <div class="flex items-center justify-between mb-2 gap-2">
               <span
                 class="font-bold text-slate-200 text-xs uppercase tracking-wider"
-                >Google Apps Script Multi-File HD Storage Code:</span
+                >Google Apps Script v4 Code (Up to 200 MB Video Storage):</span
               >
               <button
+                type="button"
                 onclick="copyAppsScriptCode()"
                 class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition"
               >
-                <i class="fa-regular fa-copy mr-1"></i> Copy Script Code
+                <i class="fa-regular fa-copy mr-1"></i> Copy Script Code (v4)
               </button>
             </div>
             <ol
@@ -263,18 +276,15 @@
             >
               <li>
                 Open <strong>script.google.com</strong> (signed in as
-                <strong>Tanishq.i.sunil@gmail.com</strong>) &rarr; Click
-                <strong>New Project</strong>.
+                <strong>Tanishq.i.sunil@gmail.com</strong>) &rarr; Open your existing project or click <strong>New Project</strong>.
               </li>
               <li>
-                Paste the code below &rarr; Click
-                <strong>Deploy &rarr; New Deployment &rarr; Web App</strong>.
+                Paste the v4 code below &rarr; Click
+                <strong>Deploy &rarr; Manage deployments &rarr; Edit (Pencil) &rarr; Version: New version &rarr; Deploy</strong>.
               </li>
               <li>
-                Set <em>Execute as: Me</em> and
-                <em>Who has access: Anyone</em> &rarr; Copy Web App URL and
-                paste above (or inside <code>DEFAULT_GDRIVE_URL</code> in HTML
-                for zero-setup across all devices).
+                Ensure <em>Execute as: Me</em> and
+                <em>Who has access: Anyone</em> &rarr; Supports up to <strong>200 MB MP4 Videos</strong> via chunked Drive streaming.
               </li>
             </ol>
             <textarea
@@ -282,8 +292,7 @@
               readonly
               rows="8"
               class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none"
-            >
-var OSCA_API_VERSION = 3;
+            >var OSCA_API_VERSION = 4;
 
 function getOscaFolder() {
   var props = PropertiesService.getScriptProperties();
@@ -1253,23 +1262,55 @@ function doGet(e) {
     }
     try {
       var drvFile = DriveApp.getFileById(dfId);
-      if (!drvFile || drvFile.getSize() > 45 * 1024 * 1024) {
-        return jsonOut({ ok: false, error: "File too large or unavailable" });
+      var drvSize = drvFile ? drvFile.getSize() : 0;
+      if (!drvFile || drvSize > 205 * 1024 * 1024) {
+        return jsonOut({ ok: false, error: "File exceeds 200 MB limit or is unavailable" });
       }
-      var drvBlob = drvFile.getBlob();
-      var drvMime = drvBlob.getContentType() || "video/mp4";
-      var drvB64 = Utilities.base64Encode(drvBlob.getBytes());
-      var drvDataUrl = "data:" + drvMime + ";base64," + drvB64;
-      if (drvDataUrl.length <= 8500000) {
-        return jsonOut({ ok: true, id: dfId, dataUrl: drvDataUrl });
-      }
-      var drvPartSize = 700000;
+      var drvMime = drvFile.getMimeType() || "video/mp4";
       var reqChunk = e.parameter.chunk !== undefined ? parseInt(e.parameter.chunk, 10) : -1;
-      var totalDrvChunks = Math.ceil(drvDataUrl.length / drvPartSize);
-      if (reqChunk >= 0) {
-        return jsonOut({ ok: true, id: dfId, chunk: reqChunk, chunkData: drvDataUrl.substring(reqChunk * drvPartSize, (reqChunk + 1) * drvPartSize) });
+      if (drvSize <= 40 * 1024 * 1024) {
+        var drvBlob = drvFile.getBlob();
+        drvMime = drvBlob.getContentType() || drvMime;
+        var drvB64 = Utilities.base64Encode(drvBlob.getBytes());
+        var drvDataUrl = "data:" + drvMime + ";base64," + drvB64;
+        if (drvDataUrl.length <= 8500000) {
+          return jsonOut({ ok: true, id: dfId, dataUrl: drvDataUrl });
+        }
+        var drvPartSize = 3600000;
+        var totalDrvChunks = Math.ceil(drvDataUrl.length / drvPartSize);
+        if (reqChunk >= 0) {
+          return jsonOut({ ok: true, id: dfId, chunk: reqChunk, chunkData: drvDataUrl.substring(reqChunk * drvPartSize, (reqChunk + 1) * drvPartSize) });
+        }
+        return jsonOut({ ok: true, id: dfId, chunked: true, totalChunks: totalDrvChunks, totalLength: drvDataUrl.length, mime: drvMime });
       }
-      return jsonOut({ ok: true, id: dfId, chunked: true, totalChunks: totalDrvChunks, totalLength: drvDataUrl.length, mime: drvMime });
+      // 40 MB .. 205 MB: stream aligned 2.7 MB (divisible by 3) byte ranges via Drive REST API
+      var bytePartSize = 2700000;
+      var totalRangeChunks = Math.ceil(drvSize / bytePartSize);
+      if (reqChunk < 0) {
+        return jsonOut({ ok: true, id: dfId, chunked: true, totalChunks: totalRangeChunks, totalLength: drvSize, mime: drvMime });
+      }
+      var startByte = reqChunk * bytePartSize;
+      var endByte = Math.min(drvSize - 1, startByte + bytePartSize - 1);
+      if (startByte >= drvSize || reqChunk >= totalRangeChunks) {
+        return jsonOut({ ok: true, id: dfId, chunk: reqChunk, chunkData: "" });
+      }
+      var rangeResp = UrlFetchApp.fetch(
+        "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(dfId) + "?alt=media&supportsAllDrives=true",
+        {
+          headers: {
+            Authorization: "Bearer " + ScriptApp.getOAuthToken(),
+            Range: "bytes=" + startByte + "-" + endByte
+          },
+          muteHttpExceptions: true
+        }
+      );
+      var rangeCode = rangeResp.getResponseCode();
+      if (rangeCode !== 200 && rangeCode !== 206) {
+        return jsonOut({ ok: false, error: "Drive range read failed (" + rangeCode + ")" });
+      }
+      var chunkB64 = Utilities.base64Encode(rangeResp.getContent());
+      var chunkOut = reqChunk === 0 ? ("data:" + drvMime + ";base64," + chunkB64) : chunkB64;
+      return jsonOut({ ok: true, id: dfId, chunk: reqChunk, chunkData: chunkOut });
     } catch (err) {
       return jsonOut({ ok: false, error: "Unable to read Drive file" });
     }
@@ -1851,8 +1892,7 @@ function doGet(e) {
   } catch (err) {
     return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
   }
-}</textarea
-            >
+}</textarea>
           </div>
         </div>
       </div>
@@ -4075,6 +4115,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT
   ====================================================================== -->
-    <script src="app.js?v=3.6" charset="UTF-8"></script>
+    <script src="app.js?v=3.8" charset="UTF-8"></script>
   </body>
 </html>

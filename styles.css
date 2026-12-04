@@ -102,12 +102,18 @@ textarea:focus-visible {
 
 .gradient-accent-text {
   display: inline-block;
-  color: #38bdf8;
   background: linear-gradient(135deg, #00f0ff 0%, #38bdf8 35%, #c084fc 70%, #00f0ff 100%);
-  background-clip: text;
   -webkit-background-clip: text;
+  background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
+}
+
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+  .gradient-accent-text {
+    color: #38bdf8;
+    -webkit-text-fill-color: currentColor;
+  }
 }
 
 .safe-top {

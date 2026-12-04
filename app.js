@@ -495,6 +495,8 @@ const DATE_GALLERY_PAGE_SIZE = 12;
 const LIBRARY_PAGE_SIZE = 16;
 const SHARE_PAGE_SIZE = 12;
 const ZIP_DOWNLOAD_CONCURRENCY = 3;
+const MAX_REEL_BINARY_BYTES = 205 * 1024 * 1024;
+const MAX_REEL_UPLOAD_CHARS = 285000000;
 
 const assetMemoryCache = new Map();
 const thumbMemoryCache = new Map();
@@ -532,12 +534,22 @@ function dataUrlToBlob(dataUrl) {
   const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
 
   if (header.includes(";base64")) {
-    const binStr = atob(body);
-    const bytes = new Uint8Array(binStr.length);
-    for (let i = 0; i < binStr.length; i++) {
-      bytes[i] = binStr.charCodeAt(i);
+    // Decode in 3MB base64 slices (divisible by 4) so 200MB videos never hit string/atob memory spikes
+    const SLICE_CHARS = 3145728;
+    if (body.length <= SLICE_CHARS) {
+      const binStr = atob(body);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
     }
-    return new Blob([bytes], { type: mime });
+    const parts = [];
+    for (let pos = 0; pos < body.length; pos += SLICE_CHARS) {
+      const chunkStr = atob(body.slice(pos, pos + SLICE_CHARS));
+      const chunkBytes = new Uint8Array(chunkStr.length);
+      for (let j = 0; j < chunkStr.length; j++) chunkBytes[j] = chunkStr.charCodeAt(j);
+      parts.push(chunkBytes);
+    }
+    return new Blob(parts, { type: mime });
   }
   return new Blob([decodeURIComponent(body)], { type: mime });
 }
@@ -3416,6 +3428,13 @@ async function downloadAdminDateReel(dateStr, reelId, quality = "hq") {
   }
   const outName = `OSCA_${quality === "normal" ? "Normal" : "HQ"}_Reel_${dateStr}.mp4`;
   if (!isLoadedAssetValue(pngUrl)) {
+    if (typeof videoUrl === "string" && /^https?:\/\//i.test(videoUrl) && appState.gdriveUrl) {
+      const fid = extractDriveFileId(videoUrl);
+      if (fid) {
+        const proxied = await fetchDriveFileViaAppsScript(fid);
+        if (proxied) videoUrl = proxied;
+      }
+    }
     if (typeof videoUrl === "string" && videoUrl.startsWith("data:")) {
       triggerBlobDownload(dataUrlToBlob(videoUrl), reel.name || outName);
     } else {
@@ -3453,6 +3472,7 @@ function renderActiveDateReels(dateStr) {
     container.innerHTML = "";
     return;
   }
+  hydrateDriveReelUrlsIfNeeded(reels, () => renderActiveDateReels(dateStr));
   wrap.classList.remove("hidden");
   if (countEl) {
     countEl.textContent =
@@ -3547,7 +3567,15 @@ async function applyPosterUpdateImmediately(dateStr) {
 }
 
 async function handleDateReelUpload(event) {
-  const files = Array.from(event.target.files || []);
+  const rawFiles = Array.from(event.target.files || []);
+  const files = rawFiles.filter((f) => (f.size || 0) <= MAX_REEL_BINARY_BYTES);
+  if (rawFiles.length > files.length) {
+    showToast("Video exceeds 200 MB maximum size limit.", "error");
+    if (!files.length) {
+      event.target.value = "";
+      return;
+    }
+  }
   if (!files.length) return;
   const dateStr = appState.selectedDate || liveTodayStr;
   if (!appState.reelsByDate[dateStr]) appState.reelsByDate[dateStr] = [];
@@ -4375,7 +4403,7 @@ function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) {
       </div>
 
       <!-- MP4 REEL 1 & 2 (4:5 SIZE) -->
-      ${renderLeaderReelSection(leader, activePosterSrc)}
+      ${renderLeaderReelSection(leader)}
 
       <!-- SHARE LINK FOOTER -->
       <div class="px-3 sm:px-4 py-2.5 bg-slate-900/75 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -4603,16 +4631,19 @@ function getEffectiveReelPngSlot(leader, slotKey = "reel1", targetDate = null) {
       isDedicated: true,
     };
   }
-  const fbProp = slotKey === "reel2" ? "png2" : "png1";
-  const fbStrict = getLeaderPngForDateStrict(leader, fbProp, dKey);
-  if (isLoadedAssetValue(fbStrict.data) || fbStrict.id) {
-    return {
-      data: fbStrict.data || null,
-      id: fbStrict.id || null,
-      prop: fbProp,
-      dateKey: dKey,
-      isDedicated: false,
-    };
+  const fallbackProps =
+    slotKey === "reel2" ? ["png2", "reel1Png", "png1"] : ["png1", "reel2Png", "png2"];
+  for (const fbProp of fallbackProps) {
+    const fbStrict = getLeaderPngForDateStrict(leader, fbProp, dKey);
+    if (isLoadedAssetValue(fbStrict.data) || fbStrict.id) {
+      return {
+        data: fbStrict.data || null,
+        id: fbStrict.id || null,
+        prop: fbProp,
+        dateKey: dKey,
+        isDedicated: false,
+      };
+    }
   }
   return { data: null, id: null, prop: dedProp, dateKey: dKey, isDedicated: false };
 }
@@ -4700,6 +4731,9 @@ function renderReelFrameCard(leader, slotKey, frameLabel, targetDate = null) {
       dedicatedReel.isLocalAsset ||
       dedicatedReel.dataUrl === "__ASSET_REF__"),
   );
+  if (activeVideo && typeof activeVideo.dataUrl === "string" && /^https?:\/\//i.test(activeVideo.dataUrl)) {
+    hydrateDriveReelUrlsIfNeeded([activeVideo], () => renderSingleLeaderCard(leader.id));
+  }
   const videoReady = Boolean(
     activeVideo && isLoadedAssetValue(activeVideo.dataUrl),
   );
@@ -4877,6 +4911,11 @@ function renderLeaderReelSection(leader) {
 async function handleLeaderReelSlotUpload(event, leaderId, slotKey = "reel1") {
   const file = event.target.files?.[0];
   if (!file) return;
+  if ((file.size || 0) > MAX_REEL_BINARY_BYTES) {
+    event.target.value = "";
+    showToast("Video exceeds 200 MB maximum limit.", "error");
+    return;
+  }
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
   showToast(
@@ -4920,9 +4959,9 @@ async function handleLeaderReelSlotUpload(event, leaderId, slotKey = "reel1") {
       await saveStateToDB();
     }
     if (appState.gdriveUrl) syncNowToCloud(false);
-    if (appState.gdriveUrl && dataUrl.length > 65000000) {
+    if (appState.gdriveUrl && dataUrl.length > MAX_REEL_UPLOAD_CHARS) {
       showToast(
-        "MP4 saved locally (> 48 MB; paste Google Drive MP4 link for cloud sync).",
+        "MP4 saved locally (> 200 MB; paste Google Drive MP4 link for cloud sync).",
         "info",
       );
     }
@@ -4938,7 +4977,15 @@ async function handleLeaderReelSlotUpload(event, leaderId, slotKey = "reel1") {
 }
 
 async function handleLeaderBothReelUpload(event, leaderId) {
-  const files = Array.from(event.target.files || []).slice(0, 2);
+  const rawFiles = Array.from(event.target.files || []).slice(0, 2);
+  const files = rawFiles.filter((f) => (f.size || 0) <= MAX_REEL_BINARY_BYTES);
+  if (rawFiles.length > files.length) {
+    showToast("Video(s) over 200 MB were skipped.", "error");
+    if (!files.length) {
+      event.target.value = "";
+      return;
+    }
+  }
   if (!files.length) return;
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
@@ -5276,14 +5323,14 @@ async function handleReelVideoPlaybackError(videoEl, assetId = "") {
   if (fid && appState.gdriveUrl) {
     const dataUrl = await fetchDriveFileViaAppsScript(fid);
     if (dataUrl) {
-      videoEl.src = getRenderSrc(dataUrl);
+      videoEl.src = getVideoRenderSrc(dataUrl);
       return;
     }
   }
   if (assetId && appState.gdriveUrl) {
     const fetched = await fetchDriveAsset(assetId);
     if (fetched) {
-      videoEl.src = getRenderSrc(fetched);
+      videoEl.src = getVideoRenderSrc(fetched);
     }
   }
 }
@@ -5371,7 +5418,7 @@ async function exportBrandedReelMp4Blob(
           () => reject(new Error("Video load failed")),
           { once: true },
         );
-        setTimeout(resolve, 4500);
+        setTimeout(resolve, 15000);
       }),
     ]);
     pngImg = loadedPng;
@@ -5445,20 +5492,43 @@ async function exportBrandedReelMp4Blob(
       }
     };
 
+    if (audioCtx && audioCtx.state === "suspended") {
+      try {
+        await audioCtx.resume();
+      } catch (_) {}
+    }
     try {
       vid.currentTime = 0;
     } catch (_) {}
+    let unmutedPlayOk = false;
     try {
       vid.muted = chosenSpec.supportsAudio ? false : true;
       await vid.play();
+      unmutedPlayOk = !vid.muted;
     } catch (_) {
       vid.muted = true;
       await vid.play();
+      unmutedPlayOk = false;
     }
 
-    const dur =
+    if (!unmutedPlayOk && chosenSpec.supportsAudio) {
+      // Autoplay-after-async muted video fallback: record clean video-only composite rather than stalling on silent audio
+      try {
+        stream = new MediaStream(videoTracks);
+        recorder = new MediaRecorder(stream, {
+          mimeType: videoCodecOnly.mimeType,
+          videoBitsPerSecond: BITRATE,
+        });
+        chosenSpec = videoCodecOnly;
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+      } catch (_) {}
+    }
+
+    const getDynamicDuration = () =>
       Number.isFinite(vid.duration) && vid.duration > 0
-        ? Math.min(120, vid.duration)
+        ? Math.min(180, vid.duration)
         : 6;
 
     const blob = await new Promise((resolve, reject) => {
@@ -5475,11 +5545,11 @@ async function exportBrandedReelMp4Blob(
       };
       recorder.onstop = () => {
         if (onProgress) onProgress(100);
-        resolve(
-          new Blob(chunks, {
-            type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
-          }),
-        );
+        const out = new Blob(chunks, {
+          type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
+        });
+        if (!out.size) reject(new Error("Empty composite reel output"));
+        else resolve(out);
       };
       recorder.onerror = (err) => reject(err?.error || err);
       vid.onended = finishRecording;
@@ -5501,11 +5571,11 @@ async function exportBrandedReelMp4Blob(
             };
             recorder.onstop = () => {
               if (onProgress) onProgress(100);
-              resolve(
-                new Blob(chunks, {
-                  type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
-                }),
-              );
+              const out = new Blob(chunks, {
+                type: chosenSpec.isMp4 ? "video/mp4" : chosenSpec.mimeType,
+              });
+              if (!out.size) reject(new Error("Empty composite reel output"));
+              else resolve(out);
             };
             recorder.onerror = (err) => reject(err?.error || err);
             recorder.start(200);
@@ -5520,13 +5590,14 @@ async function exportBrandedReelMp4Blob(
       }
       timerId = setInterval(() => {
         drawCompositeFrame();
+        const dur = getDynamicDuration();
         const cur = vid.currentTime || (performance.now() - startMs) / 1000;
         const pct = Math.min(99, Math.round((cur / dur) * 100));
         if (onProgress) onProgress(pct);
         if (
           vid.ended ||
           cur >= dur - 0.04 ||
-          performance.now() - startMs > dur * 1000 + 2500
+          performance.now() - startMs > dur * 1000 + 3500
         ) {
           finishRecording();
         }
@@ -5588,7 +5659,17 @@ async function renderOrDownloadReelWithPng({
   const hasOverlay = isLoadedAssetValue(rawPng);
 
   if (!hasOverlay) {
-    const rawUrl = videoObj.dataUrl;
+    let rawUrl = videoObj.dataUrl;
+    if (typeof rawUrl === "string" && /^https?:\/\//i.test(rawUrl) && appState.gdriveUrl) {
+      const fid = extractDriveFileId(rawUrl);
+      if (fid) {
+        const proxied = await fetchDriveFileViaAppsScript(fid);
+        if (proxied) {
+          rawUrl = proxied;
+          videoObj.dataUrl = proxied;
+        }
+      }
+    }
     if (typeof rawUrl === "string" && rawUrl.startsWith("data:")) {
       const bytes = dataUrlToUint8Array(rawUrl);
       triggerBlobDownload(
@@ -5802,8 +5883,8 @@ async function downloadBothLeaderReelsNormal(leaderId) {
     activeClientLeaderId === leader.id || isLeaderDirectoryReadOnly;
   const dKey = isClientCtx ? liveTodayStr : getContextTargetDate();
   const slots = [];
-  if (getEffectiveReelVideoForSlot(leader, "reel1", isClientCtx, dKey).reel) slots.push("reel1");
-  if (getEffectiveReelVideoForSlot(leader, "reel2", isClientCtx, dKey).reel) slots.push("reel2");
+  if (getEffectiveReelVideoForSlot(leader, "reel1", isClientCtx, dKey).reel || getLeaderReelForDateStrict(leader, "reel1", dKey)?.id) slots.push("reel1");
+  if (getEffectiveReelVideoForSlot(leader, "reel2", isClientCtx, dKey).reel || getLeaderReelForDateStrict(leader, "reel2", dKey)?.id) slots.push("reel2");
   if (!slots.length) {
     showToast(`Upload MP4 video in Reel 1 or Reel 2 for ${formatDisplayDate(dKey)} first.`, "info");
     return;
@@ -5820,8 +5901,8 @@ async function downloadBothLeaderReelsHQ(leaderId) {
     activeClientLeaderId === leader.id || isLeaderDirectoryReadOnly;
   const dKey = isClientCtx ? liveTodayStr : getContextTargetDate();
   const slots = [];
-  if (getEffectiveReelVideoForSlot(leader, "reel1", isClientCtx, dKey).reel) slots.push("reel1");
-  if (getEffectiveReelVideoForSlot(leader, "reel2", isClientCtx, dKey).reel) slots.push("reel2");
+  if (getEffectiveReelVideoForSlot(leader, "reel1", isClientCtx, dKey).reel || getLeaderReelForDateStrict(leader, "reel1", dKey)?.id) slots.push("reel1");
+  if (getEffectiveReelVideoForSlot(leader, "reel2", isClientCtx, dKey).reel || getLeaderReelForDateStrict(leader, "reel2", dKey)?.id) slots.push("reel2");
   if (!slots.length) {
     showToast(`Upload MP4 video in Reel 1 or Reel 2 for ${formatDisplayDate(dKey)} first.`, "info");
     return;
@@ -6316,12 +6397,29 @@ function blobToDataUrl(blob) {
 function dataUrlToUint8Array(dataUrl) {
   const commaIdx = String(dataUrl || "").indexOf(",");
   const b64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-  const binStr = atob(b64);
-  const bytes = new Uint8Array(binStr.length);
-  for (let i = 0; i < binStr.length; i++) {
-    bytes[i] = binStr.charCodeAt(i);
+  const SLICE_CHARS = 3145728;
+  if (b64.length <= SLICE_CHARS) {
+    const binStr = atob(b64);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    return bytes;
   }
-  return bytes;
+  const chunks = [];
+  let totalLen = 0;
+  for (let pos = 0; pos < b64.length; pos += SLICE_CHARS) {
+    const binStr = atob(b64.slice(pos, pos + SLICE_CHARS));
+    const chunkBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) chunkBytes[i] = binStr.charCodeAt(i);
+    chunks.push(chunkBytes);
+    totalLen += chunkBytes.length;
+  }
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const ch of chunks) {
+    out.set(ch, offset);
+    offset += ch.length;
+  }
+  return out;
 }
 
 function drawCanvasTextWrapped(
@@ -9416,10 +9514,8 @@ function scrubLockedClientDomContainers() {
     const el = document.getElementById(elId);
     if (el) el.innerHTML = "";
   });
-  const billMetaEl = document.getElementById("client-bill-meta-text");
   const addrEl = document.getElementById("client-leader-address");
   const phoneEl = document.getElementById("client-leader-phone");
-  if (billMetaEl) billMetaEl.textContent = "";
   if (addrEl) {
     addrEl.textContent = "";
     addrEl.classList.add("hidden");
@@ -9998,16 +10094,6 @@ function enterClientSharedView(leaderParam, options = {}) {
     if (viewMoreWrap) viewMoreWrap.classList.add("hidden");
   }
 
-  const oscaStatusEl = document.getElementById("client-extra-posters-status");
-  if (oscaStatusEl) {
-    const rawToday = getStrictPostersForDate(liveTodayStr, false);
-    const pendingCount = rawToday.filter((p) => p && !getDisplayPosterSrc(p)).length;
-    oscaStatusEl.textContent =
-      pendingCount > 0
-        ? `पहला पोस्टर तैयार • बाकी ${Math.min(10, pendingCount)} थंबनेल लोड हो रहे हैं`
-        : "फ्रेम 1 + फ्रेम 2 HD PNG एक साथ डाउनलोड करें";
-  }
-
   // Update Top Live Content Stats Strip (Hindi)
   const statPostersEl = document.getElementById("client-stat-posters");
   if (statPostersEl) {
@@ -10180,16 +10266,28 @@ function closeGDriveModal() {
 function updateGDriveStatus() {
   const dot = document.getElementById("gdrive-dot");
   const statusEl = document.getElementById("gdrive-status-text");
+  const verAlert = document.getElementById("gdrive-version-alert");
   if (appState.gdriveUrl) {
-    dot.className = "w-2 h-2 rounded-full bg-emerald-400";
-    if (statusEl)
-      statusEl.textContent =
-        "Status: Connected to Google Drive (Phone + Laptop Auto-Sync Active)";
+    const needsUpgrade = remoteApiVersion < 3;
+    if (dot) {
+      dot.className = needsUpgrade
+        ? "w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+        : "w-2 h-2 rounded-full bg-emerald-400";
+    }
+    if (statusEl) {
+      statusEl.textContent = needsUpgrade
+        ? `Status: Connected (Apps Script v${remoteApiVersion} • 6 MB limit — Update & Re-deploy v4 for 200 MB videos)`
+        : `Status: Connected (Apps Script v${remoteApiVersion} • 200 MB Video Cloud Sync Active)`;
+    }
+    if (verAlert) {
+      verAlert.classList.toggle("hidden", !needsUpgrade);
+    }
   } else {
-    dot.className = "w-2 h-2 rounded-full bg-amber-400";
+    if (dot) dot.className = "w-2 h-2 rounded-full bg-amber-400";
     if (statusEl)
       statusEl.textContent =
         "Status: Not connected (Paste your Google Apps Script /exec URL above)";
+    if (verAlert) verAlert.classList.add("hidden");
   }
 }
 
@@ -10402,7 +10500,7 @@ function buildCompactStatePayload(forceUploadAll = false) {
             seenUploadIds.add(ovId);
           }
         }
-        const maxReelUploadChars = remoteApiVersion >= 3 ? 65000000 : 8500000;
+        const maxReelUploadChars = remoteApiVersion >= 3 ? MAX_REEL_UPLOAD_CHARS : 8500000;
         if (r && r.dataUrl && r.dataUrl.startsWith("data:")) {
           if (r.dataUrl.length <= maxReelUploadChars) {
             if (
@@ -10484,7 +10582,7 @@ function buildCompactStatePayload(forceUploadAll = false) {
       });
     }
     const compactReelsByDate = {};
-    const maxLeaderDateReelChars = remoteApiVersion >= 3 ? 65000000 : 8500000;
+    const maxLeaderDateReelChars = remoteApiVersion >= 3 ? MAX_REEL_UPLOAD_CHARS : 8500000;
     if (l.reelsByDate && typeof l.reelsByDate === "object") {
       Object.keys(l.reelsByDate).forEach((rawDk) => {
         const dk = normalizeDateKey(rawDk);
@@ -10585,7 +10683,7 @@ function buildCompactStatePayload(forceUploadAll = false) {
       }
     });
     ["reel1", "reel2"].forEach((rk) => {
-      const maxLeaderReelChars = remoteApiVersion >= 3 ? 65000000 : 8500000;
+      const maxLeaderReelChars = remoteApiVersion >= 3 ? MAX_REEL_UPLOAD_CHARS : 8500000;
       if (
         copy[rk] &&
         copy[rk].dataUrl &&
@@ -10796,6 +10894,43 @@ function mergeLeaderDateMapsForSync(targetLeader, fallbackLeader, deletedSet) {
   return rescued;
 }
 
+async function uploadLargeAssetToDriveChunks(
+  assetId,
+  dataUrl,
+  meta = {},
+  onChunkProgress = null,
+) {
+  const str = String(dataUrl || "");
+  if (!assetId || !str || !appState.gdriveUrl) return false;
+  const chunkSize =
+    str.length > 35000000 ? 3600000 : str.length > 10000000 ? 1800000 : 700000;
+  const totalChunks = Math.ceil(str.length / chunkSize);
+  const indices = Array.from({ length: totalChunks }, (_, i) => i);
+  let doneChunks = 0;
+  await runWithConcurrency(indices, 2, async (ci) => {
+    const chunkData = str.substring(ci * chunkSize, (ci + 1) * chunkSize);
+    await postToDriveWithRetry({
+      action: "saveAssetChunk",
+      assetId,
+      chunk: ci,
+      chunkData,
+    });
+    doneChunks++;
+    if (typeof onChunkProgress === "function") {
+      onChunkProgress(doneChunks, totalChunks);
+    }
+  });
+  await postToDriveWithRetry({
+    action: "finalizeAssetChunks",
+    assetId,
+    totalChunks,
+    totalLength: str.length,
+    mime: meta.mime || "video/mp4",
+    thumbDataUrl: meta.thumbDataUrl || "",
+  });
+  return true;
+}
+
 async function syncNowToCloud(silent = false, forceUploadAll = false) {
   await saveStateToDB();
   if (!appState.gdriveUrl) {
@@ -10825,6 +10960,7 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
     );
     if (remoteState && remoteState.apiVersion) {
       setRemoteApiVersion(remoteState.apiVersion);
+      updateGDriveStatus();
     }
 
     const {
@@ -11107,7 +11243,6 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
 
     if (remoteApiVersion >= 3 && unsyncedAssets.length > 0) {
       const CHUNK_THRESHOLD = 750000;
-      const CHUNK_SIZE = 700000;
       const chunkedAssets = unsyncedAssets.filter(
         (a) => (a.dataUrl || "").length > CHUNK_THRESHOLD,
       );
@@ -11116,34 +11251,22 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
       );
       let completed = 0;
       for (const bigAsset of chunkedAssets) {
-        const str = bigAsset.dataUrl || "";
-        const totalChunks = Math.ceil(str.length / CHUNK_SIZE);
-        const indices = Array.from({ length: totalChunks }, (_, i) => i);
-        let doneChunks = 0;
-        await runWithConcurrency(indices, 2, async (ci) => {
-          const chunkData = str.substring(ci * CHUNK_SIZE, (ci + 1) * CHUNK_SIZE);
-          await postToDriveWithRetry({
-            action: "saveAssetChunk",
-            assetId: bigAsset.assetId,
-            chunk: ci,
-            chunkData,
-          });
-          doneChunks++;
-          const chMsg = `Uploading large MP4 (${doneChunks}/${totalChunks} chunks)...`;
-          if (progressEl) {
-            progressEl.classList.remove("hidden");
-            progressEl.textContent = chMsg;
-          }
-          setSyncPillVisible(true, chMsg);
-        });
-        await postToDriveWithRetry({
-          action: "finalizeAssetChunks",
-          assetId: bigAsset.assetId,
-          totalChunks,
-          totalLength: str.length,
-          mime: bigAsset.mime || "video/mp4",
-          thumbDataUrl: bigAsset.thumbDataUrl || "",
-        });
+        await uploadLargeAssetToDriveChunks(
+          bigAsset.assetId,
+          bigAsset.dataUrl || "",
+          {
+            mime: bigAsset.mime || "video/mp4",
+            thumbDataUrl: bigAsset.thumbDataUrl || "",
+          },
+          (doneChunks, totalChunks) => {
+            const chMsg = `Uploading MP4 (${doneChunks}/${totalChunks} chunks)...`;
+            if (progressEl) {
+              progressEl.classList.remove("hidden");
+              progressEl.textContent = chMsg;
+            }
+            setSyncPillVisible(true, chMsg);
+          },
+        );
         syncedAssetIds.add(bigAsset.assetId);
         completed++;
       }
@@ -11229,8 +11352,11 @@ async function syncNowToCloud(silent = false, forceUploadAll = false) {
     if (progressEl) progressEl.classList.add("hidden");
     if (!silent) {
       if (droppedOversizedVideos > 0) {
+        updateGDriveStatus();
         showToast(
-          `${droppedOversizedVideos} large video(s) exceed current Apps Script limit — update & re-deploy Apps Script v3 (Code.gs) to sync videos > 6 MB.`,
+          remoteApiVersion < 3
+            ? `${droppedOversizedVideos} video(s) > 6 MB: Open Google Drive -> Copy Script Code (v4) & re-deploy New Version on script.google.com for 200 MB sync.`
+            : `${droppedOversizedVideos} video(s) exceed 200 MB maximum limit.`,
           "error",
         );
       } else {
@@ -13624,7 +13750,9 @@ async function applyOverlayUpdateToActiveCreatedShare() {
         shareId: ctx.shareId,
         dateKey: ctx.dateKey,
         title: ctx.title,
-        items: ctx.items,
+        pngOverlayId: ovId || "",
+        pngOverlayDataUrl: pendingShareOverlayDataUrl || "",
+        items: ctx.items.map(({ originalPngOverlayId, originalPngOverlayDataUrl, ...rest }) => rest),
       });
     } catch (_) {}
   }
@@ -13753,6 +13881,33 @@ async function createAndOpenSelectedPhotosShareModal() {
 
   if (appState.gdriveUrl) {
     try {
+      // Ensure selected posters/reels (up to 200 MB) and PNG overlays are pushed to Drive BEFORE creating share link
+      const chunkedReelsToUpload = [];
+      const lightShareItems = shareItems.map(({ originalPngOverlayId, originalPngOverlayDataUrl, ...rest }) => {
+        const copyIt = { ...rest };
+        if (rest.kind === "reel") {
+          const srcReel = reels.find((r) => r.id === rest.id);
+          if (srcReel && isLoadedAssetValue(srcReel.dataUrl)) {
+            if (srcReel.dataUrl.length > 750000) {
+              if (remoteApiVersion >= 3 && srcReel.dataUrl.length <= MAX_REEL_UPLOAD_CHARS && !syncedAssetIds.has(srcReel.id)) {
+                chunkedReelsToUpload.push(srcReel);
+              }
+            } else if (srcReel.dataUrl.startsWith("data:") && !syncedAssetIds.has(srcReel.id)) {
+              copyIt.assetDataUrl = srcReel.dataUrl;
+            } else if (/^https?:\/\//i.test(srcReel.dataUrl)) {
+              copyIt.directUrl = srcReel.dataUrl;
+            }
+          }
+        }
+        return copyIt;
+      });
+      for (const bigReel of chunkedReelsToUpload) {
+        showToast("Uploading selected MP4 reel to Drive for share link...", "info");
+        await uploadLargeAssetToDriveChunks(bigReel.id, bigReel.dataUrl, {
+          mime: bigReel.type || "video/mp4",
+        });
+        syncedAssetIds.add(bigReel.id);
+      }
       await postToDriveWithRetry({
         action: "createShareLink",
         shareId,
@@ -13760,7 +13915,9 @@ async function createAndOpenSelectedPhotosShareModal() {
         title: shareTitle,
         hasPosters: posters.length > 0,
         hasReels: reels.length > 0,
-        items: shareItems.map(({ originalPngOverlayId, originalPngOverlayDataUrl, ...rest }) => rest),
+        pngOverlayId: shareOverlayId || "",
+        pngOverlayDataUrl: pendingShareOverlayDataUrl || "",
+        items: lightShareItems,
       });
     } catch (err) {
       console.warn("Drive share link save fallback to local:", err);
@@ -14659,6 +14816,13 @@ async function downloadAllSharedPhotosZip(onlyFailed = false) {
         }
         let blob = null;
         if (item.kind === "reel") {
+          if (typeof dataUrl === "string" && /^https?:\/\//i.test(dataUrl) && appState.gdriveUrl) {
+            const dfid = extractDriveFileId(dataUrl);
+            if (dfid) {
+              const proxied = await fetchDriveFileViaAppsScript(dfid);
+              if (proxied) dataUrl = proxied;
+            }
+          }
           let ovUrl = isLoadedAssetValue(item.pngOverlayDataUrl) ? item.pngOverlayDataUrl : null;
           if (!ovUrl && item.pngOverlayId) {
             ovUrl = await fetchShareAssetWithRetry(shareId, item.pngOverlayId, 2);
