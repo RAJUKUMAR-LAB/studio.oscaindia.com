@@ -30,17 +30,17 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
 
 All production files reside in the project root directory:
 
-| File | Purpose |
-| :--- | :--- |
-| `index.html` | Main HTML shell, modals (Drive Setup, Selected-Photos Share Link, Photo Lightbox, Leader Share Link, Bill PDF Customizer), Client Portal, Share Gallery, Admin View, and embedded Apps Script v4 (`#apps-script-code`) |
-| `app.js` | Core application state, IndexedDB persistence, Drive chunked batch sync, 500-leader directory, PDF invoice generator, client portal, selected-photo sharing, ZIP builder, and MP4+PNG compositor |
-| `styles.css` | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation |
-| `route-guard.js` | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes |
-| `tailwind-config.js` | Tailwind CSS CDN theme extension matching `oscaindia.com` |
-| `manifest.webmanifest` | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons |
-| `sw.js` | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files |
-| `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file |
-| `README.md` | Project documentation and setup guide |
+| File                          | Purpose                                                                                                                                                                                                                |
+| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.html`                  | Main HTML shell, modals (Drive Setup, Selected-Photos Share Link, Photo Lightbox, Leader Share Link, Bill PDF Customizer), Client Portal, Share Gallery, Admin View, and embedded Apps Script v4 (`#apps-script-code`) |
+| `app.js`                      | Consolidated application state, SHA-256 security gates, IndexedDB persistence, 500-leader directory, MP4+PNG compositor, Google Drive 200 MB chunk sync, Client Portal, Share Gallery & A4 PDF bill generator          |
+| `styles.css`                  | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation                       |
+| `route-guard.js`              | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes                                                                                       |
+| `tailwind-config.js`          | Tailwind CSS CDN theme extension matching `oscaindia.com`                                                                                                                                                              |
+| `manifest.webmanifest`        | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons                                                                                                                             |
+| `sw.js`                       | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files                                                                                           |
+| `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file                                                                                                                                                            |
+| `README.md`                   | Project documentation and setup guide                                                                                                                                                                                  |
 
 ---
 
