@@ -135,6 +135,8 @@ textarea:focus-visible {
 /* 4:5 campaign poster aspect ratio */
 .aspect-4-5 {
   aspect-ratio: 4 / 5;
+  position: relative;
+  overflow: hidden;
 }
 
 /* Keep layout/style containment on cards without breaking offscreen text/scroll */
@@ -145,6 +147,7 @@ textarea:focus-visible {
 .photo-grid-card {
   content-visibility: auto;
   contain-intrinsic-size: 200px 250px;
+  overflow: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {

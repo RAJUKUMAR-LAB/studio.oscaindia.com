@@ -346,11 +346,35 @@ function cacheGetLarge(key) {
   }
 }
 
+function readAssetManifestFast(folder, assetId) {
+  var raw = readTextFile(folder, "asset_" + assetId + "_manifest.json");
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (err) { return null; }
+}
+
+function readAssetChunkFast(folder, assetId, chunkIdx) {
+  return readTextFile(folder, "chunk_" + assetId + "_" + chunkIdx + ".txt");
+}
+
 function readAssetFast(folder, assetId) {
   if (!assetId) return null;
   var cacheKey = "ast_" + assetId;
   var cached = cacheGetLarge(cacheKey);
   if (cached) return cached;
+  var manifest = readAssetManifestFast(folder, assetId);
+  if (manifest && manifest.chunks > 0) {
+    if (manifest.totalLength && manifest.totalLength > 8500000) {
+      return null;
+    }
+    var joined = "";
+    for (var ci = 0; ci < manifest.chunks; ci++) {
+      var part = readAssetChunkFast(folder, assetId, ci);
+      if (part === null) return null;
+      joined += part;
+    }
+    if (joined) cachePutLarge(cacheKey, joined);
+    return joined || null;
+  }
   var raw = readTextFile(folder, "asset_" + assetId + ".txt");
   if (raw) cachePutLarge(cacheKey, raw);
   return raw;
@@ -406,15 +430,20 @@ function writeShareRecordFast(folder, shareObj) {
 
 function getAvailableDateCountsGAS(stateObj, deletedMap) {
   var counts = {};
-  if (stateObj && stateObj.postersByDate) {
-    for (var dk in stateObj.postersByDate) {
-      var list = stateObj.postersByDate[dk] || [];
+  var countCollection = function(coll) {
+    if (!coll) return;
+    for (var dk in coll) {
+      var list = coll[dk] || [];
       var activeCount = 0;
       for (var i = 0; i < list.length; i++) {
         if (list[i] && list[i].id && (!deletedMap || !deletedMap[list[i].id])) activeCount++;
       }
-      if (activeCount > 0) counts[dk] = activeCount;
+      if (activeCount > 0) counts[dk] = (counts[dk] || 0) + activeCount;
     }
+  };
+  if (stateObj) {
+    countCollection(stateObj.postersByDate);
+    countCollection(stateObj.reelsByDate);
   }
   return counts;
 }
@@ -463,18 +492,23 @@ function dateFromTimestampGAS(ms) {
 }
 
 function nativeFileToAssetUrlGAS(folder, file, assetId) {
-  var existing = readTextFile(folder, "asset_" + assetId + ".txt");
+  var existing = readAssetFast(folder, assetId);
   if (existing) return existing;
+  var mime = "";
+  try { mime = file.getMimeType() || ""; } catch (e) {}
   try {
     if (file.getSize() <= 4 * 1024 * 1024) {
       var blob = file.getBlob();
       var b64 = Utilities.base64Encode(blob.getBytes());
-      var mime = blob.getContentType() || "image/png";
-      var dataUrl = "data:" + mime + ";base64," + b64;
+      var bMime = mime || blob.getContentType() || "image/png";
+      var dataUrl = "data:" + bMime + ";base64," + b64;
       writeAssetFast(folder, assetId, dataUrl);
       return "__ASSET_REF__";
     }
   } catch (err) {}
+  if (mime.indexOf("video/") === 0 || /\.mp4$/i.test(file.getName())) {
+    return "https://drive.google.com/uc?export=download&id=" + file.getId();
+  }
   return "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1600";
 }
 
@@ -596,21 +630,60 @@ function scanAndRecoverStateFromDrive(folder) {
     var fname = f.getName();
     if (fname === "osca_state.json") continue;
 
-    if (fname.indexOf("asset_") === 0 && fname.slice(-4) === ".txt") {
-      var assetId = fname.slice(6, -4);
+    var assetIdFromFile = "";
+    if (fname.indexOf("asset_") === 0 && fname.slice(-14) === "_manifest.json") {
+      assetIdFromFile = fname.slice(6, -14);
+    } else if (fname.indexOf("asset_") === 0 && fname.slice(-4) === ".txt") {
+      assetIdFromFile = fname.slice(6, -4);
+    }
+    if (assetIdFromFile) {
+      var assetId = assetIdFromFile;
       if (isDeletedId(assetId)) continue;
 
-      var lm = assetId.match(/^(png1|png2|bill|reel|reel1|reel2|reel1Png|reel2Png)_(.+?)(?:_(\d+))?$/);
+      var lm = assetId.match(/^(png1|png2|bill|reel|reel1|reel2|reel1Png|reel2Png)_(?:leader_)?(.+?)(?:_(\d{4}-\d{2}-\d{2}))?(?:_(\d+))?$/);
       if (lm) {
         var slot = lm[1];
         var lidNum = parseInt(String(lm[2]).replace(/^leader_/i, ""), 10);
         if (lidNum >= 1 && deletedLeaderIds.indexOf(String(lidNum)) === -1) {
           var targetL = findOrCreateLeaderGAS(leaders, lidNum, "");
-          var assetTs = lm[3] ? parseInt(lm[3], 10) : f.getLastUpdated().getTime();
-          var assetDateStr = dateFromTimestampGAS(assetTs);
+          var assetTs = lm[4] ? parseInt(lm[4], 10) : f.getLastUpdated().getTime();
+          var assetDateStr = (lm[3] ? normalizeDateStrGAS(lm[3]) : "") || normalizeDateStrGAS(assetId) || dateFromTimestampGAS(assetTs);
           var existingIdForSlot = slot === "png1" ? targetL.png1Id : slot === "png2" ? targetL.png2Id : slot === "reel1Png" ? targetL.reel1PngId : slot === "reel2Png" ? targetL.reel2PngId : null;
           var existingMatchTs = existingIdForSlot && existingIdForSlot.match(/_(\d+)$/);
           var existingSlotTs = existingMatchTs ? parseInt(existingMatchTs[1], 10) : 0;
+          if (!targetL.isDeleted) {
+            if (slot === "png1" || slot === "png2" || slot === "reel1Png" || slot === "reel2Png") {
+              if (!targetL.pngsByDate) targetL.pngsByDate = {};
+              if (!targetL.pngsByDate[assetDateStr]) targetL.pngsByDate[assetDateStr] = {};
+              var dayBucket = targetL.pngsByDate[assetDateStr];
+              var prevDayId = dayBucket[slot + "Id"];
+              var prevDayMatchTs = prevDayId && prevDayId.match(/_(\d+)$/);
+              var prevDayTs = prevDayMatchTs ? parseInt(prevDayMatchTs[1], 10) : 0;
+              if (!dayBucket[slot] || !prevDayId || assetTs >= prevDayTs) {
+                dayBucket[slot] = "__ASSET_REF__";
+                dayBucket[slot + "Id"] = assetId;
+                dayBucket[slot + "Date"] = assetDateStr;
+              }
+            } else if (slot === "reel" || slot === "reel1" || slot === "reel2") {
+              var normRk = slot === "reel2" ? "reel2" : "reel1";
+              if (!targetL.reelsByDate) targetL.reelsByDate = {};
+              if (!targetL.reelsByDate[assetDateStr]) targetL.reelsByDate[assetDateStr] = {};
+              var prevDayR = targetL.reelsByDate[assetDateStr][normRk];
+              var prevDayRTs = (prevDayR && prevDayR.uploadedAt) ? Number(prevDayR.uploadedAt) : 0;
+              if (!prevDayR || assetTs >= prevDayRTs) {
+                targetL.reelsByDate[assetDateStr][normRk] = {
+                  id: assetId,
+                  name: "Restored_" + normRk + "_4x5.mp4",
+                  type: "video/mp4",
+                  width: 1080,
+                  height: 1350,
+                  dateKey: assetDateStr,
+                  uploadedAt: assetTs,
+                  isAssetRef: true
+                };
+              }
+            }
+          }
           if (!targetL.isDeleted && (!knownLeaderAssets[assetId] || assetTs >= existingSlotTs)) {
             if (slot === "png1" && (!targetL.png1 || (!existingIdForSlot || assetTs >= existingSlotTs))) {
               targetL.png1 = "__ASSET_REF__"; targetL.png1Id = assetId; targetL.png1Date = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
@@ -622,10 +695,10 @@ function scanAndRecoverStateFromDrive(folder) {
               targetL.reel2Png = "__ASSET_REF__"; targetL.reel2PngId = assetId; targetL.reel2PngDate = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
             } else if (slot === "bill" && !targetL.bill) {
               targetL.bill = { id: assetId, name: "Restored Bill", type: "application/octet-stream", isAssetRef: true };
-            } else if ((slot === "reel" || slot === "reel1") && !targetL.reel1) {
+            } else if ((slot === "reel" || slot === "reel1") && (!targetL.reel1 || assetTs >= (Number(targetL.reel1.uploadedAt) || 0))) {
               targetL.reel1 = { id: assetId, name: "Restored_Reel1_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
               targetL.reel = targetL.reel1;
-            } else if (slot === "reel2" && !targetL.reel2) {
+            } else if (slot === "reel2" && (!targetL.reel2 || assetTs >= (Number(targetL.reel2.uploadedAt) || 0))) {
               targetL.reel2 = { id: assetId, name: "Restored_Reel2_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
             }
           }
@@ -644,10 +717,10 @@ function scanAndRecoverStateFromDrive(folder) {
       }
 
       if (assetId.indexOf("poster_") === 0 && !knownPosterIds[assetId]) {
-        var pm = assetId.match(/^poster_(\d{10,13})/);
-        var dKey = normalizeDateStrGAS(assetId) || dateFromTimestampGAS(pm ? parseInt(pm[1], 10) : f.getDateCreated().getTime());
+        var pm = assetId.match(/^poster_(?:(\d{4}-\d{2}-\d{2})_)?(\d{10,13})/);
+        var dKey = (pm && pm[1] ? normalizeDateStrGAS(pm[1]) : "") || normalizeDateStrGAS(assetId) || dateFromTimestampGAS(pm && pm[2] ? parseInt(pm[2], 10) : f.getDateCreated().getTime());
         addPosterIfNew(dKey, {
-          id: assetId, name: "Restored Poster", uploadedAt: f.getDateCreated().getTime(), isAssetRef: true
+          id: assetId, name: "Restored Poster", dateKey: dKey, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true
         });
       }
       continue;
@@ -945,6 +1018,19 @@ function deleteAssetsFromDriveAtomic(folder, rawIds) {
       files.next().setTrashed(true);
       trashedCount++;
     }
+    var mFiles = folder.getFilesByName("asset_" + curId + "_manifest.json");
+    while (mFiles.hasNext()) {
+      var mf = mFiles.next();
+      try {
+        var mObj = JSON.parse(mf.getBlob().getDataAsString() || "{}") || {};
+        for (var mc = 0; mc < (mObj.chunks || 0); mc++) {
+          var chFiles = folder.getFilesByName("chunk_" + curId + "_" + mc + ".txt");
+          while (chFiles.hasNext()) chFiles.next().setTrashed(true);
+        }
+      } catch (me) {}
+      mf.setTrashed(true);
+      trashedCount++;
+    }
     var tFiles = folder.getFilesByName("thumb_" + curId + ".txt");
     while (tFiles.hasNext()) {
       tFiles.next().setTrashed(true);
@@ -1042,6 +1128,31 @@ function doPost(e) {
     }
     return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, savedAssets: assets.length });
   }
+  if (data.action === "saveAssetChunk" && data.assetId && data.chunk !== undefined && data.chunkData !== undefined) {
+    var chIdx = parseInt(data.chunk, 10);
+    if (chIdx >= 0) {
+      writeTextFile(folder, "chunk_" + data.assetId + "_" + chIdx + ".txt", String(data.chunkData));
+      return jsonOut({ status: "ok", assetId: data.assetId, chunk: chIdx });
+    }
+    return jsonOut({ status: "error", message: "Invalid chunk index" });
+  }
+  if (data.action === "finalizeAssetChunks" && data.assetId && data.totalChunks) {
+    var fAssetId = String(data.assetId);
+    var totalCh = parseInt(data.totalChunks, 10) || 0;
+    var manifestObj = {
+      id: fAssetId,
+      chunks: totalCh,
+      totalLength: Number(data.totalLength) || 0,
+      mime: String(data.mime || "video/mp4"),
+      updatedAt: Date.now()
+    };
+    writeTextFile(folder, "asset_" + fAssetId + "_manifest.json", JSON.stringify(manifestObj));
+    var oldSingle = folder.getFilesByName("asset_" + fAssetId + ".txt");
+    while (oldSingle.hasNext()) oldSingle.next().setTrashed(true);
+    clearCacheKeyChunks("ast_" + fAssetId);
+    if (data.thumbDataUrl) writeThumbFast(folder, fAssetId, data.thumbDataUrl);
+    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, assetId: fAssetId, chunks: totalCh });
+  }
   if (data.action === "saveAsset" && data.assetId && data.dataUrl) {
     writeAssetFast(folder, data.assetId, data.dataUrl);
     if (data.thumbDataUrl) writeThumbFast(folder, data.assetId, data.thumbDataUrl);
@@ -1117,7 +1228,51 @@ function doGet(e) {
   var folder = getOscaFolder();
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "getState";
   if (action === "getAsset" && e.parameter.id) {
-    return jsonOut({ id: e.parameter.id, dataUrl: readAssetFast(folder, e.parameter.id) });
+    var gId = String(e.parameter.id);
+    var gManifest = readAssetManifestFast(folder, gId);
+    if (gManifest && gManifest.chunks > 0 && gManifest.totalLength > 8500000) {
+      return jsonOut({
+        id: gId,
+        chunked: true,
+        totalChunks: gManifest.chunks,
+        totalLength: gManifest.totalLength,
+        mime: gManifest.mime || "video/mp4"
+      });
+    }
+    return jsonOut({ id: gId, dataUrl: readAssetFast(folder, gId) });
+  }
+  if (action === "getAssetChunk" && e.parameter.id && e.parameter.chunk !== undefined) {
+    var gcId = String(e.parameter.id);
+    var gcIdx = parseInt(e.parameter.chunk, 10);
+    return jsonOut({ id: gcId, chunk: gcIdx, chunkData: readAssetChunkFast(folder, gcId, gcIdx) || "" });
+  }
+  if (action === "getDriveFile" && e.parameter.fileId) {
+    var dfId = String(e.parameter.fileId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{10,80}$/.test(dfId)) {
+      return jsonOut({ ok: false, error: "Invalid fileId" });
+    }
+    try {
+      var drvFile = DriveApp.getFileById(dfId);
+      if (!drvFile || drvFile.getSize() > 45 * 1024 * 1024) {
+        return jsonOut({ ok: false, error: "File too large or unavailable" });
+      }
+      var drvBlob = drvFile.getBlob();
+      var drvMime = drvBlob.getContentType() || "video/mp4";
+      var drvB64 = Utilities.base64Encode(drvBlob.getBytes());
+      var drvDataUrl = "data:" + drvMime + ";base64," + drvB64;
+      if (drvDataUrl.length <= 8500000) {
+        return jsonOut({ ok: true, id: dfId, dataUrl: drvDataUrl });
+      }
+      var drvPartSize = 700000;
+      var reqChunk = e.parameter.chunk !== undefined ? parseInt(e.parameter.chunk, 10) : -1;
+      var totalDrvChunks = Math.ceil(drvDataUrl.length / drvPartSize);
+      if (reqChunk >= 0) {
+        return jsonOut({ ok: true, id: dfId, chunk: reqChunk, chunkData: drvDataUrl.substring(reqChunk * drvPartSize, (reqChunk + 1) * drvPartSize) });
+      }
+      return jsonOut({ ok: true, id: dfId, chunked: true, totalChunks: totalDrvChunks, totalLength: drvDataUrl.length, mime: drvMime });
+    } catch (err) {
+      return jsonOut({ ok: false, error: "Unable to read Drive file" });
+    }
   }
   if (action === "getAssetThumb" && e.parameter.id) {
     var thUrl = readAssetThumbFast(folder, e.parameter.id);
@@ -1204,7 +1359,22 @@ function doGet(e) {
       if (resolvedData) returnedThumb = true;
     }
     if (!resolvedData) {
-      resolvedData = (allowedItem && allowedItem.directUrl) ? allowedItem.directUrl : readAssetFast(folder, saAssetId);
+      if (allowedItem && allowedItem.directUrl) {
+        resolvedData = allowedItem.directUrl;
+      } else {
+        var saManifest = readAssetManifestFast(folder, saAssetId);
+        if (saManifest && saManifest.chunks > 0 && saManifest.totalLength > 8500000) {
+          return jsonOut({
+            ok: true,
+            id: saAssetId,
+            chunked: true,
+            totalChunks: saManifest.chunks,
+            totalLength: saManifest.totalLength,
+            mime: saManifest.mime || "video/mp4"
+          });
+        }
+        resolvedData = readAssetFast(folder, saAssetId);
+      }
     }
     return jsonOut({
       ok: true,
@@ -1213,6 +1383,24 @@ function doGet(e) {
       isThumb: returnedThumb,
       dataUrl: resolvedData || ""
     });
+  }
+  if (action === "getShareAssetChunk" && e.parameter.shareId && e.parameter.id && e.parameter.chunk !== undefined) {
+    var scShareId = String(e.parameter.shareId || "").trim();
+    var scAssetId = String(e.parameter.id || "").trim();
+    var scIdx = parseInt(e.parameter.chunk, 10);
+    var scDoc = readShareRecordFast(folder, scShareId);
+    if (!scDoc || !Array.isArray(scDoc.items)) {
+      return jsonOut({ ok: false, error: "Share not found", status: 404 });
+    }
+    var scAllowed = Boolean(scDoc.pngOverlayId && scDoc.pngOverlayId === scAssetId);
+    for (var sci = 0; sci < scDoc.items.length && !scAllowed; sci++) {
+      var scIt = scDoc.items[sci];
+      if (scIt && (scIt.id === scAssetId || scIt.pngOverlayId === scAssetId)) scAllowed = true;
+    }
+    if (!scAllowed) {
+      return jsonOut({ ok: false, error: "Forbidden", status: 403 });
+    }
+    return jsonOut({ ok: true, id: scAssetId, chunk: scIdx, chunkData: readAssetChunkFast(folder, scAssetId, scIdx) || "" });
   }
   if (action === "getDateState" && e.parameter.date) {
     var reqDateKey = String(e.parameter.date || "").trim();
@@ -1227,7 +1415,11 @@ function doGet(e) {
     var datePostersRaw = (parsedDateState.postersByDate && parsedDateState.postersByDate[reqDateKey]) ? parsedDateState.postersByDate[reqDateKey] : [];
     var dateActivePosters = [];
     for (var dp = 0; dp < datePostersRaw.length; dp++) {
-      if (datePostersRaw[dp] && datePostersRaw[dp].id && !dDelMap[datePostersRaw[dp].id]) dateActivePosters.push(datePostersRaw[dp]);
+      var candP = datePostersRaw[dp];
+      if (!candP || !candP.id || dDelMap[candP.id]) continue;
+      var candPDate = candP.dateKey ? normalizeDateStrGAS(candP.dateKey) : normalizeDateStrGAS(candP.id);
+      if (candPDate && candPDate !== reqDateKey) continue;
+      dateActivePosters.push(candP);
     }
     var pEnd = Math.min(dateActivePosters.length, dOffset + dLimit);
     var pagePosters = [];
@@ -1238,6 +1430,7 @@ function doGet(e) {
       pagePosters.push({
         id: pObj.id,
         name: pObj.name,
+        dateKey: reqDateKey,
         uploadedAt: pObj.uploadedAt || 0,
         isAssetRef: true,
         thumbUrl: pThumb || "",
@@ -1248,7 +1441,10 @@ function doGet(e) {
     var pageReels = [];
     for (var dr = 0; dr < dateReelsRaw.length; dr++) {
       var drItem = dateReelsRaw[dr];
-      if (drItem && drItem.id && !dDelMap[drItem.id]) {
+      if (!drItem || !drItem.id || dDelMap[drItem.id]) continue;
+      var drDate = drItem.dateKey ? normalizeDateStrGAS(drItem.dateKey) : normalizeDateStrGAS(drItem.id);
+      if (drDate && drDate !== reqDateKey) continue;
+      if (true) {
         var rCopy = {
           id: drItem.id,
           name: drItem.name,
@@ -1256,7 +1452,7 @@ function doGet(e) {
           width: drItem.width || 1080,
           height: drItem.height || 1350,
           size: drItem.size || 0,
-          dateKey: drItem.dateKey || reqDateKey,
+          dateKey: reqDateKey,
           uploadedAt: drItem.uploadedAt || 0,
           pngOverlayId: drItem.pngOverlayId || null,
           isAssetRef: true
@@ -1362,47 +1558,115 @@ function doGet(e) {
           outBill = { id: leader.bill.id, name: leader.bill.name, type: leader.bill.type, dataUrl: resolvedBillUrl };
         }
       }
-      var resolveLeaderReelObj = function(rObj) {
-        if (!rObj || !rObj.id) return null;
+      var extractAssetDateGAS = function(rawId, explicitDate, fallbackTs) {
+        if (explicitDate) {
+          var norm = normalizeDateStrGAS(explicitDate);
+          if (norm) return norm;
+        }
+        if (rawId) {
+          var idDate = normalizeDateStrGAS(rawId);
+          if (idDate) return idDate;
+          var tsm = String(rawId).match(/_(\d{12,14})(?:_|$)/);
+          if (tsm) return dateFromTimestampGAS(parseInt(tsm[1], 10));
+        }
+        return fallbackTs ? dateFromTimestampGAS(Number(fallbackTs)) : "";
+      };
+      var resolvePngForDateGAS = function(slotProp) {
+        if (leader.pngsByDate && dateKey && leader.pngsByDate[dateKey]) {
+          var b = leader.pngsByDate[dateKey];
+          var bId = b[slotProp + "Id"] || null;
+          var bVal = b[slotProp] || null;
+          if (bId && deletedIds.indexOf(bId) !== -1) return { val: null, id: null, date: "" };
+          if (bVal || bId) {
+            var bRes = (bVal === "__ASSET_REF__" || (!bVal && bId)) ? (readAssetFast(folder, bId) || "__ASSET_REF__") : bVal;
+            return { val: bRes, id: bId, date: dateKey };
+          }
+          return { val: null, id: null, date: "" };
+        }
+        var topId = leader[slotProp + "Id"] || null;
+        var topVal = leader[slotProp] || null;
+        if (topId && deletedIds.indexOf(topId) !== -1) return { val: null, id: null, date: "" };
+        var topDate = extractAssetDateGAS(topId, leader[slotProp + "Date"] || "", leader.updatedAt || 0);
+        if (dateKey && (!topDate || topDate !== dateKey)) {
+          return { val: null, id: null, date: "" };
+        }
+        if (!topVal && !topId) return { val: null, id: null, date: "" };
+        var topRes = (topVal === "__ASSET_REF__" || (!topVal && topId)) ? (readAssetFast(folder, topId) || "__ASSET_REF__") : topVal;
+        return { val: topRes, id: topId, date: topDate || dateKey || "" };
+      };
+      var resolveLeaderReelObj = function(rObj, rk) {
+        var srcObj = rObj;
+        if (leader.reelsByDate && dateKey && leader.reelsByDate[dateKey]) {
+          srcObj = leader.reelsByDate[dateKey][rk] || null;
+        } else if (srcObj && dateKey) {
+          var rDate = extractAssetDateGAS(srcObj.id, srcObj.dateKey || "", srcObj.uploadedAt || 0);
+          if (!rDate || rDate !== dateKey) srcObj = null;
+        }
+        if (!srcObj || !srcObj.id || deletedIds.indexOf(srcObj.id) !== -1) return null;
         if (firstOnly) {
           return {
-            id: rObj.id,
-            name: rObj.name,
-            type: rObj.type || "video/mp4",
-            width: rObj.width || 1080,
-            height: rObj.height || 1350,
-            size: rObj.size || 0,
-            dateKey: rObj.dateKey || "",
+            id: srcObj.id,
+            name: srcObj.name,
+            type: srcObj.type || "video/mp4",
+            width: srcObj.width || 1080,
+            height: srcObj.height || 1350,
+            size: srcObj.size || 0,
+            dateKey: srcObj.dateKey || dateKey || "",
+            uploadedAt: srcObj.uploadedAt || 0,
             isAssetRef: true
           };
         }
-        var rUrl = rObj.isAssetRef ? readAssetFast(folder, rObj.id) : rObj.dataUrl;
-        if (!rUrl) return null;
+        var rUrl = srcObj.isAssetRef ? readAssetFast(folder, srcObj.id) : srcObj.dataUrl;
         return {
-          id: rObj.id,
-          name: rObj.name,
-          type: rObj.type || "video/mp4",
-          width: rObj.width || 1080,
-          height: rObj.height || 1350,
-          size: rObj.size || 0,
-          dateKey: rObj.dateKey || "",
-          dataUrl: rUrl
+          id: srcObj.id,
+          name: srcObj.name,
+          type: srcObj.type || "video/mp4",
+          width: srcObj.width || 1080,
+          height: srcObj.height || 1350,
+          size: srcObj.size || 0,
+          dateKey: srcObj.dateKey || dateKey || "",
+          uploadedAt: srcObj.uploadedAt || 0,
+          dataUrl: rUrl || "",
+          isAssetRef: rUrl ? undefined : true
         };
       };
-      var outReel1 = resolveLeaderReelObj(leader.reel1 || leader.reel);
-      var outReel2 = resolveLeaderReelObj(leader.reel2);
+      var fPng1 = resolvePngForDateGAS("png1");
+      var fPng2 = resolvePngForDateGAS("png2");
+      var fR1Png = resolvePngForDateGAS("reel1Png");
+      var fR2Png = resolvePngForDateGAS("reel2Png");
+      var outReel1 = resolveLeaderReelObj(leader.reel1 || leader.reel, "reel1");
+      var outReel2 = resolveLeaderReelObj(leader.reel2, "reel2");
+      var scopedPngsByDate = {};
+      if (dateKey && (fPng1.val || fPng1.id || fPng2.val || fPng2.id || fR1Png.val || fR1Png.id || fR2Png.val || fR2Png.id)) {
+        scopedPngsByDate[dateKey] = {
+          png1: fPng1.val, png1Id: fPng1.id, png1Date: fPng1.date,
+          png2: fPng2.val, png2Id: fPng2.id, png2Date: fPng2.date,
+          reel1Png: fR1Png.val, reel1PngId: fR1Png.id, reel1PngDate: fR1Png.date,
+          reel2Png: fR2Png.val, reel2PngId: fR2Png.id, reel2PngDate: fR2Png.date
+        };
+      }
+      var scopedReelsByDate = {};
+      if (dateKey && (outReel1 || outReel2)) {
+        scopedReelsByDate[dateKey] = { reel1: outReel1, reel2: outReel2 };
+      }
       outLeader = {
         id: leader.id, number: leader.number, name: leader.name, phone: "",
         address: leader.address || "",
         hasPassword: Boolean(pwHash),
         portalPasswordHash: pwHash,
         customShareLink: "", updatedAt: leader.updatedAt || 0,
-        png1Id: leader.png1Id || null, png2Id: leader.png2Id || null,
-        png1: (leader.png1 === "__ASSET_REF__" || (!leader.png1 && leader.png1Id)) ? (readAssetFast(folder, leader.png1Id) || "__ASSET_REF__") : leader.png1,
-        png2: (leader.png2 === "__ASSET_REF__" || (!leader.png2 && leader.png2Id)) ? (readAssetFast(folder, leader.png2Id) || "__ASSET_REF__") : leader.png2,
-        reel1PngId: leader.reel1PngId || null, reel2PngId: leader.reel2PngId || null,
-        reel1Png: (leader.reel1Png === "__ASSET_REF__" || (!leader.reel1Png && leader.reel1PngId)) ? (readAssetFast(folder, leader.reel1PngId) || "__ASSET_REF__") : leader.reel1Png,
-        reel2Png: (leader.reel2Png === "__ASSET_REF__" || (!leader.reel2Png && leader.reel2PngId)) ? (readAssetFast(folder, leader.reel2PngId) || "__ASSET_REF__") : leader.reel2Png,
+        png1Id: fPng1.id || null, png2Id: fPng2.id || null,
+        png1: fPng1.val || null,
+        png1Date: fPng1.date || "",
+        png2: fPng2.val || null,
+        png2Date: fPng2.date || "",
+        reel1PngId: fR1Png.id || null, reel2PngId: fR2Png.id || null,
+        reel1Png: fR1Png.val || null,
+        reel1PngDate: fR1Png.date || "",
+        reel2Png: fR2Png.val || null,
+        reel2PngDate: fR2Png.date || "",
+        pngsByDate: scopedPngsByDate,
+        reelsByDate: scopedReelsByDate,
         reel: outReel1,
         reel1: outReel1,
         reel2: outReel2,
@@ -1413,8 +1677,12 @@ function doGet(e) {
     var dayList = (stateObj.postersByDate && dateKey && stateObj.postersByDate[dateKey]) ? stateObj.postersByDate[dateKey] : [];
     var activeDay = [];
     for (var d = 0; d < dayList.length; d++) {
-      if (dayList[d] && deletedIds.indexOf(dayList[d].id) === -1) {
-        activeDay.push({ id: dayList[d].id, name: dayList[d].name, dateKey: dayList[d].dateKey || dateKey, uploadedAt: dayList[d].uploadedAt, isAssetRef: true });
+      var candDayP = dayList[d];
+      if (!candDayP || deletedIds.indexOf(candDayP.id) !== -1) continue;
+      var candDayPDate = candDayP.dateKey ? normalizeDateStrGAS(candDayP.dateKey) : normalizeDateStrGAS(candDayP.id);
+      if (candDayPDate && candDayPDate !== dateKey) continue;
+      if (true) {
+        activeDay.push({ id: candDayP.id, name: candDayP.name, dateKey: dateKey, uploadedAt: candDayP.uploadedAt, isAssetRef: true });
       }
     }
     var pOffset = Math.max(0, parseInt(e.parameter.offset || "0", 10) || 0);
@@ -1425,7 +1693,7 @@ function doGet(e) {
       var item = dayList.filter(function(x){ return x && x.id === activeDay[p].id; })[0] || activeDay[p];
       var thm = readAssetThumbFast(folder, item.id);
       var url = (!firstOnly && thm) ? "" : ((item.isAssetRef || !item.dataUrl) ? readAssetFast(folder, item.id) : item.dataUrl);
-      outPosters.push({ id: item.id, name: item.name, dateKey: item.dateKey || dateKey, uploadedAt: item.uploadedAt, thumbDataUrl: thm || "", dataUrl: url || "" });
+      outPosters.push({ id: item.id, name: item.name, dateKey: dateKey, uploadedAt: item.uploadedAt, thumbDataUrl: thm || "", dataUrl: url || "" });
     }
     if (firstOnly && activeDay.length > 1) {
       var frontThumbEnd = Math.min(activeDay.length, 10);
@@ -1438,14 +1706,17 @@ function doGet(e) {
     var activeReels = [];
     for (var rd = 0; rd < reelDayList.length; rd++) {
       var rawR = reelDayList[rd];
-      if (rawR && deletedIds.indexOf(rawR.id) === -1) {
+      if (!rawR || deletedIds.indexOf(rawR.id) !== -1) continue;
+      var rawRDate = rawR.dateKey ? normalizeDateStrGAS(rawR.dateKey) : normalizeDateStrGAS(rawR.id);
+      if (rawRDate && rawRDate !== dateKey) continue;
+      if (true) {
         activeReels.push({
           id: rawR.id,
           name: rawR.name,
           type: rawR.type || "video/mp4",
           width: rawR.width || 1080,
           height: rawR.height || 1350,
-          dateKey: rawR.dateKey || dateKey,
+          dateKey: dateKey,
           uploadedAt: rawR.uploadedAt,
           pngOverlayId: rawR.pngOverlayId || null,
           isAssetRef: true
@@ -1520,6 +1791,44 @@ function doGet(e) {
             if ((k === "png1" || k === "png2" || k === "reel1Png" || k === "reel2Png") && typeof l[k] === "string" && l[k].indexOf("data:") === 0) {
               copy[k] = "__ASSET_REF__";
               if (!copy[k + "Id"]) copy[k + "Id"] = "leader_" + l.id + "_" + k;
+            } else if (k === "pngsByDate" && l.pngsByDate && typeof l.pngsByDate === "object") {
+              var pdOut = {};
+              Object.keys(l.pngsByDate).forEach(function(dk) {
+                var sb = l.pngsByDate[dk];
+                if (!sb || typeof sb !== "object") return;
+                var sc = {};
+                ["png1", "png2", "reel1Png", "reel2Png"].forEach(function(pk) {
+                  var pVal = sb[pk];
+                  if (typeof pVal === "string" && pVal.indexOf("data:") === 0) sc[pk] = "__ASSET_REF__";
+                  else sc[pk] = pVal || null;
+                  if (sb[pk + "Id"]) sc[pk + "Id"] = sb[pk + "Id"];
+                  if (sb[pk + "Date"]) sc[pk + "Date"] = sb[pk + "Date"];
+                });
+                pdOut[dk] = sc;
+              });
+              copy.pngsByDate = pdOut;
+            } else if (k === "reelsByDate" && l.reelsByDate && typeof l.reelsByDate === "object") {
+              var rdOut = {};
+              Object.keys(l.reelsByDate).forEach(function(dk) {
+                var rb = l.reelsByDate[dk];
+                if (!rb || typeof rb !== "object") return;
+                var rc = {};
+                ["reel1", "reel2"].forEach(function(rk) {
+                  var rv = rb[rk];
+                  if (rv && typeof rv === "object") {
+                    var mc = {};
+                    for (var mk2 in rv) {
+                      if (Object.prototype.hasOwnProperty.call(rv, mk2) && mk2 !== "dataUrl") mc[mk2] = rv[mk2];
+                    }
+                    if (rv.dataUrl || rv.isAssetRef) mc.isAssetRef = true;
+                    rc[rk] = mc;
+                  } else {
+                    rc[rk] = null;
+                  }
+                });
+                rdOut[dk] = rc;
+              });
+              copy.reelsByDate = rdOut;
             } else if ((k === "bill" || k === "reel1" || k === "reel2" || k === "reel") && l[k] && typeof l[k] === "object") {
               var mClone = {};
               for (var mk in l[k]) {
