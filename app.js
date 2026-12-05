@@ -325,7 +325,42 @@ const syncedAssetIds = new Set();
 const dbCachedAssetIds = new Set();
 const renderUrlCache = new Map();
 const exportedReelBlobCache = new Map();
+const MAX_EXPORTED_REEL_CACHE_BYTES = 150 * 1024 * 1024;
 function invalidateReelExportCache() { exportedReelBlobCache.clear(); }
+function cacheExportedReelBlob(cacheKey, blob) { if (!cacheKey || !blob || !blob.size) return;
+	if (blob.size > MAX_EXPORTED_REEL_CACHE_BYTES) return;
+	let totalBytes = blob.size;
+	for (const [, existing] of exportedReelBlobCache.entries()) { totalBytes += existing?.size || 0;
+	}
+	while ((exportedReelBlobCache.size >= 6 || totalBytes > MAX_EXPORTED_REEL_CACHE_BYTES) && exportedReelBlobCache.size > 0) { const oldestKey = exportedReelBlobCache.keys().next().value;
+	const oldest = exportedReelBlobCache.get(oldestKey);
+	totalBytes -= oldest?.size || 0;
+	exportedReelBlobCache.delete(oldestKey);
+	}
+	exportedReelBlobCache.set(cacheKey, blob);
+}
+function makeUniqueNameToken() { const now = new Date();
+	const hh = String(now.getHours()).padStart(2, "0");
+	const mm = String(now.getMinutes()).padStart(2, "0");
+	const ss = String(now.getSeconds()).padStart(2, "0");
+	const rnd = Math.random().toString(36).slice(2, 5);
+	return `${hh}${mm}${ss}_${rnd}`;
+}
+function buildUniqueMediaFilename(rawName, slotTag, fallbackExt = "mp4") { const raw = String(rawName || "").trim();
+	const extMatch = raw.match(/\.([a-z0-9]{2,5})$/i);
+	const ext = String((extMatch ? extMatch[1] : fallbackExt) || fallbackExt).toLowerCase();
+	const rawBase = raw.replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").replace(/^_+|_+$/g, "");
+	const cleanBase = (rawBase || slotTag || "Media").slice(0, 26);
+	const cleanTag = String(slotTag || "").replace(/[^a-z0-9_-]+/gi, "_").replace(/^_+|_+$/g, "");
+	return `${cleanBase}${cleanTag ? "_" + cleanTag : ""}_${makeUniqueNameToken()}.${ext}`;
+}
+function ensureUniqueDownloadFilename(rawName, fallbackExt = "mp4") {
+	const raw = String(rawName || `OSCA_Media.${fallbackExt}`).trim();
+	const extMatch = raw.match(/\.([a-z0-9]{2,5})$/i);
+	const ext = String((extMatch ? extMatch[1] : fallbackExt) || fallbackExt).toLowerCase();
+	const base = raw.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_");
+	return `${base || "OSCA_Media"}_${makeUniqueNameToken()}.${ext}`;
+}
 const DATE_GALLERY_PAGE_SIZE = 12;
 const LIBRARY_PAGE_SIZE = 16;
 const SHARE_PAGE_SIZE = 12;
@@ -1193,10 +1228,12 @@ queueMediaBlobOrDataForDB(finalId, val, pendingAssetEntries);
 outB[pk] = "__LOCAL_ASSET__";
 outB[aidKey] = finalId;
 outB[`${pk}Date`] = sb[`${pk}Date`] || dk;
+if (sb[`${pk}Name`]) outB[`${pk}Name`] = sb[`${pk}Name`];
 hasAny = true;
 } else if (val || aid) { outB[pk] = val || null;
 outB[aidKey] = aid;
 outB[`${pk}Date`] = sb[`${pk}Date`] || dk;
+if (sb[`${pk}Name`]) outB[`${pk}Name`] = sb[`${pk}Name`];
 hasAny = true;
 }
 });
@@ -1236,12 +1273,14 @@ customShareLink: l.customShareLink || "",
 png1: l.png1,
 png1Id: l.png1Id,
 png1Date: l.png1Date || "",
+png1Name: l.png1Name || "",
 png2: l.png2,
 png2Id: l.png2Id,
 png2Date: l.png2Date || "",
+png2Name: l.png2Name || "",
 reel1Png: l.reel1Png || null,
 reel1PngId: l.reel1PngId || null,
-reel1PngDate: l.reel1PngDate || "", reel2Png: l.reel2Png || null, reel2PngId: l.reel2PngId || null, reel2PngDate: l.reel2PngDate || "", pngsByDate: compactPngsByDate, reelsByDate: compactReelsByDate, reel: l.reel1 || l.reel || null, reel1: l.reel1 || l.reel || null, reel2: l.reel2 || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: l.deletedAt || 0, updatedAt: l.updatedAt || 0, };
+reel1PngDate: l.reel1PngDate || "", reel1PngName: l.reel1PngName || "", reel2Png: l.reel2Png || null, reel2PngId: l.reel2PngId || null, reel2PngDate: l.reel2PngDate || "", reel2PngName: l.reel2PngName || "", pngsByDate: compactPngsByDate, reelsByDate: compactReelsByDate, reel: l.reel1 || l.reel || null, reel1: l.reel1 || l.reel || null, reel2: l.reel2 || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: l.deletedAt || 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 	if (copy[pk] && isUploadableReelData(copy[pk])) {
 	const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -1631,19 +1670,19 @@ if (byDate && byDate[dKey] && typeof byDate[dKey] === "object") { const bucket =
 const bId = bucket[idProp] || null;
 const bVal = bucket[slotKey] || null;
 if (bId && delSet.has(bId)) return { data: null, id: null, dateKey: "" };
-if (bVal || bId) { return { data: bVal || "__ASSET_REF__", id: bId, dateKey: dKey, };
+if (bVal || bId) { return { data: bVal || "__ASSET_REF__", id: bId, dateKey: dKey, name: bucket[`${slotKey}Name`] || "", };
 }
-return { data: null, id: null, dateKey: "" };
+return { data: null, id: null, dateKey: "", name: "" };
 }
 const topId = leader[idProp] || null;
 const topVal = leader[slotKey] || null;
-if (topId && delSet.has(topId)) return { data: null, id: null, dateKey: "" };
+if (topId && delSet.has(topId)) return { data: null, id: null, dateKey: "", name: "" };
 const topDate = getLeaderAssetDate(leader, slotKey);
-if (topDate && topDate === dKey && (topVal || topId)) { return { data: topVal || "__ASSET_REF__", id: topId, dateKey: dKey, };
+if (topDate && topDate === dKey && (topVal || topId)) { return { data: topVal || "__ASSET_REF__", id: topId, dateKey: dKey, name: leader[`${slotKey}Name`] || "", };
 }
-return { data: null, id: null, dateKey: "" };
+return { data: null, id: null, dateKey: "", name: "" };
 }
-function setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, assetId) { if (!leader) return null;
+function setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, assetId, fileName = "") { if (!leader) return null;
 const dKey = normalizeDateKey(targetDate) || liveTodayStr;
 normalizeLeaderDateMaps(leader);
 if (!leader.pngsByDate[dKey]) leader.pngsByDate[dKey] = {};
@@ -1651,7 +1690,9 @@ const prevId = leader.pngsByDate[dKey][`${slotKey}Id`] || (getLeaderAssetDate(le
 leader.pngsByDate[dKey][slotKey] = dataUrl;
 leader.pngsByDate[dKey][`${slotKey}Id`] = assetId;
 leader.pngsByDate[dKey][`${slotKey}Date`] = dKey;
+if (fileName) leader.pngsByDate[dKey][`${slotKey}Name`] = fileName;
 refreshLeaderTopLevelSlot(leader, slotKey);
+if (fileName) leader[`${slotKey}Name`] = fileName;
 return prevId;
 }
 function clearLeaderPngSlotForDate(leader, slotKey, targetDate) { if (!leader) return null;
@@ -2265,6 +2306,7 @@ const newOvId = `rPng_${reel.id}_${nowTs}`;
 const pngDataUrl = await readMediaInputAsset(file, newOvId);
 reel.pngOverlayDataUrl = pngDataUrl;
 reel.pngOverlayId = newOvId;
+reel.pngOverlayName = buildUniqueMediaFilename(file.name, `PNG_${reel.id.slice(-6)}`, "png");
 invalidateReelExportCache();
 event.target.value = "";
 renderActiveDateReels(dateStr);
@@ -2310,10 +2352,12 @@ let pngUrl = isLoadedAssetValue(reel.pngOverlayDataUrl) ? reel.pngOverlayDataUrl
 if (!pngUrl && reel.pngOverlayId && appState.gdriveUrl) { pngUrl = await fetchDriveAsset(reel.pngOverlayId);
 if (pngUrl) reel.pngOverlayDataUrl = pngUrl;
 }
-const outName = `OSCA_Normal_Reel_${dateStr}.mp4`;
-if (!isLoadedAssetValue(pngUrl)) { const rawBlob = await resolveAssetBlob(reel.id, videoUrl);
-if (rawBlob) { triggerBlobDownload(rawBlob, reel.name || outName); }
-else { window.open(videoUrl, "_blank", "noopener,noreferrer"); }
+const cleanBase = String(reel.name || "Reel").replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 28);
+const outName = ensureUniqueDownloadFilename(`OSCA_${cleanBase || "Reel"}_${dateStr}`, "mp4");
+if (!isLoadedAssetValue(pngUrl)) { let rawBlob = await resolveAssetBlob(reel.id, videoUrl);
+if (rawBlob) { try { rawBlob = await convertFragmentedMp4ToClassicMp4(rawBlob); } catch (_) {}
+	triggerBlobDownload(rawBlob, outName);
+} else { window.open(videoUrl, "_blank", "noopener,noreferrer"); }
 return;
 }
 try { showToast("Adding PNG overlay to full video...", "info");
@@ -2367,7 +2411,7 @@ class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-
 </button>`
 : ""
 } <button type="button" onclick="event.stopPropagation(); removeDateReel('${dateStr}', '${reel.id}')" title="Delete MP4 Reel" class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div></div><div class="p-1.5 grid grid-cols-2 gap-1 bg-slate-950/90 border-t border-slate-800"><label class="app-tap cursor-pointer py-1 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/35 text-cyan-200 text-[10px] font-bold flex items-center justify-center gap-1 text-center"><i class="fa-solid fa-image text-emerald-400"></i><span>${hasPng ? "Change PNG" : "Upload PNG"}</span><input type="file" accept="image/*" class="hidden" onchange="handleDateReelPngUpload(event, '${dateStr}', '${reel.id}')" /></label><button type="button" onclick="downloadAdminDateReel('${dateStr}', '${reel.id}', 'normal')"
-class="app-tap py-1 px-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-download"></i><span>${hasPng ? "Video+PNG" : "Save MP4"}</span></button></div></div>
+class="app-tap py-1 px-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-download"></i><span>${hasPng ? "Video+PNG" : "Save MP4"}</span></button></div><p class="px-2 py-1 text-[10px] font-semibold text-cyan-200/90 truncate bg-slate-950 border-t border-slate-800/80" title="${escapeHtml(reel.name || `Reel_${idx + 1}.mp4`)}"><i class="fa-solid fa-film text-cyan-400 mr-1"></i>${escapeHtml(reel.name || `Reel_${idx + 1}_${dateStr}.mp4`)}</p></div>
 `;
 })
 .join("");
@@ -2396,14 +2440,12 @@ const dateStr = appState.selectedDate || liveTodayStr;
 if (!appState.reelsByDate[dateStr]) appState.reelsByDate[dateStr] = [];
 showToast(`Reading ${files.length} MP4 Reel(s)...`, "info");
 try { const baseTs = Date.now();
+const existingReelCnt = (appState.reelsByDate[dateStr] || []).length;
 const newReels = await Promise.all(files.map(async (f, idx) => {
 const rid = `date_reel_${dateStr}_${baseTs + idx}_${Math.random().toString(36).slice(2, 6)}`;
 const dataUrl = await readVideoInputAsset(f, rid);
 if (!dataUrl) return null;
-const rawName = String(f.name || "Daily_Reel_4x5.mp4");
-const safeName = rawName.toLowerCase().endsWith(".mp4")
-? rawName
-: `${rawName.replace(/\.[^.]+$/, "")}.mp4`;
+const safeName = buildUniqueMediaFilename(f.name || "Reel", `${dateStr}_R${existingReelCnt + idx + 1}`, "mp4");
 return { id: rid, name: safeName, type: f.type || "video/mp4", size: f.size || 0, width: 1080, height: 1350, dateKey: dateStr, dataUrl, uploadedAt: baseTs + idx, };
 }));
 newReels.filter(Boolean).forEach((item) => appState.reelsByDate[dateStr].push(item));
@@ -2455,11 +2497,14 @@ const pids = files.map((_, idx) => `poster_${dateStr}_${baseTs}_${idx}_${Math.ra
 const dataUrls = await Promise.all(files.map((f, idx) => readMediaInputAsset(f, pids[idx])));
 const thumbUrls = await runWithConcurrency(dataUrls, 4, (u) =>
 createPosterThumbnailDataUrl(u, 360),);
+const existingPosterCnt = (appState.postersByDate[dateStr] || []).length;
 dataUrls.forEach((dataUrl, idx) => { const pid = pids[idx];
 const thumbDataUrl = thumbUrls[idx] || "";
 assetMemoryCache.set(pid, dataUrl);
 if (thumbDataUrl) thumbMemoryCache.set(pid, thumbDataUrl);
-appState.postersByDate[dateStr].push({ id: pid, dataUrl, thumbDataUrl: thumbDataUrl || undefined, dateKey: dateStr, name: files[idx].name, uploadedAt: baseTs + idx, });
+const pExt = /png/i.test(String(files[idx]?.type || files[idx]?.name || "")) ? "png" : "jpg";
+const uniquePosterName = buildUniqueMediaFilename(files[idx]?.name || "Poster", `${dateStr}_P${existingPosterCnt + idx + 1}`, pExt);
+appState.postersByDate[dateStr].push({ id: pid, dataUrl, thumbDataUrl: thumbDataUrl || undefined, dateKey: dateStr, name: uniquePosterName, uploadedAt: baseTs + idx, });
 });
 event.target.value = "";
 await applyPosterUpdateImmediately(dateStr);
@@ -3019,7 +3064,7 @@ function renderPngFrameCard(
           <i class="fa-solid fa-image text-cyan-400"></i>
           <span>${pngData ? "Change PNG" : "Upload PNG"}</span>
           <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
-        </label>
+        </label>${pngSlot.name ? `<p class="text-[10px] text-cyan-200/80 text-center truncate px-1" title="${escapeHtml(pngSlot.name)}">${escapeHtml(pngSlot.name)}</p>` : ""}
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })"
             class="app-tap py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-1">
@@ -3049,7 +3094,7 @@ function getLeaderReelPngKey(slotKey = "reel1") {
   return slotKey === "reel2" ? "reel2Png" : "reel1Png";
 }
 function getEffectiveReelPngSlot(leader, slotKey = "reel1", targetDate = null) {
-  if (!leader) return { data: null, id: null, prop: "reel1Png", dateKey: "", isDedicated: false };
+  if (!leader) return { data: null, id: null, prop: "reel1Png", dateKey: "", name: "", isDedicated: false };
   const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
   const dedProp = getLeaderReelPngKey(slotKey);
   const dedStrict = getLeaderPngForDateStrict(leader, dedProp, dKey);
@@ -3059,6 +3104,7 @@ function getEffectiveReelPngSlot(leader, slotKey = "reel1", targetDate = null) {
       id: dedStrict.id || null,
       prop: dedProp,
       dateKey: dKey,
+      name: dedStrict.name || "",
       isDedicated: true,
     };
   }
@@ -3072,11 +3118,12 @@ function getEffectiveReelPngSlot(leader, slotKey = "reel1", targetDate = null) {
         id: fbStrict.id || null,
         prop: fbProp,
         dateKey: dKey,
+        name: fbStrict.name || "",
         isDedicated: false,
       };
     }
   }
-  return { data: null, id: null, prop: dedProp, dateKey: dKey, isDedicated: false };
+  return { data: null, id: null, prop: dedProp, dateKey: dKey, name: "", isDedicated: false };
 }
 function getEffectiveReelVideoForSlot(
   leader,
@@ -3253,7 +3300,7 @@ function renderReelFrameCard(leader, slotKey, frameLabel, targetDate = null) {
           videoReady
             ? `${escapeHtml(activeVideo.name || "Reel_4x5.mp4")}${pngReady ? " + PNG" : ""}`
             : pngReady
-              ? "PNG Overlay ready"
+              ? `${escapeHtml(effPng.name || "PNG Overlay ready")}`
               : ""
         }
       </p>
@@ -3327,10 +3374,7 @@ async function handleLeaderReelSlotUpload(event, leaderId, slotKey = "reel1") {
     const targetDate = normalizeDateKey(appState.selectedDate) || liveTodayStr;
     const rid = `${slotKey}_${leader.id}_${targetDate}_${nowTs}`;
     const dataUrl = await readVideoInputAsset(file, rid);
-    const rawName = String(file.name || `${slotKey}_4x5.mp4`);
-    const safeFileName = rawName.toLowerCase().endsWith(".mp4")
-      ? rawName
-      : `${rawName.replace(/\.[^.]+$/, "")}.mp4`;
+    const safeFileName = buildUniqueMediaFilename(file.name || `${slotKey}_Reel`, `L${leader.number}_${slotKey}_${targetDate}`, "mp4");
     const reelObj = {
       id: rid,
       name: safeFileName,
@@ -3380,10 +3424,7 @@ async function handleLeaderBothReelUpload(event, leaderId) {
     const buildObj = async (file, slot, idx) => {
       const rid = `${slot}_${leader.id}_${targetDate}_${nowTs + idx}`;
       const dataUrl = await readVideoInputAsset(file, rid);
-      const rawName = String(file.name || `${slot}_4x5.mp4`);
-      const safeName = rawName.toLowerCase().endsWith(".mp4")
-        ? rawName
-        : `${rawName.replace(/\.[^.]+$/, "")}.mp4`;
+      const safeName = buildUniqueMediaFilename(file.name || `${slot}_Reel`, `L${leader.number}_${slot}_${targetDate}`, "mp4");
       return {
         id: rid,
         name: safeName,
@@ -3448,7 +3489,8 @@ async function handleLeaderReelPngUpload(event, leaderId, slotKey = "reel1") {
     const nowTs = Date.now();
     const newId = `${pngProp}_${leader.id}_${targetDate}_${nowTs}`;
     const dataUrl = await readMediaInputAsset(file, newId);
-    const oldId = setLeaderPngSlotForDate(leader, pngProp, targetDate, dataUrl, newId);
+    const uniquePngName = buildUniqueMediaFilename(file.name || `${pngProp}_Frame`, `L${leader.number}_${pngProp}_${targetDate}`, "png");
+    const oldId = setLeaderPngSlotForDate(leader, pngProp, targetDate, dataUrl, newId, uniquePngName);
     invalidateReelExportCache();
     leader.updatedAt = nowTs;
     event.target.value = "";
@@ -3492,16 +3534,19 @@ async function handleLeaderBothReelPngUpload(event, leaderId) {
     let newR2Id = null;
     if (dataUrls[0]) {
       newR1Id = gen1;
-      const old1 = setLeaderPngSlotForDate(leader, "reel1Png", targetDate, dataUrls[0], newR1Id);
+      const u1 = buildUniqueMediaFilename(files[0]?.name || "Reel1_PNG", `L${leader.number}_reel1Png_${targetDate}`, "png");
+      const old1 = setLeaderPngSlotForDate(leader, "reel1Png", targetDate, dataUrls[0], newR1Id, u1);
       if (old1) rawOldIds.push(old1);
     }
     if (dataUrls[1]) {
       newR2Id = gen2;
-      const old2 = setLeaderPngSlotForDate(leader, "reel2Png", targetDate, dataUrls[1], newR2Id);
+      const u2 = buildUniqueMediaFilename(files[1]?.name || "Reel2_PNG", `L${leader.number}_reel2Png_${targetDate}`, "png");
+      const old2 = setLeaderPngSlotForDate(leader, "reel2Png", targetDate, dataUrls[1], newR2Id, u2);
       if (old2) rawOldIds.push(old2);
     } else if (dataUrls[0] && !getLeaderPngForDateStrict(leader, "reel2Png", targetDate).data) {
       newR2Id = gen2;
-      const old2 = setLeaderPngSlotForDate(leader, "reel2Png", targetDate, dataUrls[0], newR2Id);
+      const u2b = buildUniqueMediaFilename(files[0]?.name || "Reel2_PNG", `L${leader.number}_reel2Png_${targetDate}`, "png");
+      const old2 = setLeaderPngSlotForDate(leader, "reel2Png", targetDate, dataUrls[0], newR2Id, u2b);
       if (old2) rawOldIds.push(old2);
     }
     invalidateReelExportCache();
@@ -3738,6 +3783,211 @@ async function resolveComposableMediaUrl(rawSrc, assetId = null) {
   }
   return rawSrc;
 }
+async function convertFragmentedMp4ToClassicMp4(blob) {
+try {
+if (!blob || !blob.size) return blob;
+const buf = new Uint8Array(await blob.arrayBuffer());
+const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+const len = buf.byteLength;
+const readStr = (o, n = 4) => { let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(buf[o + i]); return s; };
+const writeStr = (arr, o, str) => { for (let i = 0; i < str.length; i++) arr[o + i] = str.charCodeAt(i); };
+const mkBox = (type, payloadParts) => {
+const parts = Array.isArray(payloadParts) ? payloadParts : [payloadParts];
+let total = 8;
+for (const p of parts) total += p.byteLength;
+const out = new Uint8Array(total);
+new DataView(out.buffer).setUint32(0, total);
+writeStr(out, 4, type);
+let pos = 8;
+for (const p of parts) { out.set(p, pos); pos += p.byteLength; }
+return out;
+};
+const mkFullBox = (type, ver, flags, bodyLen) => {
+const out = new Uint8Array(12 + bodyLen);
+const odv = new DataView(out.buffer);
+odv.setUint32(0, 12 + bodyLen);
+writeStr(out, 4, type);
+out[8] = ver & 0xff; out[9] = (flags >>> 16) & 0xff; out[10] = (flags >>> 8) & 0xff; out[11] = flags & 0xff;
+return { out, dv: odv };
+};
+const mkRleBox = (type, ver, items, valKey, signed = false) => {
+const runs = [];
+for (const it of items) { const v = it[valKey]; const last = runs[runs.length - 1]; if (last && last.v === v) last.c++; else runs.push({ c: 1, v }); }
+const b = mkFullBox(type, ver, 0, 4 + runs.length * 8);
+b.dv.setUint32(12, runs.length);
+runs.forEach((r, i) => { b.dv.setUint32(16 + i * 8, r.c); if (signed) b.dv.setInt32(20 + i * 8, r.v); else b.dv.setUint32(20 + i * 8, r.v >>> 0); });
+return b.out;
+};
+const listBoxes = (start, end) => {
+const out = []; let p = start;
+while (p + 8 <= end) {
+let sz = dv.getUint32(p); let hdr = 8;
+if (sz === 0) sz = end - p;
+else if (sz === 1 && p + 16 <= end) { sz = Number(dv.getBigUint64(p + 8)); hdr = 16; }
+if (sz < 8 || p + sz > end) break;
+out.push({ type: readStr(p + 4, 4), start: p, dataStart: p + hdr, end: p + sz, size: sz });
+p += sz;
+}
+return out;
+};
+const topBoxes = listBoxes(0, len);
+const moovBox = topBoxes.find((b) => b.type === "moov");
+const moofBoxes = topBoxes.filter((b) => b.type === "moof");
+if (!moovBox || !moofBoxes.length) return blob;
+const moovChildren = listBoxes(moovBox.dataStart, moovBox.end);
+const mvhdBox = moovChildren.find((b) => b.type === "mvhd");
+if (!mvhdBox) return blob;
+const mvhdTimescale = buf[mvhdBox.dataStart] === 1 ? dv.getUint32(mvhdBox.dataStart + 20) : dv.getUint32(mvhdBox.dataStart + 12);
+const trexDefaults = new Map();
+const mvexBox = moovChildren.find((b) => b.type === "mvex");
+if (mvexBox) {
+for (const cb of listBoxes(mvexBox.dataStart, mvexBox.end)) {
+if (cb.type === "trex" && cb.size >= 32) { const p = cb.dataStart + 4; trexDefaults.set(dv.getUint32(p), { sdIdx: dv.getUint32(p + 4), defDur: dv.getUint32(p + 8), defSz: dv.getUint32(p + 12), defFlags: dv.getUint32(p + 16) }); }
+}
+}
+const tracks = new Map(); const trackOrder = []; const moovOther = [];
+for (const cb of moovChildren) {
+if (cb.type === "mvex" || cb.type === "mvhd") continue;
+if (cb.type !== "trak") { moovOther.push(buf.subarray(cb.start, cb.end)); continue; }
+const trakChildren = listBoxes(cb.dataStart, cb.end);
+const tkhdBox = trakChildren.find((b) => b.type === "tkhd");
+const mdiaBox = trakChildren.find((b) => b.type === "mdia");
+if (!tkhdBox || !mdiaBox) continue;
+const trackId = buf[tkhdBox.dataStart] === 1 ? dv.getUint32(tkhdBox.dataStart + 20) : dv.getUint32(tkhdBox.dataStart + 12);
+const mdiaChildren = listBoxes(mdiaBox.dataStart, mdiaBox.end);
+const mdhdBox = mdiaChildren.find((b) => b.type === "mdhd");
+const hdlrBox = mdiaChildren.find((b) => b.type === "hdlr");
+const minfBox = mdiaChildren.find((b) => b.type === "minf");
+if (!mdhdBox || !hdlrBox || !minfBox) continue;
+const mdTimescale = buf[mdhdBox.dataStart] === 1 ? dv.getUint32(mdhdBox.dataStart + 20) : dv.getUint32(mdhdBox.dataStart + 12);
+const handlerType = readStr(hdlrBox.dataStart + 8, 4);
+const minfChildren = listBoxes(minfBox.dataStart, minfBox.end);
+const stblBox = minfChildren.find((b) => b.type === "stbl");
+if (!stblBox) continue;
+const stsdBox = listBoxes(stblBox.dataStart, stblBox.end).find((b) => b.type === "stsd");
+if (!stsdBox) continue;
+tracks.set(trackId, {
+trackId, tkhdRaw: buf.slice(tkhdBox.start, tkhdBox.end), mdhdRaw: buf.slice(mdhdBox.start, mdhdBox.end), hdlrRaw: buf.subarray(hdlrBox.start, hdlrBox.end),
+mdTimescale: mdTimescale || 30000, handlerType,
+minfOther: minfChildren.filter((b) => b.type !== "stbl").map((b) => buf.subarray(b.start, b.end)),
+stsdRaw: buf.subarray(stsdBox.start, stsdBox.end),
+mdiaOther: mdiaChildren.filter((b) => b.type !== "mdhd" && b.type !== "hdlr" && b.type !== "minf").map((b) => buf.subarray(b.start, b.end)),
+trakOther: trakChildren.filter((b) => b.type !== "tkhd" && b.type !== "mdia" && b.type !== "edts").map((b) => buf.subarray(b.start, b.end)),
+samples: [],
+});
+trackOrder.push(trackId);
+}
+if (!trackOrder.length) return blob;
+const runsOrdered = []; let totalSampleBytes = 0;
+for (const moof of moofBoxes) {
+const nextMdat = topBoxes.find((b) => b.type === "mdat" && b.start >= moof.end);
+const fallbackMdatStart = nextMdat ? nextMdat.dataStart : moof.end;
+for (const traf of listBoxes(moof.dataStart, moof.end)) {
+if (traf.type !== "traf") continue;
+const trafKids = listBoxes(traf.dataStart, traf.end);
+const tfhd = trafKids.find((b) => b.type === "tfhd");
+if (!tfhd) continue;
+const tfFlags = (buf[tfhd.dataStart + 1] << 16) | (buf[tfhd.dataStart + 2] << 8) | buf[tfhd.dataStart + 3];
+const tId = dv.getUint32(tfhd.dataStart + 4);
+const trk = tracks.get(tId);
+if (!trk) continue;
+const tdef = trexDefaults.get(tId) || { sdIdx: 1, defDur: 0, defSz: 0, defFlags: 0 };
+let fp = tfhd.dataStart + 8; let baseDataOff = null;
+if (tfFlags & 0x01) { baseDataOff = Number(dv.getBigUint64(fp)); fp += 8; }
+if (tfFlags & 0x02) fp += 4;
+const tfDefDur = (tfFlags & 0x08) ? dv.getUint32(fp) : tdef.defDur; if (tfFlags & 0x08) fp += 4;
+const tfDefSz = (tfFlags & 0x10) ? dv.getUint32(fp) : tdef.defSz; if (tfFlags & 0x10) fp += 4;
+const tfDefFlags = (tfFlags & 0x20) ? dv.getUint32(fp) : tdef.defFlags; if (tfFlags & 0x20) fp += 4;
+if (baseDataOff === null) baseDataOff = moof.start;
+let cursor = fallbackMdatStart;
+const truns = trafKids.filter((b) => b.type === "trun");
+for (let ti = 0; ti < truns.length; ti++) {
+const trun = truns[ti];
+const trVer = buf[trun.dataStart];
+const trFlags = (buf[trun.dataStart + 1] << 16) | (buf[trun.dataStart + 2] << 8) | buf[trun.dataStart + 3];
+const count = dv.getUint32(trun.dataStart + 4);
+let tp = trun.dataStart + 8;
+if (trFlags & 0x01) { cursor = baseDataOff + dv.getInt32(tp); tp += 4; }
+else if (ti === 0) cursor = (tfFlags & 0x01) ? baseDataOff : fallbackMdatStart;
+const firstFlags = (trFlags & 0x04) ? dv.getUint32(tp) : null; if (trFlags & 0x04) tp += 4;
+const runStartInMdat = totalSampleBytes; let runByteLen = 0; const runSamplesStart = trk.samples.length;
+for (let si = 0; si < count; si++) {
+const rawDur = (trFlags & 0x100) ? dv.getUint32(tp) : tfDefDur; if (trFlags & 0x100) tp += 4;
+const smpSz = (trFlags & 0x200) ? dv.getUint32(tp) : tfDefSz; if (trFlags & 0x200) tp += 4;
+const smpFlags = (trFlags & 0x400) ? dv.getUint32(tp) : ((si === 0 && firstFlags !== null) ? firstFlags : tfDefFlags); if (trFlags & 0x400) tp += 4;
+const cts = (trFlags & 0x800) ? (trVer === 0 ? dv.getUint32(tp) : dv.getInt32(tp)) : 0; if (trFlags & 0x800) tp += 4;
+if (smpSz > 0 && cursor >= 0 && cursor + smpSz <= len) {
+const dur = rawDur > 0 ? rawDur : Math.max(1, Math.round(trk.mdTimescale / 30));
+trk.samples.push({ srcOff: cursor, size: smpSz, dur, cts, isSync: ((smpFlags >>> 16) & 1) === 0 });
+cursor += smpSz; runByteLen += smpSz; totalSampleBytes += smpSz;
+}
+}
+if (runByteLen > 0) runsOrdered.push({ trackId: tId, srcOff: trk.samples[runSamplesStart].srcOff, byteLen: runByteLen, sampleCount: trk.samples.length - runSamplesStart, mdatRelOff: runStartInMdat });
+}
+}
+}
+if (!totalSampleBytes || !runsOrdered.length) return blob;
+let maxMovieDur = 0;
+const patchDur = (rawBox, val, offV1, offV0) => { const dvw = new DataView(rawBox.buffer); if (rawBox[8] === 1) dvw.setBigUint64(offV1, BigInt(val)); else dvw.setUint32(offV0, val >>> 0); };
+for (const tid of trackOrder) {
+const trk = tracks.get(tid); if (!trk.samples.length) continue;
+let sumMediaDur = 0; for (const s of trk.samples) sumMediaDur += s.dur;
+const movieDur = Math.max(1, Math.round((sumMediaDur / trk.mdTimescale) * (mvhdTimescale || 1000)));
+if (movieDur > maxMovieDur) maxMovieDur = movieDur;
+patchDur(trk.mdhdRaw, sumMediaDur, 32, 24);
+patchDur(trk.tkhdRaw, movieDur, 36, 28);
+}
+const mvhdCopy = buf.slice(mvhdBox.start, mvhdBox.end);
+patchDur(mvhdCopy, maxMovieDur, 32, 24);
+const ftypFull = new Uint8Array(32);
+new DataView(ftypFull.buffer).setUint32(0, 32); writeStr(ftypFull, 4, "ftypisom");
+new DataView(ftypFull.buffer).setUint32(12, 512); writeStr(ftypFull, 16, "isomiso2avc1mp41");
+const buildMoov = (mdatDataStart) => {
+const useCo64 = mdatDataStart + totalSampleBytes > 0xffffffff;
+const trakBoxes = [];
+for (const tid of trackOrder) {
+const trk = tracks.get(tid); if (!trk.samples.length) continue;
+const smps = trk.samples;
+const sttsBox = mkRleBox("stts", 0, smps, "dur", false);
+let cttsBox = null;
+if (smps.some((s) => s.cts !== 0)) cttsBox = mkRleBox("ctts", smps.some((s) => s.cts < 0) ? 1 : 0, smps, "cts", true);
+let stss = null;
+if (trk.handlerType === "vide") {
+const syncIdx = []; for (let i = 0; i < smps.length; i++) if (smps[i].isSync) syncIdx.push(i + 1);
+if (!syncIdx.length) syncIdx.push(1);
+stss = mkFullBox("stss", 0, 0, 4 + syncIdx.length * 4); stss.dv.setUint32(12, syncIdx.length);
+syncIdx.forEach((v, i) => stss.dv.setUint32(16 + i * 4, v));
+}
+const trkChunks = runsOrdered.filter((r) => r.trackId === tid);
+const stscEntries = [];
+for (let ci = 0; ci < trkChunks.length; ci++) { const spc = trkChunks[ci].sampleCount; if (!stscEntries.length || stscEntries[stscEntries.length - 1].spc !== spc) stscEntries.push({ firstChunk: ci + 1, spc }); }
+const stsc = mkFullBox("stsc", 0, 0, 4 + stscEntries.length * 12); stsc.dv.setUint32(12, stscEntries.length);
+stscEntries.forEach((e, i) => { stsc.dv.setUint32(16 + i * 12, e.firstChunk); stsc.dv.setUint32(20 + i * 12, e.spc); stsc.dv.setUint32(24 + i * 12, 1); });
+const stsz = mkFullBox("stsz", 0, 0, 8 + smps.length * 4); stsz.dv.setUint32(12, 0); stsz.dv.setUint32(16, smps.length);
+for (let i = 0; i < smps.length; i++) stsz.dv.setUint32(20 + i * 4, smps[i].size);
+const stco = mkFullBox(useCo64 ? "co64" : "stco", 0, 0, 4 + trkChunks.length * (useCo64 ? 8 : 4));
+stco.dv.setUint32(12, trkChunks.length);
+trkChunks.forEach((ch, idx) => { const absOff = mdatDataStart + ch.mdatRelOff; if (useCo64) stco.dv.setBigUint64(16 + idx * 8, BigInt(absOff)); else stco.dv.setUint32(16 + idx * 4, absOff >>> 0); });
+const stblParts = [trk.stsdRaw, sttsBox]; if (cttsBox) stblParts.push(cttsBox); if (stss) stblParts.push(stss.out); stblParts.push(stsc.out, stsz.out, stco.out);
+const minfBoxNew = mkBox("minf", [...trk.minfOther, mkBox("stbl", stblParts)]);
+const mdiaBoxNew = mkBox("mdia", [trk.mdhdRaw, trk.hdlrRaw, ...trk.mdiaOther, minfBoxNew]);
+trakBoxes.push(mkBox("trak", [trk.tkhdRaw, ...trk.trakOther, mdiaBoxNew]));
+}
+return mkBox("moov", [mvhdCopy, ...trakBoxes, ...moovOther]);
+};
+const mdatHdrSize = totalSampleBytes + 8 > 0xffffffff ? 16 : 8;
+const estMoov = buildMoov(0);
+let mdatDataStart = ftypFull.byteLength + estMoov.byteLength + mdatHdrSize;
+let moovFinal = buildMoov(mdatDataStart);
+if (moovFinal.byteLength !== estMoov.byteLength) { mdatDataStart = ftypFull.byteLength + moovFinal.byteLength + mdatHdrSize; moovFinal = buildMoov(mdatDataStart); }
+const mdatHdr = new Uint8Array(mdatHdrSize); const mdvHdr = new DataView(mdatHdr.buffer);
+if (mdatHdrSize === 16) { mdvHdr.setUint32(0, 1); writeStr(mdatHdr, 4, "mdat"); mdvHdr.setBigUint64(8, BigInt(16 + totalSampleBytes)); }
+else { mdvHdr.setUint32(0, 8 + totalSampleBytes); writeStr(mdatHdr, 4, "mdat"); }
+const outParts = [ftypFull, moovFinal, mdatHdr];
+for (const r of runsOrdered) outParts.push(buf.subarray(r.srcOff, r.srcOff + r.byteLen));
+return new Blob(outParts, { type: "video/mp4" });
+} catch (err) { console.warn("Classic MP4 remux skipped:", err); return blob; }
+}
 async function estimateMediaUrlByteSize(url, hintBytes = 0) {
   const s = String(url || "");
   if (s.startsWith("data:")) {
@@ -3955,7 +4205,7 @@ async function exportBrandedReelMp4Blob(
     let targetVideoBps = 1800000;
     if (totalBudgetBytes > 0) {
       // Keep composited output at or below uploaded video + PNG size in normal single pass
-      const safeTotalBps = Math.floor(((totalBudgetBytes * 0.86) * 8) / durSec);
+      const safeTotalBps = Math.floor(((totalBudgetBytes * 0.78) * 8) / durSec);
       if (hasAudioTrack) {
         targetAudioBps = Math.max(32000, Math.min(96000, Math.floor(safeTotalBps * 0.16)));
       }
@@ -4083,10 +4333,14 @@ async function exportBrandedReelMp4Blob(
       }
       timerId = setInterval(tickComposite, 42);
     });
-    if (blob && blob.size > 0) {
-      exportedReelBlobCache.set(cacheKey, blob);
+    let finalBlob = blob;
+    if (finalBlob && finalBlob.size > 0 && chosenSpec.isMp4) {
+      finalBlob = await convertFragmentedMp4ToClassicMp4(finalBlob);
     }
-    return blob;
+    if (finalBlob && finalBlob.size > 0) {
+      cacheExportedReelBlob(cacheKey, finalBlob);
+    }
+    return finalBlob;
   } finally {
     vfcActive = false;
     if (timerId) clearInterval(timerId);
@@ -4144,14 +4398,18 @@ async function renderOrDownloadReelWithPng({
     if (fetchedPng) rawPng = fetchedPng;
   }
   const hasOverlay = isLoadedAssetValue(rawPng);
+  const uniqueDlName = ensureUniqueDownloadFilename(outName || videoObj.name || "OSCA_Reel", "mp4");
   if (!hasOverlay) {
-    const rawBlob = await resolveAssetBlob(videoObj.id, videoObj.dataUrl);
+    let rawBlob = await resolveAssetBlob(videoObj.id, videoObj.dataUrl);
     if (rawBlob) {
-      triggerBlobDownload(rawBlob, videoObj.name || outName);
+      if (String(rawBlob.type || videoObj.type || "video/mp4").includes("mp4")) {
+        rawBlob = await convertFragmentedMp4ToClassicMp4(rawBlob);
+      }
+      triggerBlobDownload(rawBlob, uniqueDlName);
     } else {
       const a = document.createElement("a");
       a.href = videoObj.dataUrl;
-      a.download = videoObj.name || outName;
+      a.download = uniqueDlName;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -4160,7 +4418,7 @@ async function renderOrDownloadReelWithPng({
     }
     showToast(
       getExportUiText(
-        `Downloading MP4: ${videoObj.name || outName}`,
+        `Downloading MP4: ${uniqueDlName}`,
         `MP4 वीडियो डाउनलोड हो रहा है!`,
       ),
       "success",
@@ -4196,7 +4454,7 @@ async function renderOrDownloadReelWithPng({
       },
       { quality: "normal", videoAssetId: videoObj.id, pngAssetId: pngId, sourceVideoBytes: videoObj.size || 0 },
     );
-    triggerBlobDownload(outBlob, outName);
+    triggerBlobDownload(outBlob, uniqueDlName);
     const sizeTxt = formatExportByteSize(outBlob.size);
     if (statusEl) {
       statusEl.textContent = getExportUiText(
@@ -4221,7 +4479,7 @@ async function renderOrDownloadReelWithPng({
     }
     const fallbackBlob = await resolveAssetBlob(videoObj.id, videoObj.dataUrl);
     if (fallbackBlob) {
-      triggerBlobDownload(fallbackBlob, outName);
+      triggerBlobDownload(fallbackBlob, uniqueDlName);
     } else {
       window.open(videoObj.dataUrl, "_blank", "noopener,noreferrer");
     }
@@ -4250,7 +4508,8 @@ async function downloadClientDailyDateReelHQ(reelId, pngSlotKey = "reel1") {
     /[^a-z0-9]/gi,
     "_",
   );
-  const outName = `OSCA_Normal_${safeName}_Video_${liveTodayStr}_4x5.mp4`;
+  const safeReelBase = String(reel.name || "DailyReel").replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 26);
+  const outName = ensureUniqueDownloadFilename(`OSCA_${safeName}_${safeReelBase || "Reel"}_${liveTodayStr}`, "mp4");
   const statusEl = document.getElementById(`client-daily-vid-status-${reelId}`);
   await renderOrDownloadReelWithPng({
     videoObj: reel,
@@ -4284,7 +4543,8 @@ async function downloadLeaderReelSlotNormal(leaderId, slotKey = "reel1") {
     /[^a-z0-9]/gi,
     "_",
   );
-  const outName = `OSCA_Normal_${safeName}_${slotKey}_${dKey}_4x5.mp4`;
+  const safeReelBase = String(activeVideo.name || slotKey).replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 26);
+  const outName = ensureUniqueDownloadFilename(`OSCA_${safeName}_${slotKey}_${safeReelBase}_${dKey}`, "mp4");
   const statusEl =
     document.getElementById(`reel-dl-status-${leader.id}-${slotKey}`) ||
     document.getElementById(`client-reel-dl-status-${slotKey}`);
@@ -4573,7 +4833,8 @@ async function handleLeaderPngUpload(event, leaderId, slotKey) {
     const nowTs = Date.now();
     const newId = `${slotKey}_${leader.id}_${targetDate}_${nowTs}`;
     const dataUrl = await readMediaInputAsset(file, newId);
-    const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, newId);
+    const uniquePngName = buildUniqueMediaFilename(file.name || `${slotKey}_Frame`, `L${leader.number}_${slotKey}_${targetDate}`, "png");
+    const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, newId, uniquePngName);
     leader.updatedAt = nowTs;
     event.target.value = "";
     renderSingleLeaderCard(leader.id);
@@ -4616,12 +4877,14 @@ async function handleLeaderBothPngUpload(event, leaderId) {
     let newId2 = null;
     if (dataUrls[0]) {
       newId1 = gen1;
-      const old1 = setLeaderPngSlotForDate(leader, "png1", targetDate, dataUrls[0], newId1);
+      const u1 = buildUniqueMediaFilename(files[0]?.name || "Frame1", `L${leader.number}_png1_${targetDate}`, "png");
+      const old1 = setLeaderPngSlotForDate(leader, "png1", targetDate, dataUrls[0], newId1, u1);
       if (old1) rawOldIds.push(old1);
     }
     if (dataUrls[1]) {
       newId2 = gen2;
-      const old2 = setLeaderPngSlotForDate(leader, "png2", targetDate, dataUrls[1], newId2);
+      const u2 = buildUniqueMediaFilename(files[1]?.name || "Frame2", `L${leader.number}_png2_${targetDate}`, "png");
+      const old2 = setLeaderPngSlotForDate(leader, "png2", targetDate, dataUrls[1], newId2, u2);
       if (old2) rawOldIds.push(old2);
     }
     leader.updatedAt = nowTs;
@@ -6449,12 +6712,14 @@ return result;
 async function renderCompositeBlob(leader, slotKey, chosenPoster, opts = {}) { const res = await renderCompositeExport(leader, slotKey, chosenPoster, opts);
 return res.blob;
 }
-function buildExportFilename(leader, slotKey, posterIdx, exp) {
+function buildExportFilename(leader, slotKey, posterIdx, exp) { const dKey = getContextTargetDate();
+const eff = getLeaderPngForDateStrict(leader, slotKey, dKey);
+const cleanPngBase = String(eff.name || slotKey).replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 22);
 const safeName = (leader.name || `Leader_${leader.number}`).replace(
 /[^a-z0-9]/gi, "_",);
 const modeTag = exp.scale === "hq" ? "HQ" : `${exp.scale}x`;
 const tag = `${modeTag}_${exp.height}p${exp.enhanced ? "_Enhanced" : ""}`;
-return `${safeName}_${getContextTargetDate()}_${slotKey}_p${posterIdx + 1}_${tag}.png`;
+return `${safeName}_${cleanPngBase || slotKey}_${dKey}_p${posterIdx + 1}_${tag}_${makeUniqueNameToken()}.png`;
 }
 async function downloadCompositeHD(leaderId, slotKey, specificPosterIdx = null, options = {},) { const leader = appState.leaders.find((l) => l.id === leaderId);
 if (!leader) return;
@@ -7789,7 +8054,7 @@ if (canUploadMediaWithApi(r.pngOverlayDataUrl, allowChunkMode) && (forceUploadAl
 seenUploadIds.add(ovId);
 }
 }
-const res = queueReelCompactItem(r, r.id, targetQueue, seenUploadIds, forceUploadAll, dateKey, { pngOverlayId: ovId, pngOverlayDataUrl: ovId ? "__ASSET_REF__" : r.pngOverlayDataUrl || null, uploadedAt: r.uploadedAt || Date.now(), }, allowChunkMode);
+const res = queueReelCompactItem(r, r.id, targetQueue, seenUploadIds, forceUploadAll, dateKey, { pngOverlayId: ovId, pngOverlayDataUrl: ovId ? "__ASSET_REF__" : r.pngOverlayDataUrl || null, pngOverlayName: r.pngOverlayName || "", uploadedAt: r.uploadedAt || Date.now(), }, allowChunkMode);
 if (res.handled) { if (res.dropped) droppedOversizedVideos += 1;
 return res.item;
 }
@@ -7821,11 +8086,13 @@ if (canUploadMediaWithApi(val, allowChunkMode)) { if ((forceUploadAll || !synced
 	outB[pk] = "__ASSET_REF__";
 	outB[idKey] = finalId;
 	outB[`${pk}Date`] = sb[`${pk}Date`] || dk;
+	if (sb[`${pk}Name`]) outB[`${pk}Name`] = sb[`${pk}Name`];
 	hasAny = true;
 } else { droppedOversizedVideos += 1; }
 } else if (val || aid) { outB[pk] = val || null;
 outB[idKey] = aid;
 outB[`${pk}Date`] = sb[`${pk}Date`] || dk;
+if (sb[`${pk}Name`]) outB[`${pk}Name`] = sb[`${pk}Name`];
 hasAny = true;
 }
 });
@@ -7868,12 +8135,14 @@ customShareLink: l.customShareLink || "",
 png1: l.png1,
 png1Id: l.png1Id,
 png1Date: l.png1Date || "",
+png1Name: l.png1Name || "",
 png2: l.png2,
 png2Id: l.png2Id,
 png2Date: l.png2Date || "",
+png2Name: l.png2Name || "",
 reel1Png: l.reel1Png || null,
 reel1PngId: l.reel1PngId || null,
-reel1PngDate: l.reel1PngDate || "", reel2Png: l.reel2Png || null, reel2PngId: l.reel2PngId || null, reel2PngDate: l.reel2PngDate || "", pngsByDate: compactPngsByDate, reelsByDate: compactReelsByDate, reel: l.reel1 || l.reel || null, reel1: l.reel1 || l.reel || null, reel2: l.reel2 || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: Number(l.deletedAt) || 0, updatedAt: l.updatedAt || 0, };
+reel1PngDate: l.reel1PngDate || "", reel1PngName: l.reel1PngName || "", reel2Png: l.reel2Png || null, reel2PngId: l.reel2PngId || null, reel2PngDate: l.reel2PngDate || "", reel2PngName: l.reel2PngName || "", pngsByDate: compactPngsByDate, reelsByDate: compactReelsByDate, reel: l.reel1 || l.reel || null, reel1: l.reel1 || l.reel || null, reel2: l.reel2 || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: Number(l.deletedAt) || 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 if (copy[pk] && isUploadableReelData(copy[pk])) {
 const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -7954,6 +8223,7 @@ if (!cur[pk] && fb && fb[pk] && (!fb[idKey] || !deletedSet.has(fb[idKey]))
 ) { cur[pk] = fb[pk];
 cur[idKey] = fb[idKey] || cur[idKey] || null;
 if (fb[`${pk}Date`]) cur[`${pk}Date`] = fb[`${pk}Date`];
+if (fb[`${pk}Name`] && !cur[`${pk}Name`]) cur[`${pk}Name`] = fb[`${pk}Name`];
 rescued = true;
 }
 });
@@ -9739,7 +10009,7 @@ if (!fullUrl) { showToast("Unable to download full original right now.", "error"
 return;
 }
 const blob = await resolveAssetBlob(item.id, fullUrl);
-if (blob) { triggerBlobDownload(blob, normalizeShareDownloadFilename(item, 0));
+if (blob) { triggerBlobDownload(blob, ensureUniqueDownloadFilename(normalizeShareDownloadFilename(item, 0), blob.type?.includes("png") ? "png" : "jpg"));
 }
 }
 function normalizeShareDownloadFilename(item, index = 0) { const prefix = String(index + 1).padStart(3, "0");
@@ -10074,8 +10344,8 @@ item.isAssetRef = false;
 if (!isLoadedAssetValue(item.pngOverlayDataUrl) && item.pngOverlayId) { const ovData = await fetchShareAssetWithRetry(shareId, item.pngOverlayId, 2);
 if (ovData) item.pngOverlayDataUrl = ovData;
 }
-const safeBase = String(item.name || "Reel").replace(/[^a-z0-9]/gi, "_");
-const outName = `OSCA_${quality === "normal" ? "Normal" : "HQ"}_${safeBase}_${activeShareState.dateKey || liveTodayStr}_4x5.mp4`;
+const safeBase = String(item.name || "Reel").replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 28);
+const outName = ensureUniqueDownloadFilename(`OSCA_${quality === "normal" ? "Normal" : "HQ"}_${safeBase}_${activeShareState.dateKey || liveTodayStr}`, "mp4");
 const statusEl = document.getElementById(`shared-reel-status-${item.id}`);
 await renderOrDownloadReelWithPng({ videoObj: item, pngData: item.pngOverlayDataUrl || "", pngId: item.pngOverlayId || null, quality: quality === "normal" ? "normal" : "hq", outName, statusEl, });
 }
@@ -10098,7 +10368,7 @@ const blob = await resolveAssetBlob(itemId, dataUrl);
 if (!blob) { showToast("फ़ाइल डिकोड नहीं हो सकी।", "error");
 return;
 }
-triggerBlobDownload(blob, normalizeShareDownloadFilename(item, Math.max(0, idx)));
+triggerBlobDownload(blob, ensureUniqueDownloadFilename(normalizeShareDownloadFilename(item, Math.max(0, idx)), blob.type?.includes("png") ? "png" : "jpg"));
 showToast("ओरिजिनल पोस्टर डाउनलोड हो गया!", "success");
 }
 const CRC32_TABLE = (() => { const table = new Uint32Array(256);
@@ -10229,6 +10499,8 @@ try { blob = await exportBrandedReelMp4Blob(getRenderSrc(dataUrl), getRenderSrc(
 } catch (_) { blob = await resolveAssetBlob(item.id, dataUrl);
 }
 } else { blob = await resolveAssetBlob(item.id, dataUrl);
+	if (blob && String(blob.type || item.type || "video/mp4").includes("mp4")) { blob = await convertFragmentedMp4ToClassicMp4(blob);
+	}
 }
 } else { blob = await resolveAssetBlob(item.id, dataUrl);
 }
@@ -10254,8 +10526,14 @@ return;
 }
 updateZipProgress(`ZIP फ़ाइल बन रही है (${completedCount} फ़ाइलें)...`);
 const orderedEntries = [];
+const usedZipNames = new Set();
 allItems.forEach((it) => { const fileObj = activeShareState.completedZipFiles.get(it.id);
-if (fileObj) orderedEntries.push(fileObj);
+if (fileObj) { let finalName = fileObj.name;
+	if (usedZipNames.has(finalName.toLowerCase())) { finalName = ensureUniqueDownloadFilename(finalName, finalName.endsWith(".mp4") ? "mp4" : "png");
+	}
+	usedZipNames.add(finalName.toLowerCase());
+	orderedEntries.push({ name: finalName, bytes: fileObj.bytes });
+}
 });
 const zipBlob = buildZipBlob(orderedEntries);
 const zipFilename = `OSCA_Selected_${activeShareState.dateKey || liveTodayStr}_${orderedEntries.length}_Files.zip`;
