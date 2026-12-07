@@ -96,7 +96,7 @@
         id="client-loading-status"
         class="font-display font-bold text-base sm:text-lg text-white"
       >
-        आज का पोस्टर और वीडियो लोड हो रहा है...
+        आज का पोस्टर लोड हो रहा है...
       </p>
       <p class="text-xs text-cyan-400 mt-1">
         OSCA INDIA — पॉलिटिकल सोशल मीडिया मैनेजर
@@ -272,11 +272,13 @@
               <p class="font-bold text-amber-300 flex items-center gap-1.5">
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <span
-                  >Google Drive Cloud Sync Update (Unlimited Photo &amp; Video Size)</span
+                  >Google Drive Cloud Sync Update (Unlimited Poster &amp; PNG
+                  Size)</span
                 >
               </p>
               <p class="text-[11px] text-amber-100/90 leading-relaxed">
-                आपका लाइव Google Apps Script पुराना है। बड़े फोटो/वीडियो बिना किसी साइज लिमिट के Google Drive पर सिंक करने के लिए नीचे
+                आपका लाइव Google Apps Script पुराना है। बड़े पोस्टर और PNG बिना
+                किसी साइज लिमिट के Google Drive पर सिंक करने के लिए नीचे
                 <strong>Copy Script Code (v5)</strong> दबाएं &rarr;
                 <strong>script.google.com</strong> पर पेस्ट करके
                 <strong
@@ -289,8 +291,8 @@
             <div class="flex items-center justify-between mb-2 gap-2">
               <span
                 class="font-bold text-slate-200 text-xs uppercase tracking-wider"
-                >Google Apps Script v5 Code (Unlimited Video Storage — No
-                Limit):</span
+                >Google Apps Script v5 Code (Unlimited Poster &amp; PNG Storage
+                — No Limit):</span
               >
               <button
                 type="button"
@@ -318,8 +320,8 @@
               <li>
                 Ensure <em>Execute as: Me</em> and
                 <em>Who has access: Anyone</em> &rarr; Supports
-                <strong>Unlimited Size MP4 Videos</strong> (no size cap) via
-                chunked Drive streaming.
+                <strong>Unlimited Size Posters &amp; PNGs</strong> (no size cap)
+                via chunked Drive streaming.
               </li>
             </ol>
             <textarea
@@ -488,7 +490,6 @@ function getAvailableDateCountsGAS(stateObj, deletedMap) {
   };
   if (stateObj) {
     countCollection(stateObj.postersByDate);
-    countCollection(stateObj.reelsByDate);
   }
   return counts;
 }
@@ -551,9 +552,6 @@ function nativeFileToAssetUrlGAS(folder, file, assetId) {
       return "__ASSET_REF__";
     }
   } catch (err) {}
-  if (mime.indexOf("video/") === 0 || /\.mp4$/i.test(file.getName())) {
-    return "https://drive.google.com/uc?export=download&id=" + file.getId();
-  }
   return "https://drive.google.com/thumbnail?id=" + file.getId() + "&sz=w1600";
 }
 
@@ -597,7 +595,6 @@ function scanAndRecoverStateFromDrive(folder) {
   try { stateObj = JSON.parse(raw) || {}; } catch (err) { stateObj = {}; }
 
   var postersByDate = stateObj.postersByDate || {};
-  var reelsByDate = stateObj.reelsByDate || {};
   var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
   var deletedIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds.slice(-1500) : [];
   var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
@@ -620,20 +617,6 @@ function scanAndRecoverStateFromDrive(folder) {
     else delete postersByDate[dk];
   }
 
-  var knownReelIds = {};
-  for (var rk in reelsByDate) {
-    var cleanReels = [];
-    var rArr = reelsByDate[rk] || [];
-    for (var ri = 0; ri < rArr.length; ri++) {
-      if (rArr[ri] && rArr[ri].id && !isDeletedId(rArr[ri].id)) {
-        cleanReels.push(rArr[ri]);
-        knownReelIds[rArr[ri].id] = true;
-      }
-    }
-    if (cleanReels.length > 0) reelsByDate[rk] = cleanReels;
-    else delete reelsByDate[rk];
-  }
-
   var knownLeaderAssets = {};
   for (var li = 0; li < leaders.length; li++) {
     var l = leaders[li];
@@ -641,15 +624,9 @@ function scanAndRecoverStateFromDrive(folder) {
     if (l.png1Id && isDeletedId(l.png1Id)) { l.png1 = null; l.png1Id = null; }
     if (l.png2Id && isDeletedId(l.png2Id)) { l.png2 = null; l.png2Id = null; }
     if (l.bill && l.bill.id && isDeletedId(l.bill.id)) { l.bill = null; }
-    if (l.reel && l.reel.id && isDeletedId(l.reel.id)) { l.reel = null; }
     if (l.png1Id) knownLeaderAssets[l.png1Id] = true;
     if (l.png2Id) knownLeaderAssets[l.png2Id] = true;
-    if (l.reel1PngId) knownLeaderAssets[l.reel1PngId] = true;
-    if (l.reel2PngId) knownLeaderAssets[l.reel2PngId] = true;
     if (l.bill && l.bill.id) knownLeaderAssets[l.bill.id] = true;
-    if (l.reel && l.reel.id) knownLeaderAssets[l.reel.id] = true;
-    if (l.reel1 && l.reel1.id) knownLeaderAssets[l.reel1.id] = true;
-    if (l.reel2 && l.reel2.id) knownLeaderAssets[l.reel2.id] = true;
   }
 
   function addPosterIfNew(dateKey, posterObj) {
@@ -658,14 +635,6 @@ function scanAndRecoverStateFromDrive(folder) {
     if (!postersByDate[dateKey]) postersByDate[dateKey] = [];
     postersByDate[dateKey].push(posterObj);
     knownPosterIds[posterObj.id] = true;
-  }
-
-  function addDateReelIfNew(dateKey, reelObj) {
-    if (!dateKey || !reelObj || !reelObj.id) return;
-    if (isDeletedId(reelObj.id) || knownReelIds[reelObj.id]) return;
-    if (!reelsByDate[dateKey]) reelsByDate[dateKey] = [];
-    reelsByDate[dateKey].push(reelObj);
-    knownReelIds[reelObj.id] = true;
   }
 
   var rootFiles = folder.getFiles();
@@ -685,7 +654,7 @@ function scanAndRecoverStateFromDrive(folder) {
       var assetId = assetIdFromFile;
       if (isDeletedId(assetId)) continue;
 
-      var lm = assetId.match(/^(png1|png2|bill|reel|reel1|reel2|reel1Png|reel2Png)_(?:leader_)?(.+?)(?:_(\d{4}-\d{2}-\d{2}))?(?:_(\d+))?$/);
+      var lm = assetId.match(/^(png1|png2|bill)_(?:leader_)?(.+?)(?:_(\d{4}-\d{2}-\d{2}))?(?:_(\d+))?$/);
       if (lm) {
         var slot = lm[1];
         var lidNum = parseInt(String(lm[2]).replace(/^leader_/i, ""), 10);
@@ -693,11 +662,11 @@ function scanAndRecoverStateFromDrive(folder) {
           var targetL = findOrCreateLeaderGAS(leaders, lidNum, "");
           var assetTs = lm[4] ? parseInt(lm[4], 10) : f.getLastUpdated().getTime();
           var assetDateStr = (lm[3] ? normalizeDateStrGAS(lm[3]) : "") || normalizeDateStrGAS(assetId) || dateFromTimestampGAS(assetTs);
-          var existingIdForSlot = slot === "png1" ? targetL.png1Id : slot === "png2" ? targetL.png2Id : slot === "reel1Png" ? targetL.reel1PngId : slot === "reel2Png" ? targetL.reel2PngId : null;
+          var existingIdForSlot = slot === "png1" ? targetL.png1Id : slot === "png2" ? targetL.png2Id : null;
           var existingMatchTs = existingIdForSlot && existingIdForSlot.match(/_(\d+)$/);
           var existingSlotTs = existingMatchTs ? parseInt(existingMatchTs[1], 10) : 0;
           if (!targetL.isDeleted) {
-            if (slot === "png1" || slot === "png2" || slot === "reel1Png" || slot === "reel2Png") {
+            if (slot === "png1" || slot === "png2") {
               if (!targetL.pngsByDate) targetL.pngsByDate = {};
               if (!targetL.pngsByDate[assetDateStr]) targetL.pngsByDate[assetDateStr] = {};
               var dayBucket = targetL.pngsByDate[assetDateStr];
@@ -709,24 +678,6 @@ function scanAndRecoverStateFromDrive(folder) {
                 dayBucket[slot + "Id"] = assetId;
                 dayBucket[slot + "Date"] = assetDateStr;
               }
-            } else if (slot === "reel" || slot === "reel1" || slot === "reel2") {
-              var normRk = slot === "reel2" ? "reel2" : "reel1";
-              if (!targetL.reelsByDate) targetL.reelsByDate = {};
-              if (!targetL.reelsByDate[assetDateStr]) targetL.reelsByDate[assetDateStr] = {};
-              var prevDayR = targetL.reelsByDate[assetDateStr][normRk];
-              var prevDayRTs = (prevDayR && prevDayR.uploadedAt) ? Number(prevDayR.uploadedAt) : 0;
-              if (!prevDayR || assetTs >= prevDayRTs) {
-                targetL.reelsByDate[assetDateStr][normRk] = {
-                  id: assetId,
-                  name: "Restored_" + normRk + "_4x5.mp4",
-                  type: "video/mp4",
-                  width: 1080,
-                  height: 1350,
-                  dateKey: assetDateStr,
-                  uploadedAt: assetTs,
-                  isAssetRef: true
-                };
-              }
             }
           }
           if (!targetL.isDeleted && (!knownLeaderAssets[assetId] || assetTs >= existingSlotTs)) {
@@ -734,30 +685,12 @@ function scanAndRecoverStateFromDrive(folder) {
               targetL.png1 = "__ASSET_REF__"; targetL.png1Id = assetId; targetL.png1Date = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
             } else if (slot === "png2" && (!targetL.png2 || (!existingIdForSlot || assetTs >= existingSlotTs))) {
               targetL.png2 = "__ASSET_REF__"; targetL.png2Id = assetId; targetL.png2Date = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
-            } else if (slot === "reel1Png" && (!targetL.reel1Png || (!existingIdForSlot || assetTs >= existingSlotTs))) {
-              targetL.reel1Png = "__ASSET_REF__"; targetL.reel1PngId = assetId; targetL.reel1PngDate = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
-            } else if (slot === "reel2Png" && (!targetL.reel2Png || (!existingIdForSlot || assetTs >= existingSlotTs))) {
-              targetL.reel2Png = "__ASSET_REF__"; targetL.reel2PngId = assetId; targetL.reel2PngDate = assetDateStr; if (!targetL.updatedAt || assetTs > targetL.updatedAt) targetL.updatedAt = assetTs;
             } else if (slot === "bill" && !targetL.bill) {
               targetL.bill = { id: assetId, name: "Restored Bill", type: "application/octet-stream", isAssetRef: true };
-            } else if ((slot === "reel" || slot === "reel1") && (!targetL.reel1 || assetTs >= (Number(targetL.reel1.uploadedAt) || 0))) {
-              targetL.reel1 = { id: assetId, name: "Restored_Reel1_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
-              targetL.reel = targetL.reel1;
-            } else if (slot === "reel2" && (!targetL.reel2 || assetTs >= (Number(targetL.reel2.uploadedAt) || 0))) {
-              targetL.reel2 = { id: assetId, name: "Restored_Reel2_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: assetDateStr, uploadedAt: assetTs, isAssetRef: true };
             }
           }
           knownLeaderAssets[assetId] = true;
         }
-        continue;
-      }
-
-      if (assetId.indexOf("date_reel_") === 0 && !knownReelIds[assetId]) {
-        var drm = assetId.match(/^date_reel_(\d{4}-\d{2}-\d{2})_(\d{10,13})/);
-        var rDate = (drm && drm[1]) || dateFromTimestampGAS(drm ? parseInt(drm[2], 10) : f.getDateCreated().getTime());
-        addDateReelIfNew(rDate, {
-          id: assetId, name: "Restored_Reel_4x5.mp4", type: "video/mp4", width: 1080, height: 1350, dateKey: rDate, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true
-        });
         continue;
       }
 
@@ -799,12 +732,6 @@ function scanAndRecoverStateFromDrive(folder) {
           }
         }
       }
-    } else if (mime.indexOf("video/") === 0 || /\.mp4$/i.test(fname)) {
-      var rDateFallback = fDate || dateFromTimestampGAS(f.getDateCreated().getTime());
-      var rvVal = nativeFileToAssetUrlGAS(folder, f, driveAid);
-      addDateReelIfNew(rDateFallback, rvVal === "__ASSET_REF__"
-        ? { id: driveAid, name: fname, type: mime || "video/mp4", width: 1080, height: 1350, dateKey: rDateFallback, uploadedAt: f.getDateCreated().getTime(), isAssetRef: true }
-        : { id: driveAid, name: fname, type: mime || "video/mp4", width: 1080, height: 1350, dateKey: rDateFallback, dataUrl: rvVal, uploadedAt: f.getDateCreated().getTime() });
     }
   }
 
@@ -828,11 +755,6 @@ function scanAndRecoverStateFromDrive(folder) {
           addPosterIfNew(folderDate, dVal === "__ASSET_REF__"
             ? { id: dAid, name: dfName, uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
             : { id: dAid, name: dfName, dataUrl: dVal, uploadedAt: df.getDateCreated().getTime() });
-        } else if ((dfMime.indexOf("video/") === 0 || /\.mp4$/i.test(dfName)) && !knownReelIds[dAid]) {
-          var drVal = nativeFileToAssetUrlGAS(folder, df, dAid);
-          addDateReelIfNew(folderDate, drVal === "__ASSET_REF__"
-            ? { id: dAid, name: dfName, type: dfMime || "video/mp4", width: 1080, height: 1350, dateKey: folderDate, uploadedAt: df.getDateCreated().getTime(), isAssetRef: true }
-            : { id: dAid, name: dfName, type: dfMime || "video/mp4", width: 1080, height: 1350, dateKey: folderDate, dataUrl: drVal, uploadedAt: df.getDateCreated().getTime() });
         }
       }
     } else {
@@ -855,14 +777,6 @@ function scanAndRecoverStateFromDrive(folder) {
                 : { id: lAid, name: lName, type: lMime, dataUrl: bVal };
               knownLeaderAssets[lAid] = true;
             }
-          } else if (lMime.indexOf("video/") === 0 || /\.mp4$/i.test(lName)) {
-            if (!folderLeader.reel) {
-              var rvLVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
-              folderLeader.reel = rvLVal === "__ASSET_REF__"
-                ? { id: lAid, name: lName, type: lMime || "video/mp4", width: 1080, height: 1350, dateKey: lDate, uploadedAt: lf.getDateCreated().getTime(), isAssetRef: true }
-                : { id: lAid, name: lName, type: lMime || "video/mp4", width: 1080, height: 1350, dateKey: lDate, dataUrl: rvLVal, uploadedAt: lf.getDateCreated().getTime() };
-              knownLeaderAssets[lAid] = true;
-            }
           } else if (lMime.indexOf("image/") === 0) {
             var imgVal = nativeFileToAssetUrlGAS(folder, lf, lAid);
             if (/(?:png2|frame\s*2|_2\b)/i.test(lName) && !folderLeader.png2) {
@@ -881,7 +795,6 @@ function scanAndRecoverStateFromDrive(folder) {
   var recovered = {
     apiVersion: OSCA_API_VERSION,
     postersByDate: postersByDate,
-    reelsByDate: reelsByDate,
     leaders: leaders,
     deletedAssetIds: deletedIds.slice(-1500),
     deletedLeaderIds: Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [],
@@ -922,15 +835,9 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     assetPrefixes.push("asset_png1_" + lnum + "_");
     assetPrefixes.push("asset_png2_" + lnum + "_");
     assetPrefixes.push("asset_bill_" + lnum + "_");
-    assetPrefixes.push("asset_reel_" + lnum + "_");
-    assetPrefixes.push("asset_reel1_" + lnum + "_");
-    assetPrefixes.push("asset_reel2_" + lnum + "_");
-    assetPrefixes.push("asset_reel1Png_" + lnum + "_");
-    assetPrefixes.push("asset_reel2Png_" + lnum + "_");
     assetPrefixes.push("asset_png1_leader_" + lnum + "_");
     assetPrefixes.push("asset_png2_leader_" + lnum + "_");
     assetPrefixes.push("asset_bill_leader_" + lnum + "_");
-    assetPrefixes.push("asset_reel_leader_" + lnum + "_");
   }
 
   var files = folder.getFiles();
@@ -1005,7 +912,6 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
       png1Id: null,
       png2: null,
       png2Id: null,
-      reel: null,
       bill: null,
       billMeta: null,
       isDeleted: true,
@@ -1022,7 +928,6 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
       if (leaders[i].png1Id && deletedAssetIds.indexOf(leaders[i].png1Id) === -1) deletedAssetIds.push(leaders[i].png1Id);
       if (leaders[i].png2Id && deletedAssetIds.indexOf(leaders[i].png2Id) === -1) deletedAssetIds.push(leaders[i].png2Id);
       if (leaders[i].bill && leaders[i].bill.id && deletedAssetIds.indexOf(leaders[i].bill.id) === -1) deletedAssetIds.push(leaders[i].bill.id);
-      if (leaders[i].reel && leaders[i].reel.id && deletedAssetIds.indexOf(leaders[i].reel.id) === -1) deletedAssetIds.push(leaders[i].reel.id);
       leaders[i] = makeDeletedLeaderEntry(lnum || leaders[i].id, parseInt(lnum, 10) || leaders[i].number);
       found = true;
     }
@@ -1114,29 +1019,13 @@ function deleteAssetsFromDriveAtomic(folder, rawIds) {
       else delete stateObj.postersByDate[dk];
     }
   }
-  if (stateObj.reelsByDate) {
-    for (var rk in stateObj.reelsByDate) {
-      var rlist = stateObj.reelsByDate[rk] || [];
-      var rfiltered = [];
-      for (var rp = 0; rp < rlist.length; rp++) {
-        if (rlist[rp] && rlist[rp].id && !idMap[rlist[rp].id]) rfiltered.push(rlist[rp]);
-      }
-      if (rfiltered.length > 0) stateObj.reelsByDate[rk] = rfiltered;
-      else delete stateObj.reelsByDate[rk];
-    }
-  }
   if (Array.isArray(stateObj.leaders)) {
     for (var li = 0; li < stateObj.leaders.length; li++) {
       var ld = stateObj.leaders[li];
       if (!ld) continue;
       if (ld.png1Id && idMap[ld.png1Id]) { ld.png1 = null; ld.png1Id = null; ld.updatedAt = Date.now(); }
       if (ld.png2Id && idMap[ld.png2Id]) { ld.png2 = null; ld.png2Id = null; ld.updatedAt = Date.now(); }
-      if (ld.reel1PngId && idMap[ld.reel1PngId]) { ld.reel1Png = null; ld.reel1PngId = null; ld.updatedAt = Date.now(); }
-      if (ld.reel2PngId && idMap[ld.reel2PngId]) { ld.reel2Png = null; ld.reel2PngId = null; ld.updatedAt = Date.now(); }
       if (ld.bill && ld.bill.id && idMap[ld.bill.id]) { ld.bill = null; ld.updatedAt = Date.now(); }
-      if (ld.reel && ld.reel.id && idMap[ld.reel.id]) { ld.reel = null; ld.updatedAt = Date.now(); }
-      if (ld.reel1 && ld.reel1.id && idMap[ld.reel1.id]) { ld.reel1 = null; ld.updatedAt = Date.now(); }
-      if (ld.reel2 && ld.reel2.id && idMap[ld.reel2.id]) { ld.reel2 = null; ld.updatedAt = Date.now(); }
     }
   }
   stateObj.savedAt = Date.now();
@@ -1188,7 +1077,7 @@ function doPost(e) {
       id: fAssetId,
       chunks: totalCh,
       totalLength: Number(data.totalLength) || 0,
-      mime: String(data.mime || "video/mp4"),
+      mime: String(data.mime || "image/png"),
       updatedAt: Date.now()
     };
     writeTextFile(folder, "asset_" + fAssetId + "_manifest.json", JSON.stringify(manifestObj));
@@ -1214,41 +1103,39 @@ function doPost(e) {
     }
     var safeItems = [];
     var hasPostersFlag = false;
-    var hasReelsFlag = false;
     for (var si = 0; si < data.items.length; si++) {
       var it = data.items[si];
       if (!it || !it.id) continue;
+      var iKind = String(it.kind || "poster");
+      if (iKind === "reel") continue;
       if (it.assetDataUrl) writeAssetFast(folder, it.id, it.assetDataUrl);
       if (it.thumbDataUrl) writeThumbFast(folder, it.id, it.thumbDataUrl);
       var itemOvId = it.pngOverlayId ? String(it.pngOverlayId) : "";
       if (itemOvId && it.pngOverlayDataUrl) {
         writeAssetFast(folder, itemOvId, it.pngOverlayDataUrl);
       }
-      var iKind = String(it.kind || "poster");
-      if (iKind === "reel") hasReelsFlag = true;
-      else hasPostersFlag = true;
+      hasPostersFlag = true;
       safeItems.push({
         id: String(it.id),
-        name: String(it.name || ((iKind === "reel" ? "Reel_" : "Photo_") + (si + 1) + (iKind === "reel" ? ".mp4" : ".png"))),
+        name: String(it.name || ("Photo_" + (si + 1) + ".png")),
         uploadedAt: Number(it.uploadedAt) || Date.now(),
         dateKey: String(it.dateKey || data.dateKey || ""),
-        kind: iKind,
+        kind: "poster",
         pngOverlayId: itemOvId || shareOvId || "",
         directUrl: (it.directUrl && String(it.directUrl).indexOf("https://") === 0) ? String(it.directUrl) : ""
       });
     }
     var shareDoc = {
       shareId: sId,
-      title: String(data.title || "Selected Media"),
+      title: String(data.title || "Selected Posters"),
       dateKey: String(data.dateKey || ""),
       createdAt: Number(data.createdAt) || Date.now(),
       pngOverlayId: shareOvId,
       hasPosters: hasPostersFlag,
-      hasReels: hasReelsFlag,
       items: safeItems
     };
     writeShareRecordFast(folder, shareDoc);
-    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, shareId: sId, totalCount: safeItems.length, hasPosters: hasPostersFlag, hasReels: hasReelsFlag });
+    return jsonOut({ status: "ok", apiVersion: OSCA_API_VERSION, shareId: sId, totalCount: safeItems.length, hasPosters: hasPostersFlag });
   }
   if (data.action === "deleteAssetsBatch" && Array.isArray(data.assetIds)) {
     var batchCount = deleteAssetsFromDriveAtomic(folder, data.assetIds);
@@ -1284,7 +1171,7 @@ function doGet(e) {
         chunked: true,
         totalChunks: gManifest.chunks,
         totalLength: gManifest.totalLength,
-        mime: gManifest.mime || "video/mp4"
+        mime: gManifest.mime || "image/png"
       });
     }
     return jsonOut({ id: gId, dataUrl: readAssetFast(folder, gId) });
@@ -1305,7 +1192,7 @@ function doGet(e) {
       if (!drvFile) {
         return jsonOut({ ok: false, error: "File is unavailable" });
       }
-      var drvMime = drvFile.getMimeType() || "video/mp4";
+      var drvMime = drvFile.getMimeType() || "image/png";
       var reqChunk = e.parameter.chunk !== undefined ? parseInt(e.parameter.chunk, 10) : -1;
       if (drvSize <= 40 * 1024 * 1024) {
         var drvBlob = drvFile.getBlob();
@@ -1366,26 +1253,27 @@ function doGet(e) {
     }
     var sOffset = Math.max(0, parseInt(e.parameter.offset || "0", 10) || 0);
     var sLimit = Math.min(30, Math.max(1, parseInt(e.parameter.limit || "12", 10) || 12));
-    var totalShared = shareDoc.items.length;
-    var sliceEnd = Math.min(totalShared, sOffset + sLimit);
-    var hasP = Boolean(shareDoc.hasPosters);
-    var hasR = Boolean(shareDoc.hasReels);
+    var posterItems = [];
     for (var ck = 0; ck < shareDoc.items.length; ck++) {
-      if (shareDoc.items[ck] && shareDoc.items[ck].kind === "reel") hasR = true;
-      else hasP = true;
+      if (shareDoc.items[ck] && shareDoc.items[ck].kind !== "reel") {
+        posterItems.push(shareDoc.items[ck]);
+      }
     }
+    var totalShared = posterItems.length;
+    var sliceEnd = Math.min(totalShared, sOffset + sLimit);
+    var hasP = totalShared > 0 || Boolean(shareDoc.hasPosters);
     var batchItems = [];
     for (var sb = sOffset; sb < sliceEnd; sb++) {
-      var sItem = shareDoc.items[sb];
+      var sItem = posterItems[sb];
       var sThumb = sItem.directUrl
         ? (sItem.directUrl.indexOf("drive.google.com/thumbnail?") !== -1 ? sItem.directUrl.replace(/sz=w\d+/i, "sz=w400") : sItem.directUrl)
-        : (sItem.kind === "reel" ? "" : readAssetThumbFast(folder, sItem.id));
+        : readAssetThumbFast(folder, sItem.id);
       batchItems.push({
         id: sItem.id,
         name: sItem.name,
         uploadedAt: sItem.uploadedAt || 0,
         dateKey: sItem.dateKey || shareDoc.dateKey || "",
-        kind: sItem.kind || "poster",
+        kind: "poster",
         pngOverlayId: sItem.pngOverlayId || shareDoc.pngOverlayId || "",
         thumbUrl: sThumb || "",
         thumbDataUrl: sThumb || ""
@@ -1400,7 +1288,6 @@ function doGet(e) {
       dateKey: shareDoc.dateKey || "",
       pngOverlayId: shareDoc.pngOverlayId || "",
       hasPosters: hasP,
-      hasReels: hasR,
       totalCount: totalShared,
       offset: sOffset,
       limit: sLimit,
@@ -1450,7 +1337,7 @@ function doGet(e) {
             chunked: true,
             totalChunks: saManifest.chunks,
             totalLength: saManifest.totalLength,
-            mime: saManifest.mime || "video/mp4"
+            mime: saManifest.mime || "image/png"
           });
         }
         resolvedData = readAssetFast(folder, saAssetId);
@@ -1517,32 +1404,6 @@ function doGet(e) {
         thumbDataUrl: pThumb || ""
       });
     }
-    var dateReelsRaw = (parsedDateState.reelsByDate && parsedDateState.reelsByDate[reqDateKey]) ? parsedDateState.reelsByDate[reqDateKey] : [];
-    var pageReels = [];
-    for (var dr = 0; dr < dateReelsRaw.length; dr++) {
-      var drItem = dateReelsRaw[dr];
-      if (!drItem || !drItem.id || dDelMap[drItem.id]) continue;
-      var drDate = drItem.dateKey ? normalizeDateStrGAS(drItem.dateKey) : normalizeDateStrGAS(drItem.id);
-      if (drDate && drDate !== reqDateKey) continue;
-      if (true) {
-        var rCopy = {
-          id: drItem.id,
-          name: drItem.name,
-          type: drItem.type || "video/mp4",
-          width: drItem.width || 1080,
-          height: drItem.height || 1350,
-          size: drItem.size || 0,
-          dateKey: reqDateKey,
-          uploadedAt: drItem.uploadedAt || 0,
-          pngOverlayId: drItem.pngOverlayId || null,
-          isAssetRef: true
-        };
-        if (drItem.pngOverlayId && !dDelMap[drItem.pngOverlayId]) {
-          rCopy.pngOverlayDataUrl = readAssetFast(folder, drItem.pngOverlayId) || "__ASSET_REF__";
-        }
-        pageReels.push(rCopy);
-      }
-    }
     return jsonOut({
       ok: true,
       apiVersion: OSCA_API_VERSION,
@@ -1553,7 +1414,6 @@ function doGet(e) {
       limit: dLimit,
       hasMore: pEnd < dateActivePosters.length,
       posters: pagePosters,
-      reels: pageReels,
       availableDates: getAvailableDateCountsGAS(parsedDateState, dDelMap),
       deletedAssetIds: dDelArr
     });
@@ -1624,8 +1484,6 @@ function doGet(e) {
           },
           todayPosters: [],
           todayPosterRefs: [],
-          todayReels: [],
-          todayReelRefs: [],
           totalTodayCount: 0,
           deletedAssetIds: [],
           deletedLeaderIds: []
@@ -1674,60 +1532,14 @@ function doGet(e) {
         var topRes = (topVal === "__ASSET_REF__" || (!topVal && topId)) ? (readAssetFast(folder, topId) || "__ASSET_REF__") : topVal;
         return { val: topRes, id: topId, date: topDate || dateKey || "" };
       };
-      var resolveLeaderReelObj = function(rObj, rk) {
-        var srcObj = rObj;
-        if (leader.reelsByDate && dateKey && leader.reelsByDate[dateKey]) {
-          srcObj = leader.reelsByDate[dateKey][rk] || null;
-        } else if (srcObj && dateKey) {
-          var rDate = extractAssetDateGAS(srcObj.id, srcObj.dateKey || "", srcObj.uploadedAt || 0);
-          if (!rDate || rDate !== dateKey) srcObj = null;
-        }
-        if (!srcObj || !srcObj.id || deletedIds.indexOf(srcObj.id) !== -1) return null;
-        if (firstOnly) {
-          return {
-            id: srcObj.id,
-            name: srcObj.name,
-            type: srcObj.type || "video/mp4",
-            width: srcObj.width || 1080,
-            height: srcObj.height || 1350,
-            size: srcObj.size || 0,
-            dateKey: srcObj.dateKey || dateKey || "",
-            uploadedAt: srcObj.uploadedAt || 0,
-            isAssetRef: true
-          };
-        }
-        var rUrl = srcObj.isAssetRef ? readAssetFast(folder, srcObj.id) : srcObj.dataUrl;
-        return {
-          id: srcObj.id,
-          name: srcObj.name,
-          type: srcObj.type || "video/mp4",
-          width: srcObj.width || 1080,
-          height: srcObj.height || 1350,
-          size: srcObj.size || 0,
-          dateKey: srcObj.dateKey || dateKey || "",
-          uploadedAt: srcObj.uploadedAt || 0,
-          dataUrl: rUrl || "",
-          isAssetRef: rUrl ? undefined : true
-        };
-      };
       var fPng1 = resolvePngForDateGAS("png1");
       var fPng2 = resolvePngForDateGAS("png2");
-      var fR1Png = resolvePngForDateGAS("reel1Png");
-      var fR2Png = resolvePngForDateGAS("reel2Png");
-      var outReel1 = resolveLeaderReelObj(leader.reel1 || leader.reel, "reel1");
-      var outReel2 = resolveLeaderReelObj(leader.reel2, "reel2");
       var scopedPngsByDate = {};
-      if (dateKey && (fPng1.val || fPng1.id || fPng2.val || fPng2.id || fR1Png.val || fR1Png.id || fR2Png.val || fR2Png.id)) {
+      if (dateKey && (fPng1.val || fPng1.id || fPng2.val || fPng2.id)) {
         scopedPngsByDate[dateKey] = {
           png1: fPng1.val, png1Id: fPng1.id, png1Date: fPng1.date,
-          png2: fPng2.val, png2Id: fPng2.id, png2Date: fPng2.date,
-          reel1Png: fR1Png.val, reel1PngId: fR1Png.id, reel1PngDate: fR1Png.date,
-          reel2Png: fR2Png.val, reel2PngId: fR2Png.id, reel2PngDate: fR2Png.date
+          png2: fPng2.val, png2Id: fPng2.id, png2Date: fPng2.date
         };
-      }
-      var scopedReelsByDate = {};
-      if (dateKey && (outReel1 || outReel2)) {
-        scopedReelsByDate[dateKey] = { reel1: outReel1, reel2: outReel2 };
       }
       outLeader = {
         id: leader.id, number: leader.number, name: leader.name, phone: "",
@@ -1740,16 +1552,7 @@ function doGet(e) {
         png1Date: fPng1.date || "",
         png2: fPng2.val || null,
         png2Date: fPng2.date || "",
-        reel1PngId: fR1Png.id || null, reel2PngId: fR2Png.id || null,
-        reel1Png: fR1Png.val || null,
-        reel1PngDate: fR1Png.date || "",
-        reel2Png: fR2Png.val || null,
-        reel2PngDate: fR2Png.date || "",
         pngsByDate: scopedPngsByDate,
-        reelsByDate: scopedReelsByDate,
-        reel: outReel1,
-        reel1: outReel1,
-        reel2: outReel2,
         bill: outBill,
         billMeta: leader.billMeta || null
       };
@@ -1782,46 +1585,6 @@ function doGet(e) {
         extraRef.thumbDataUrl = readAssetThumbFast(folder, extraRef.id) || "";
       }
     }
-    var reelDayList = (stateObj.reelsByDate && dateKey && stateObj.reelsByDate[dateKey]) ? stateObj.reelsByDate[dateKey] : [];
-    var activeReels = [];
-    for (var rd = 0; rd < reelDayList.length; rd++) {
-      var rawR = reelDayList[rd];
-      if (!rawR || deletedIds.indexOf(rawR.id) !== -1) continue;
-      var rawRDate = rawR.dateKey ? normalizeDateStrGAS(rawR.dateKey) : normalizeDateStrGAS(rawR.id);
-      if (rawRDate && rawRDate !== dateKey) continue;
-      if (true) {
-        activeReels.push({
-          id: rawR.id,
-          name: rawR.name,
-          type: rawR.type || "video/mp4",
-          width: rawR.width || 1080,
-          height: rawR.height || 1350,
-          dateKey: dateKey,
-          uploadedAt: rawR.uploadedAt,
-          pngOverlayId: rawR.pngOverlayId || null,
-          isAssetRef: true
-        });
-      }
-    }
-    var outReels = [];
-    var rLimit = firstOnly ? 0 : Math.min(12, activeReels.length);
-    for (var rp = 0; rp < rLimit; rp++) {
-      var rItem = activeReels[rp];
-      var rUrl = readAssetFast(folder, rItem.id);
-      var ovData = rItem.pngOverlayId ? readAssetFast(folder, rItem.pngOverlayId) : "";
-      outReels.push({
-        id: rItem.id,
-        name: rItem.name,
-        type: rItem.type || "video/mp4",
-        width: rItem.width || 1080,
-        height: rItem.height || 1350,
-        dateKey: rItem.dateKey || dateKey,
-        uploadedAt: rItem.uploadedAt,
-        pngOverlayId: rItem.pngOverlayId || null,
-        pngOverlayDataUrl: ovData || "",
-        dataUrl: rUrl || ""
-      });
-    }
     return jsonOut({
       fastBundle: true,
       apiVersion: OSCA_API_VERSION,
@@ -1829,8 +1592,6 @@ function doGet(e) {
       leader: outLeader,
       todayPosters: outPosters,
       todayPosterRefs: activeDay,
-      todayReels: outReels,
-      todayReelRefs: activeReels,
       totalTodayCount: activeDay.length,
       offset: pOffset,
       limit: pLimit,
@@ -1854,21 +1615,13 @@ function doGet(e) {
           });
         });
       }
-      if (parsed.reelsByDate) {
-        Object.keys(parsed.reelsByDate).forEach(function(dk) {
-          parsed.reelsByDate[dk] = (parsed.reelsByDate[dk] || []).map(function(r) {
-            if (!r) return r;
-            return { id: r.id, name: r.name, type: r.type || "video/mp4", width: r.width || 1080, height: r.height || 1350, dateKey: r.dateKey || dk, uploadedAt: r.uploadedAt, pngOverlayId: r.pngOverlayId || null, isAssetRef: true };
-          });
-        });
-      }
       if (parsed.leaders) {
         parsed.leaders = parsed.leaders.map(function(l) {
           if (!l) return l;
           var copy = {};
           for (var k in l) {
             if (!Object.prototype.hasOwnProperty.call(l, k)) continue;
-            if ((k === "png1" || k === "png2" || k === "reel1Png" || k === "reel2Png") && typeof l[k] === "string" && l[k].indexOf("data:") === 0) {
+            if ((k === "png1" || k === "png2") && typeof l[k] === "string" && l[k].indexOf("data:") === 0) {
               copy[k] = "__ASSET_REF__";
               if (!copy[k + "Id"]) copy[k + "Id"] = "leader_" + l.id + "_" + k;
             } else if (k === "pngsByDate" && l.pngsByDate && typeof l.pngsByDate === "object") {
@@ -1877,7 +1630,7 @@ function doGet(e) {
                 var sb = l.pngsByDate[dk];
                 if (!sb || typeof sb !== "object") return;
                 var sc = {};
-                ["png1", "png2", "reel1Png", "reel2Png"].forEach(function(pk) {
+                ["png1", "png2"].forEach(function(pk) {
                   var pVal = sb[pk];
                   if (typeof pVal === "string" && pVal.indexOf("data:") === 0) sc[pk] = "__ASSET_REF__";
                   else sc[pk] = pVal || null;
@@ -1887,29 +1640,7 @@ function doGet(e) {
                 pdOut[dk] = sc;
               });
               copy.pngsByDate = pdOut;
-            } else if (k === "reelsByDate" && l.reelsByDate && typeof l.reelsByDate === "object") {
-              var rdOut = {};
-              Object.keys(l.reelsByDate).forEach(function(dk) {
-                var rb = l.reelsByDate[dk];
-                if (!rb || typeof rb !== "object") return;
-                var rc = {};
-                ["reel1", "reel2"].forEach(function(rk) {
-                  var rv = rb[rk];
-                  if (rv && typeof rv === "object") {
-                    var mc = {};
-                    for (var mk2 in rv) {
-                      if (Object.prototype.hasOwnProperty.call(rv, mk2) && mk2 !== "dataUrl") mc[mk2] = rv[mk2];
-                    }
-                    if (rv.dataUrl || rv.isAssetRef) mc.isAssetRef = true;
-                    rc[rk] = mc;
-                  } else {
-                    rc[rk] = null;
-                  }
-                });
-                rdOut[dk] = rc;
-              });
-              copy.reelsByDate = rdOut;
-            } else if ((k === "bill" || k === "reel1" || k === "reel2" || k === "reel") && l[k] && typeof l[k] === "object") {
+            } else if (k === "bill" && l[k] && typeof l[k] === "object") {
               var mClone = {};
               for (var mk in l[k]) {
                 if (Object.prototype.hasOwnProperty.call(l[k], mk) && mk !== "dataUrl") mClone[mk] = l[k][mk];
@@ -1929,7 +1660,7 @@ function doGet(e) {
     parsed.apiVersion = OSCA_API_VERSION;
     return jsonOut(parsed);
   } catch (err) {
-    return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, reelsByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [] });
+    return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [] });
   }
 }</textarea
             >
@@ -1962,13 +1693,13 @@ function doGet(e) {
                 id="photo-share-modal-title"
                 class="font-bold text-white font-display"
               >
-                Selected Posters &amp; Reels Share Link
+                Selected Posters Share Link
               </h3>
               <p
                 id="photo-share-modal-subtitle"
                 class="text-xs text-cyan-300 font-semibold"
               >
-                Strictly selected posters &amp; reels only
+                Strictly selected posters only
               </p>
             </div>
           </div>
@@ -1990,46 +1721,9 @@ function doGet(e) {
           <input
             id="photo-share-title-input"
             type="text"
-            placeholder="e.g. Rally Selected Photos &amp; Reels"
+            placeholder="e.g. Rally Selected Photos"
             class="w-full px-3 py-2 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-xl text-xs text-white outline-none"
           />
-        </div>
-
-        <div
-          class="mb-3 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
-        >
-          <div class="min-w-0">
-            <p class="text-[11px] font-bold text-emerald-300">
-              Attach PNG Frame to Shared Reels (Optional)
-            </p>
-            <p
-              id="photo-share-overlay-status"
-              class="text-[10px] text-slate-400 truncate"
-            >
-              No extra share-level PNG overlay selected
-            </p>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <label
-              class="app-tap cursor-pointer px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold"
-            >
-              <i class="fa-solid fa-image mr-1 text-emerald-400"></i> Upload PNG
-              <input
-                type="file"
-                accept="image/*"
-                class="hidden"
-                onchange="onPhotoShareOverlaySelected(event)"
-              />
-            </label>
-            <button
-              type="button"
-              id="photo-share-overlay-clear-btn"
-              onclick="clearPhotoShareOverlay()"
-              class="hidden px-2 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 text-white text-[11px] font-bold"
-            >
-              Clear
-            </button>
-          </div>
         </div>
 
         <div class="mb-4">
@@ -2600,32 +2294,18 @@ function doGet(e) {
                 class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs font-semibold text-cyan-300 outline-none"
               >
                 <option
-                  value="Political Social Media Daily Poster & Reel Monthly Package"
+                  value="Political Social Media Daily Poster Monthly Package"
                 >
-                  Political Social Media Daily Poster &amp; Reel Monthly Package
+                  Political Social Media Daily Poster Monthly Package
                 </option>
                 <option value="Political Social Media & Daily Poster Package">
                   Political Social Media &amp; Daily Poster Package
                 </option>
-                <option
-                  value="Political Social Media & Daily Reel Monthly Package"
-                >
-                  Political Social Media &amp; Daily Reel Monthly Package
-                </option>
                 <option value="Poster Only Monthly Package">
                   Poster Only Monthly Package (Only Posters)
                 </option>
-                <option value="Reel Only Monthly Package">
-                  Reel Only Monthly Package (Only Reels)
-                </option>
-                <option value="Single Poster & Reel Package">
-                  Single Poster &amp; Reel Package (Poster + Reel Together)
-                </option>
                 <option value="Single Poster">
                   Single Poster (Only 1 Poster)
-                </option>
-                <option value="Single Reel">
-                  Single Reel (Only 1 MP4 Reel)
                 </option>
                 <option value="__custom__">
                   Custom Package (Type Manually Below)
@@ -2641,7 +2321,7 @@ function doGet(e) {
                 id="bill-cust-service"
                 type="text"
                 required
-                placeholder="Political Social Media Daily Poster & Reel Monthly Package"
+                placeholder="Political Social Media Daily Poster Monthly Package"
                 class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
               />
             </div>
@@ -2653,7 +2333,7 @@ function doGet(e) {
               <textarea
                 id="bill-cust-desc"
                 rows="2"
-                placeholder="Daily 4:5 poster updates, political reels, dual PNG frame branding & WhatsApp delivery support..."
+                placeholder="Daily 4:5 poster updates, dual PNG frame branding & WhatsApp delivery support..."
                 class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none resize-y"
               ></textarea>
             </div>
@@ -3074,21 +2754,6 @@ function doGet(e) {
                   onchange="handleDatePosterUpload(event)"
                 />
               </label>
-
-              <label
-                id="upload-date-reels-btn"
-                class="cursor-pointer inline-flex flex-1 sm:flex-initial items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-bold whitespace-nowrap transition shrink-0"
-              >
-                <i class="fa-solid fa-film"></i>
-                <span>Upload 4:5 MP4 Reel(s)</span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/quicktime,video/*"
-                  multiple
-                  class="hidden"
-                  onchange="handleDateReelUpload(event)"
-                />
-              </label>
             </div>
           </div>
 
@@ -3159,28 +2824,6 @@ function doGet(e) {
               Load More Photos
             </button>
           </div>
-
-          <div
-            id="date-reels-wrapper"
-            class="hidden pt-3 border-t border-slate-800/80 space-y-2.5"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span
-                class="text-xs font-bold text-cyan-300 flex items-center gap-1.5"
-              >
-                <i class="fa-solid fa-clapperboard"></i> Daily 4:5 MP4 Reels for
-                Selected Date
-              </span>
-              <span
-                id="date-reels-count"
-                class="text-[11px] font-bold text-slate-400"
-              ></span>
-            </div>
-            <div
-              id="date-reels-container"
-              class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"
-            ></div>
-          </div>
         </div>
 
         <!-- SAVED POSTERS & PNG LIBRARY OVERVIEW (Filtered by Current / Selected Date + Delete Controls) -->
@@ -3203,8 +2846,8 @@ function doGet(e) {
                   Saved Posters &amp; PNG Library
                 </h3>
                 <p id="library-subtitle" class="text-[11px] text-slate-400">
-                  Showing all saved photos, posters, MP4 reels &amp; PNGs
-                  strictly for selected date
+                  Showing all saved photos, posters &amp; PNGs strictly for
+                  selected date
                 </p>
               </div>
             </div>
@@ -3213,7 +2856,7 @@ function doGet(e) {
                 id="library-summary-badge"
                 class="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs font-bold text-cyan-300"
               >
-                0 Posters • 0 Reels • 0 PNGs
+                0 Posters • 0 PNGs
               </span>
               <button
                 id="lib-delete-date-btn"
@@ -3281,14 +2924,6 @@ function doGet(e) {
               </button>
               <button
                 type="button"
-                data-lib-cat="reels"
-                onclick="setLibraryTypeFilter('reels')"
-                class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
-              >
-                MP4 Reels
-              </button>
-              <button
-                type="button"
                 data-lib-cat="pngs"
                 onclick="setLibraryTypeFilter('pngs')"
                 class="lib-cat-btn app-tap px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold transition"
@@ -3340,7 +2975,7 @@ function doGet(e) {
               >
             </h2>
             <p id="leaders-dir-subtitle" class="text-xs text-slate-400 mt-0.5">
-              Upload leader PNGs, MP4 reels &amp; share daily links.
+              Upload leader PNGs &amp; share daily poster links.
             </p>
           </div>
 
@@ -3519,7 +3154,7 @@ function doGet(e) {
         </h2>
         <p class="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
           इस लीडर का डेटा, PNG फ्रेम और पोस्टर लिंक एडमिन द्वारा हटा दिए गए हैं।
-          इस लिंक पर अभी कोई पोस्टर या वीडियो उपलब्ध नहीं है।
+          इस लिंक पर अभी कोई पोस्टर उपलब्ध नहीं है।
         </p>
         <div class="pt-2">
           <a
@@ -3560,8 +3195,8 @@ function doGet(e) {
             id="client-lock-date-subtitle"
             class="text-xs sm:text-sm text-slate-400 mt-1"
           >
-            आज के पोस्टर और MP4 वीडियो देखने व डाउनलोड करने के लिए अपना पर्सनल
-            पासवर्ड दर्ज करें।
+            आज के पोस्टर देखने व डाउनलोड करने के लिए अपना पर्सनल पासवर्ड दर्ज
+            करें।
           </p>
         </div>
 
@@ -3608,17 +3243,14 @@ function doGet(e) {
             class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
           >
             <i class="fa-solid fa-unlock-keyhole"></i>
-            <span>आज के पोस्टर और वीडियो खोलें</span>
+            <span>आज के पोस्टर खोलें</span>
           </button>
         </form>
 
         <div
           class="mt-5 pt-4 border-t border-slate-800 text-center text-[11px] text-slate-400 space-y-1.5"
         >
-          <p>
-            पासवर्ड सत्यापन के बाद केवल आज की तारीख के पोस्टर और MP4 वीडियो ही
-            खुलते हैं।
-          </p>
+          <p>पासवर्ड सत्यापन के बाद केवल आज की तारीख के पोस्टर ही खुलते हैं।</p>
           <a
             href="https://wa.me/917321066208?text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87%20OSCA%20INDIA%2C%20%E0%A4%AE%E0%A5%81%E0%A4%9D%E0%A5%87%20%E0%A4%B2%E0%A5%80%E0%A4%A1%E0%A4%B0%20%E0%A4%AA%E0%A5%8B%E0%A4%B0%E0%A5%8D%E0%A4%9F%E0%A4%B2%20%E0%A4%AA%E0%A4%BE%E0%A4%B8%E0%A4%B5%E0%A4%B0%E0%A5%8D%E0%A4%A1%20%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%B8%E0%A4%B9%E0%A4%BE%E0%A4%AF%E0%A4%A4%E0%A4%BE%20%E0%A4%9A%E0%A4%BE%E0%A4%B9%E0%A4%BF%E0%A4%8F%E0%A5%A4"
             target="_blank"
@@ -3699,7 +3331,7 @@ function doGet(e) {
 
           <!-- Compact Content Status Strip (Hindi) -->
           <div
-            class="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-3 gap-2"
+            class="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-2 gap-2"
           >
             <a
               href="#client-all-today-section"
@@ -3711,20 +3343,6 @@ function doGet(e) {
               <p
                 id="client-stat-posters"
                 class="text-xs sm:text-sm font-extrabold text-cyan-300"
-              >
-                0 तैयार
-              </p>
-            </a>
-            <a
-              href="#client-reel-section"
-              class="rounded-lg bg-slate-900/80 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 px-2.5 py-2 transition block"
-            >
-              <p class="text-[9px] font-bold tracking-wider text-slate-400">
-                MP4 रील्स / वीडियो
-              </p>
-              <p
-                id="client-stat-videos"
-                class="text-xs sm:text-sm font-extrabold text-emerald-300"
               >
                 0 तैयार
               </p>
@@ -3846,83 +3464,6 @@ function doGet(e) {
             </button>
           </div>
         </div>
-
-        <!-- Leader MP4 Reels & Daily Poster Videos (Shown when Reels exist) -->
-        <div
-          id="client-reel-section"
-          class="hidden glass-card rounded-2xl shadow-xl border border-cyan-500/30 p-4 sm:p-5 space-y-4"
-        >
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <div
-                class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center text-base shrink-0"
-              >
-                <i class="fa-solid fa-film"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p
-                    class="font-display font-bold text-sm sm:text-base text-white"
-                  >
-                    आज के 4:5 MP4 वीडियो और रील्स
-                  </p>
-                  <span
-                    class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold uppercase"
-                  >
-                    4:5 HD MP4 तैयार
-                  </span>
-                </div>
-                <p
-                  id="client-reel-meta"
-                  class="text-xs text-slate-300 truncate mt-0.5"
-                >
-                  आज की तारीख के MP4 वीडियो और रील्स (PNG फ्रेम सहित) चलाएं व
-                  डाउनलोड करें
-                </p>
-              </div>
-            </div>
-            <div
-              id="client-reel-download-both-btn"
-              class="w-full sm:w-auto flex items-center gap-2 shrink-0"
-            >
-              <button
-                type="button"
-                onclick="downloadBothClientReelsNormal()"
-                class="app-tap w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
-              >
-                <i class="fa-solid fa-download"></i>
-                <span>दोनों वीडियो डाउनलोड करें (PNG सहित)</span>
-              </button>
-            </div>
-          </div>
-          <div
-            id="client-reels-container"
-            class="grid grid-cols-1 sm:grid-cols-2 gap-5"
-          ></div>
-          <div
-            id="client-daily-videos-block"
-            class="hidden pt-3 border-t border-slate-800/80 space-y-3"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span
-                class="text-xs font-bold text-cyan-300 flex items-center gap-1.5"
-              >
-                <i class="fa-solid fa-clapperboard"></i> आज के अपलोड किए गए
-                पोस्टर वीडियो (PNG सहित)
-              </span>
-              <span
-                id="client-daily-videos-count"
-                class="text-[11px] font-bold text-slate-400"
-              ></span>
-            </div>
-            <div
-              id="client-daily-videos-container"
-              class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-            ></div>
-          </div>
-        </div>
       </div>
 
       <!-- OSCA INDIA Studio Details (Hindi User View) -->
@@ -3972,7 +3513,7 @@ function doGet(e) {
             </p>
             <p class="text-[11px] text-slate-400 leading-relaxed">
               © Osca India. सर्वाधिकार सुरक्षित। यह पोर्टल लिंक केवल अधिकृत लीडर
-              द्वारा दैनिक पोस्टर व रील्स डाउनलोड करने के लिए जारी किया गया है।
+              द्वारा दैनिक पोस्टर डाउनलोड करने के लिए जारी किया गया है।
             </p>
           </div>
           <div
@@ -4082,7 +3623,7 @@ function doGet(e) {
     </main>
 
     <!-- =====================================================================
-       SHARED SELECTED POSTERS & REELS GALLERY VIEW (?share=... • HINDI ONLY)
+       SHARED SELECTED POSTERS GALLERY VIEW (?share=... • HINDI ONLY)
   ====================================================================== -->
     <main
       id="shared-photos-view"
@@ -4127,7 +3668,7 @@ function doGet(e) {
                 id="share-view-title"
                 class="font-display font-extrabold text-lg sm:text-xl text-white truncate"
               >
-                चयनित पोस्टर और रील्स
+                चयनित पोस्टर गैलरी
               </h2>
             </div>
 
@@ -4151,36 +3692,6 @@ function doGet(e) {
                 <span>सभी डाउनलोड करें (ZIP)</span>
               </button>
             </div>
-          </div>
-
-          <div
-            id="shared-kind-filter-bar"
-            class="hidden flex flex-wrap items-center gap-1.5 pt-1"
-          >
-            <button
-              type="button"
-              onclick="setSharedGalleryFilterKind('all')"
-              data-share-kind-btn="all"
-              class="app-tap px-3 py-1 rounded-lg bg-cyan-500 text-slate-950 text-xs font-extrabold transition"
-            >
-              सभी
-            </button>
-            <button
-              type="button"
-              onclick="setSharedGalleryFilterKind('poster')"
-              data-share-kind-btn="poster"
-              class="app-tap px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition"
-            >
-              केवल पोस्टर
-            </button>
-            <button
-              type="button"
-              onclick="setSharedGalleryFilterKind('reel')"
-              data-share-kind-btn="reel"
-              class="app-tap px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition"
-            >
-              केवल MP4 रील्स
-            </button>
           </div>
 
           <div class="space-y-1.5">
@@ -4287,8 +3798,7 @@ function doGet(e) {
             </div>
             <p class="text-xs text-slate-400 leading-relaxed">
               India's premier graphic design &amp; digital campaign studio for
-              daily political posters, viral reels, high-CTR thumbnails &amp;
-              brand growth.
+              daily political posters, high-CTR thumbnails &amp; brand growth.
             </p>
             <div class="flex flex-wrap items-center gap-2">
               <a
@@ -4495,6 +4005,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.15" charset="UTF-8"></script>
+    <script src="app.js?v=3.16" charset="UTF-8"></script>
   </body>
 </html>

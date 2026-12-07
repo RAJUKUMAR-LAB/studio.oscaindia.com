@@ -29,7 +29,7 @@
     {
       "name": "Leader View (Current Day)",
       "short_name": "Leader View",
-      "description": "View & download today's Posters, MP4 Reels & Official Bill PDFs (Read-Only)",
+      "description": "View & download today's Posters, PNG Frames & Official Bill PDFs (Read-Only)",
       "url": "./?view=leaders",
       "icons": [
         {

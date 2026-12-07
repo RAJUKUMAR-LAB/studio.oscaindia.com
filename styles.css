@@ -55,8 +55,7 @@ body {
   color: #f1f5f9;
 }
 
-img,
-video {
+img {
   max-width: 100%;
 }
 
