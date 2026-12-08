@@ -46,7 +46,7 @@
     <script src="route-guard.js?v=3.10" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.10" />
+    <link rel="stylesheet" href="styles.css?v=3.11" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
@@ -137,7 +137,7 @@
         >
           Are you sure you want to proceed?
         </p>
-        <div class="flex items-center justify-end gap-3">
+        <div class="flex flex-wrap items-center justify-end gap-2.5">
           <button
             id="confirm-cancel-btn"
             class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition"
@@ -149,6 +149,12 @@
             class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-500 transition shadow-sm"
           >
             Yes, Proceed
+          </button>
+          <button
+            id="confirm-alt-btn"
+            class="hidden px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-700 hover:bg-rose-600 transition shadow-sm"
+          >
+            Permanent Delete
           </button>
         </div>
       </div>
@@ -331,6 +337,94 @@
               class="w-full font-mono text-xs bg-slate-900 text-emerald-300 p-3 rounded-xl border border-slate-700 focus:outline-none"
             >
 var OSCA_API_VERSION = 5;
+var LEADER_LINK_CIPHER_KEY_GAS = "OSCA_INDIA_E2_LINK_AEAD_KEY_2026_V2";
+var B64U_ALPHABET_GAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+function bytesToBase64UrlGAS(bytes) {
+  var out = "";
+  var i = 0;
+  while (i < bytes.length) {
+    var b0 = bytes[i++] & 0xff;
+    var has1 = i < bytes.length;
+    var b1 = has1 ? (bytes[i++] & 0xff) : 0;
+    var has2 = i < bytes.length;
+    var b2 = has2 ? (bytes[i++] & 0xff) : 0;
+    var trip = (b0 << 16) | (b1 << 8) | b2;
+    out += B64U_ALPHABET_GAS.charAt((trip >> 18) & 63);
+    out += B64U_ALPHABET_GAS.charAt((trip >> 12) & 63);
+    if (has1) out += B64U_ALPHABET_GAS.charAt((trip >> 6) & 63);
+    if (has2) out += B64U_ALPHABET_GAS.charAt(trip & 63);
+  }
+  return out;
+}
+
+function base64UrlToBytesGAS(str) {
+  var s = String(str || "");
+  if (!s || !/^[A-Za-z0-9_-]+$/.test(s) || (s.length % 4) === 1) return null;
+  var out = [];
+  var i = 0;
+  while (i < s.length) {
+    var c0 = B64U_ALPHABET_GAS.indexOf(s.charAt(i++));
+    var c1 = B64U_ALPHABET_GAS.indexOf(s.charAt(i++));
+    var has2 = i < s.length;
+    var c2 = has2 ? B64U_ALPHABET_GAS.indexOf(s.charAt(i++)) : 0;
+    var has3 = i < s.length;
+    var c3 = has3 ? B64U_ALPHABET_GAS.indexOf(s.charAt(i++)) : 0;
+    if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return null;
+    var trip = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    out.push((trip >> 16) & 0xff);
+    if (has2) out.push((trip >> 8) & 0xff);
+    if (has3) out.push(trip & 0xff);
+  }
+  return out;
+}
+
+function sha256RawBytesGAS(inputStr) {
+  var raw = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(inputStr || ""),
+    Utilities.Charset.UTF_8
+  );
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    out.push(raw[i] < 0 ? raw[i] + 256 : raw[i]);
+  }
+  return out;
+}
+
+function decryptEncryptedLeaderTokenGAS(rawToken) {
+  var tok = String(rawToken || "").trim();
+  if (!/^E2[A-Za-z0-9_-]{30,128}$/.test(tok)) return null;
+  var salt = tok.slice(2, 10);
+  var macGot = tok.slice(10, 26);
+  var cipherB64 = tok.slice(26);
+  var fullMacBytes = sha256RawBytesGAS(LEADER_LINK_CIPHER_KEY_GAS + "|mac|" + salt + "|" + cipherB64);
+  var expectedMac = bytesToBase64UrlGAS(fullMacBytes.slice(0, 12));
+  if (macGot.length !== expectedMac.length) return null;
+  var diff = 0;
+  for (var k = 0; k < macGot.length; k++) {
+    diff |= macGot.charCodeAt(k) ^ expectedMac.charCodeAt(k);
+  }
+  if (diff !== 0) return null;
+  var cipherBytes = base64UrlToBytesGAS(cipherB64);
+  if (!cipherBytes || cipherBytes.length < 16) return null;
+  var plainStr = "";
+  var blockIdx = -1;
+  var blockBytes = null;
+  for (var i = 0; i < cipherBytes.length; i++) {
+    var bi = Math.floor(i / 32);
+    if (bi !== blockIdx) {
+      blockIdx = bi;
+      blockBytes = sha256RawBytesGAS(LEADER_LINK_CIPHER_KEY_GAS + "|enc|" + salt + "|" + bi);
+    }
+    plainStr += String.fromCharCode((cipherBytes[i] ^ blockBytes[i % 32]) & 0xff);
+  }
+  var parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{12,64})$/);
+  if (!parsed) return null;
+  var num = parseInt(parsed[1], 10);
+  if (!num || num < 1) return null;
+  return { id: String(num), number: num, secret: parsed[2], token: tok };
+}
 
 function getOscaFolder() {
   var props = PropertiesService.getScriptProperties();
@@ -598,6 +692,7 @@ function scanAndRecoverStateFromDrive(folder) {
   var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
   var deletedIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds.slice(-1500) : [];
   var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+  var purgedLeaderIds = Array.isArray(stateObj.purgedLeaderIds) ? stateObj.purgedLeaderIds : [];
 
   var isDeletedId = function(id) {
     return Boolean(id && deletedIds.indexOf(id) !== -1);
@@ -658,7 +753,7 @@ function scanAndRecoverStateFromDrive(folder) {
       if (lm) {
         var slot = lm[1];
         var lidNum = parseInt(String(lm[2]).replace(/^leader_/i, ""), 10);
-        if (lidNum >= 1 && deletedLeaderIds.indexOf(String(lidNum)) === -1) {
+        if (lidNum >= 1 && deletedLeaderIds.indexOf(String(lidNum)) === -1 && purgedLeaderIds.indexOf(String(lidNum)) === -1) {
           var targetL = findOrCreateLeaderGAS(leaders, lidNum, "");
           var assetTs = lm[4] ? parseInt(lm[4], 10) : f.getLastUpdated().getTime();
           var assetDateStr = (lm[3] ? normalizeDateStrGAS(lm[3]) : "") || normalizeDateStrGAS(assetId) || dateFromTimestampGAS(assetTs);
@@ -798,6 +893,7 @@ function scanAndRecoverStateFromDrive(folder) {
     leaders: leaders,
     deletedAssetIds: deletedIds.slice(-1500),
     deletedLeaderIds: Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [],
+    purgedLeaderIds: purgedLeaderIds.slice(-500),
     savedAt: Date.now()
   };
   var outStr = JSON.stringify(recovered);
@@ -830,6 +926,32 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     if (explicitIds[x]) trashedIds[explicitIds[x]] = true;
   }
 
+  // Read state first so any PNG/bill assetIds still on the stored leader record are also trashed
+  var rawState = readTextFile(folder, "osca_state.json") || "{}";
+  var stateObj = {};
+  try { stateObj = JSON.parse(rawState) || {}; } catch (err) { stateObj = {}; }
+  var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
+  var deletedAssetIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
+  var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+  var purgedLeaderIds = Array.isArray(stateObj.purgedLeaderIds) ? stateObj.purgedLeaderIds : [];
+  var removeSlotPermanent = Boolean(data.removeSlot);
+
+  for (var si = 0; si < leaders.length; si++) {
+    var sNum = String(parseInt(String(leaders[si].number || leaders[si].id || "").replace(/^leader_/i, ""), 10) || "");
+    if (sNum === lnum || String(leaders[si].id) === lid) {
+      if (leaders[si].png1Id) trashedIds[leaders[si].png1Id] = true;
+      if (leaders[si].png2Id) trashedIds[leaders[si].png2Id] = true;
+      if (leaders[si].bill && leaders[si].bill.id) trashedIds[leaders[si].bill.id] = true;
+      if (leaders[si].pngsByDate && typeof leaders[si].pngsByDate === "object") {
+        for (var sdk in leaders[si].pngsByDate) {
+          var sdb = leaders[si].pngsByDate[sdk];
+          if (sdb && sdb.png1Id) trashedIds[sdb.png1Id] = true;
+          if (sdb && sdb.png2Id) trashedIds[sdb.png2Id] = true;
+        }
+      }
+    }
+  }
+
   var assetPrefixes = [];
   if (lnum) {
     assetPrefixes.push("asset_png1_" + lnum + "_");
@@ -838,6 +960,12 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     assetPrefixes.push("asset_png1_leader_" + lnum + "_");
     assetPrefixes.push("asset_png2_leader_" + lnum + "_");
     assetPrefixes.push("asset_bill_leader_" + lnum + "_");
+    assetPrefixes.push("chunk_png1_" + lnum + "_");
+    assetPrefixes.push("chunk_png2_" + lnum + "_");
+    assetPrefixes.push("chunk_png1_leader_" + lnum + "_");
+    assetPrefixes.push("chunk_png2_leader_" + lnum + "_");
+    assetPrefixes.push("thumb_png1_" + lnum + "_");
+    assetPrefixes.push("thumb_png2_" + lnum + "_");
   }
 
   var files = folder.getFiles();
@@ -847,19 +975,30 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     if (fn === "osca_state.json") continue;
 
     var shouldTrash = false;
-    if (fn.indexOf("asset_") === 0 && fn.slice(-4) === ".txt") {
+    if (fn.indexOf("asset_") === 0 && fn.slice(-14) === "_manifest.json") {
+      var maid = fn.slice(6, -14);
+      if (trashedIds[maid]) shouldTrash = true;
+    } else if (fn.indexOf("asset_") === 0 && fn.slice(-4) === ".txt") {
       var aid = fn.slice(6, -4);
       if (trashedIds[aid]) shouldTrash = true;
-      for (var p = 0; p < assetPrefixes.length && !shouldTrash; p++) {
-        if (fn.indexOf(assetPrefixes[p]) === 0) {
+    } else if (fn.indexOf("thumb_") === 0 && fn.slice(-4) === ".txt") {
+      var taid = fn.slice(6, -4);
+      if (trashedIds[taid]) shouldTrash = true;
+    } else if (fn.indexOf("chunk_") === 0 && fn.slice(-4) === ".txt") {
+      for (var tidKey in trashedIds) {
+        if (fn.indexOf("chunk_" + tidKey + "_") === 0) {
           shouldTrash = true;
-          trashedIds[aid] = true;
+          break;
         }
+      }
+    }
+    for (var p = 0; p < assetPrefixes.length && !shouldTrash; p++) {
+      if (fn.indexOf(assetPrefixes[p]) === 0) {
+        shouldTrash = true;
       }
     }
     if (shouldTrash) {
       f.setTrashed(true);
-      clearCacheKeyChunks("ast_" + fn.slice(6, -4));
     }
   }
 
@@ -883,19 +1022,15 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
     }
   }
 
-  // Atomically update osca_state.json so all other leaders & posters stay untouched
-  var rawState = readTextFile(folder, "osca_state.json") || "{}";
-  var stateObj = {};
-  try { stateObj = JSON.parse(rawState) || {}; } catch (err) { stateObj = {}; }
-  var leaders = Array.isArray(stateObj.leaders) ? stateObj.leaders : [];
-  var deletedAssetIds = Array.isArray(stateObj.deletedAssetIds) ? stateObj.deletedAssetIds : [];
-  var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
-
   for (var tid in trashedIds) {
     if (deletedAssetIds.indexOf(tid) === -1) deletedAssetIds.push(tid);
+    clearCacheKeyChunks("ast_" + tid);
   }
   if (lnum && deletedLeaderIds.indexOf(lnum) === -1) {
     deletedLeaderIds.push(lnum);
+  }
+  if (removeSlotPermanent && lnum && purgedLeaderIds.indexOf(lnum) === -1) {
+    purgedLeaderIds.push(lnum);
   }
 
   var makeDeletedLeaderEntry = function(idStr, numInt) {
@@ -922,24 +1057,36 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
 
   var nowTs = Date.now();
   var found = false;
-  for (var i = 0; i < leaders.length; i++) {
+  for (var i = leaders.length - 1; i >= 0; i--) {
     var curNum = String(parseInt(String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, ""), 10) || "");
     if (curNum === lnum || String(leaders[i].id) === lid) {
       if (leaders[i].png1Id && deletedAssetIds.indexOf(leaders[i].png1Id) === -1) deletedAssetIds.push(leaders[i].png1Id);
       if (leaders[i].png2Id && deletedAssetIds.indexOf(leaders[i].png2Id) === -1) deletedAssetIds.push(leaders[i].png2Id);
       if (leaders[i].bill && leaders[i].bill.id && deletedAssetIds.indexOf(leaders[i].bill.id) === -1) deletedAssetIds.push(leaders[i].bill.id);
-      leaders[i] = makeDeletedLeaderEntry(lnum || leaders[i].id, parseInt(lnum, 10) || leaders[i].number);
+      if (leaders[i].pngsByDate && typeof leaders[i].pngsByDate === "object") {
+        for (var pdk in leaders[i].pngsByDate) {
+          var sb = leaders[i].pngsByDate[pdk];
+          if (sb && sb.png1Id && deletedAssetIds.indexOf(sb.png1Id) === -1) deletedAssetIds.push(sb.png1Id);
+          if (sb && sb.png2Id && deletedAssetIds.indexOf(sb.png2Id) === -1) deletedAssetIds.push(sb.png2Id);
+        }
+      }
+      if (removeSlotPermanent) {
+        leaders.splice(i, 1);
+      } else {
+        leaders[i] = makeDeletedLeaderEntry(lnum || leaders[i].id, parseInt(lnum, 10) || leaders[i].number);
+      }
       found = true;
     }
   }
-  if (!found && lnum) {
+  if (!removeSlotPermanent && !found && lnum) {
     leaders.push(makeDeletedLeaderEntry(lnum, parseInt(lnum, 10)));
   }
 
   stateObj.apiVersion = OSCA_API_VERSION;
   stateObj.leaders = leaders;
   stateObj.deletedAssetIds = deletedAssetIds.slice(-1500);
-  stateObj.deletedLeaderIds = deletedLeaderIds.slice(-500);
+  stateObj.deletedLeaderIds = deletedLeaderIds.slice(-1000);
+  stateObj.purgedLeaderIds = purgedLeaderIds.slice(-1000);
   stateObj.savedAt = nowTs;
 
   var updatedStr = JSON.stringify(stateObj);
@@ -1041,7 +1188,11 @@ function doPost(e) {
   var data = JSON.parse(e.postData.contents);
   if (data.action === "deleteLeaderCompletely") {
     var count = deleteLeaderCompletelyFromDrive(folder, data);
-    return jsonOut({ status: "leader_deleted", trashedAssets: count });
+    return jsonOut({
+      status: data.removeSlot ? "leader_permanently_removed" : "leader_deleted",
+      trashedAssets: count,
+      removeSlot: Boolean(data.removeSlot)
+    });
   }
   if (data.action === "saveBatch") {
     var assets = data.assets || [];
@@ -1421,30 +1572,45 @@ function doGet(e) {
   if (action === "scanDriveFolders") {
     return jsonOut(scanAndRecoverStateFromDrive(folder));
   }
-  if (action === "getLeaderFast" && e.parameter.id) {
+  if (action === "getLeaderFast" && (e.parameter.token || e.parameter.id)) {
     var rawFast = readStateJsonFast(folder);
     var stateObj = {};
     try { stateObj = JSON.parse(rawFast || "{}") || {}; } catch (err) { stateObj = {}; }
     if (!stateObj.postersByDate && (!stateObj.leaders || stateObj.leaders.length === 0)) {
       stateObj = scanAndRecoverStateFromDrive(folder);
     }
-    var reqId = String(e.parameter.id).replace(/^leader_/i, "");
-    var reqSlug = reqId.toLowerCase().trim();
+    var rawTokenParam = String(e.parameter.token || e.parameter.id || "").trim();
+    var decodedTok = decryptEncryptedLeaderTokenGAS(rawTokenParam);
+    if (!decodedTok) {
+      return jsonOut({
+        fastBundle: true,
+        apiVersion: OSCA_API_VERSION,
+        leaderInvalidToken: true,
+        leaderDeleted: false,
+        leader: null,
+        todayPosters: [],
+        todayPosterRefs: [],
+        totalTodayCount: 0,
+        deletedAssetIds: [],
+        deletedLeaderIds: []
+      });
+    }
+    var reqId = String(decodedTok.id);
     var dateKey = e.parameter.date || "";
     var firstOnly = e.parameter.firstOnly === "1";
     var leaders = stateObj.leaders || [];
     var deletedLeaderIds = Array.isArray(stateObj.deletedLeaderIds) ? stateObj.deletedLeaderIds : [];
+    var purgedLeaderIds = Array.isArray(stateObj.purgedLeaderIds) ? stateObj.purgedLeaderIds : [];
     var deletedIds = stateObj.deletedAssetIds || [];
     var leader = null;
     for (var i = 0; i < leaders.length; i++) {
       var lNum = String(leaders[i].number || leaders[i].id || "").replace(/^leader_/i, "");
-      var lSlug = String(leaders[i].name || "").toLowerCase().trim().replace(/[\s_]+/g, "-").replace(/[^a-z0-9\u0900-\u097F-]+/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
-      if (String(leaders[i].id) === reqId || lNum === reqId || (reqSlug && lSlug === reqSlug)) {
+      if (String(leaders[i].id) === reqId || lNum === reqId) {
         leader = leaders[i];
         break;
       }
     }
-    if ((leader && leader.isDeleted) || deletedLeaderIds.indexOf(reqId) !== -1) {
+    if ((leader && leader.isDeleted) || deletedLeaderIds.indexOf(reqId) !== -1 || purgedLeaderIds.indexOf(reqId) !== -1) {
       return jsonOut({
         fastBundle: true,
         apiVersion: OSCA_API_VERSION,
@@ -1455,10 +1621,24 @@ function doGet(e) {
         todayPosterRefs: [],
         totalTodayCount: 0,
         deletedAssetIds: deletedIds,
-        deletedLeaderIds: deletedLeaderIds
+        deletedLeaderIds: deletedLeaderIds,
+        purgedLeaderIds: purgedLeaderIds
       });
     }
-    if (!leader && leaders.length > 0 && !/^\d+$/.test(reqId)) leader = leaders[0];
+    if (!leader || !leader.shareSecret || String(leader.shareSecret) !== String(decodedTok.secret)) {
+      return jsonOut({
+        fastBundle: true,
+        apiVersion: OSCA_API_VERSION,
+        leaderInvalidToken: true,
+        leaderDeleted: false,
+        leader: null,
+        todayPosters: [],
+        todayPosterRefs: [],
+        totalTodayCount: 0,
+        deletedAssetIds: [],
+        deletedLeaderIds: []
+      });
+    }
     var outLeader = null;
     if (leader) {
       var pwHash = leader.portalPasswordHash || "";
@@ -1480,6 +1660,8 @@ function doGet(e) {
             phone: "",
             hasPassword: true,
             portalPasswordHash: pwHash,
+            shareSecret: leader.shareSecret,
+            shareSalt: leader.shareSalt || "",
             updatedAt: leader.updatedAt || 0
           },
           todayPosters: [],
@@ -1546,6 +1728,8 @@ function doGet(e) {
         address: leader.address || "",
         hasPassword: Boolean(pwHash),
         portalPasswordHash: pwHash,
+        shareSecret: leader.shareSecret,
+        shareSalt: leader.shareSalt || "",
         customShareLink: "", updatedAt: leader.updatedAt || 0,
         png1Id: fPng1.id || null, png2Id: fPng2.id || null,
         png1: fPng1.val || null,
@@ -1660,7 +1844,7 @@ function doGet(e) {
     parsed.apiVersion = OSCA_API_VERSION;
     return jsonOut(parsed);
   } catch (err) {
-    return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [] });
+    return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [] });
   }
 }</textarea
             >
@@ -1808,7 +1992,15 @@ function doGet(e) {
             quality...
           </div>
         </div>
-        <div class="flex items-center justify-end gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button
+            id="photo-lightbox-edit-btn"
+            type="button"
+            onclick="editCurrentLightboxPoster()"
+            class="hidden app-tap px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white text-xs font-extrabold flex items-center gap-1.5"
+          >
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Edit in Studio
+          </button>
           <button
             id="photo-lightbox-download-btn"
             type="button"
@@ -1875,18 +2067,29 @@ function doGet(e) {
           </div>
         </div>
 
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
           <label
             for="share-link-input"
             class="block text-xs font-semibold text-slate-300 uppercase tracking-wider"
-            >Leader's Permanent Daily Link (Editable)</label
+            >Leader's Encrypted Daily Link (Unguessable)</label
           >
-          <button
-            onclick="resetCustomShareLink()"
-            class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline"
-          >
-            <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Default Link
-          </button>
+          <div class="flex items-center gap-3">
+            <button
+              type="button"
+              onclick="rotateLeaderShareLink()"
+              title="Generate a brand new encrypted link &amp; invalidate old shared links for this leader"
+              class="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline"
+            >
+              <i class="fa-solid fa-shield-halved mr-0.5"></i> New Encrypted Link
+            </button>
+            <button
+              type="button"
+              onclick="resetCustomShareLink()"
+              class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline"
+            >
+              <i class="fa-solid fa-rotate-left mr-0.5"></i> Reset Default Link
+            </button>
+          </div>
         </div>
         <div class="flex flex-col sm:flex-row gap-2 mb-4">
           <input
@@ -2754,6 +2957,17 @@ function doGet(e) {
                   onchange="handleDatePosterUpload(event)"
                 />
               </label>
+
+              <button
+                id="create-date-poster-btn"
+                type="button"
+                onclick="openNewPosterStudio()"
+                title="Design a new 4:5 Poster or edit photo inside Admin Studio"
+                class="admin-edit-btn app-tap inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 whitespace-nowrap transition shrink-0"
+              >
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>Create Poster</span>
+              </button>
             </div>
           </div>
 
@@ -3134,6 +3348,41 @@ function doGet(e) {
       id="client-view"
       class="hidden max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-4 space-y-6"
     >
+      <!-- Invalid / Tampered / Unencrypted Leader Link Screen -->
+      <div
+        id="client-invalid-link-banner"
+        class="hidden glass-card rounded-3xl shadow-2xl border border-amber-500/40 p-6 sm:p-10 text-center space-y-4"
+      >
+        <div
+          class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center text-3xl shadow-sm"
+        >
+          <i class="fa-solid fa-shield-halved"></i>
+        </div>
+        <span
+          class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold uppercase tracking-wider"
+        >
+          सुरक्षा लॉक • अमान्य या पुराना लिंक
+        </span>
+        <h2 class="font-display font-extrabold text-xl sm:text-2xl text-white">
+          यह लीडर लिंक अमान्य है या एन्क्रिप्टेड नहीं है
+        </h2>
+        <p class="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+          सुरक्षा कारणों से केवल एडमिन द्वारा जारी एन्क्रिप्टेड लीडर लिंक ही खुल
+          सकता है। नाम या नंबर बदलकर किसी अन्य लीडर का सेक्शन नहीं खोला जा सकता।
+        </p>
+        <div class="pt-2">
+          <a
+            href="https://wa.me/917321066208?text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87%20OSCA%20INDIA%2C%20%E0%A4%AE%E0%A5%81%E0%A4%9D%E0%A5%87%20%E0%A4%85%E0%A4%AA%E0%A4%A8%E0%A4%BE%20%E0%A4%A8%E0%A4%AF%E0%A4%BE%20%E0%A4%B8%E0%A5%81%E0%A4%B0%E0%A4%95%E0%A5%8D%E0%A4%B7%E0%A4%BF%E0%A4%A4%20(Encrypted)%20%E0%A4%B2%E0%A5%80%E0%A4%A1%E0%A4%B0%20%E0%A4%B2%E0%A4%BF%E0%A4%82%E0%A4%95%20%E0%A4%9A%E0%A4%BE%E0%A4%B9%E0%A4%BF%E0%A4%8F%E0%A5%A4"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow transition"
+          >
+            <i class="fa-brands fa-whatsapp text-lg"></i> नए सुरक्षित लिंक के
+            लिए WhatsApp करें: 7321066208
+          </a>
+        </div>
+      </div>
+
       <!-- Deleted / Disabled Leader Link Screen (Hindi User View) -->
       <div
         id="client-deleted-banner"
@@ -3263,7 +3512,7 @@ function doGet(e) {
         </div>
       </div>
 
-      <div id="client-active-content" class="space-y-5">
+      <div id="client-active-content" class="hidden space-y-5">
         <!-- Compact Leader Header (Hindi User View) -->
         <div
           class="glass-card rounded-2xl shadow-lg border border-cyan-500/20 p-4 sm:p-5"
@@ -3275,7 +3524,7 @@ function doGet(e) {
                   id="client-slot-badge"
                   class="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-extrabold"
                 >
-                  #1
+                  --
                 </span>
                 <span
                   id="client-security-pill"
@@ -4003,8 +4252,1540 @@ function doGet(e) {
     </nav>
 
     <!-- =====================================================================
+       ADMIN-ONLY PRO STUDIO EDITOR MODAL (Poster & Transparent PNG Editor)
+  ====================================================================== -->
+    <div
+      id="studio-editor-modal"
+      class="fixed inset-0 z-[60] hidden flex-col bg-[#070a12]/98 backdrop-blur-md text-slate-100 select-none"
+    >
+      <!-- Top Studio Header: Clean Responsive 2-Tier Bar -->
+      <div
+        class="bg-[#0a0f1c] border-b border-slate-800 shrink-0 safe-top"
+      >
+        <div
+          class="px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <div
+              class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center font-extrabold shrink-0 shadow-sm text-xs sm:text-sm"
+            >
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </div>
+            <div class="min-w-0">
+              <h3
+                id="se-mode-title"
+                class="font-display font-extrabold text-xs sm:text-sm text-white truncate"
+              >
+                OSCA Studio Editor
+              </h3>
+              <p
+                id="se-mode-sub"
+                class="text-[10px] sm:text-[11px] text-cyan-300 truncate"
+              >
+                Admin Only • Poster &amp; PNG Studio
+              </p>
+            </div>
+            <!-- Frame 1 / Frame 2 Quick Slot Toggle (PNG Mode) -->
+            <div
+              id="se-slot-switch"
+              class="hidden inline-flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5 shrink-0 ml-1"
+            >
+              <button
+                id="se-slot-btn-png1"
+                type="button"
+                onclick="switchStudioLeaderSlot('png1')"
+                class="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold transition"
+              >
+                Frame 1
+              </button>
+              <button
+                id="se-slot-btn-png2"
+                type="button"
+                onclick="switchStudioLeaderSlot('png2')"
+                class="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold transition"
+              >
+                Frame 2
+              </button>
+            </div>
+          </div>
+
+          <!-- Primary Export / Save / Close Actions (Always Fits Any Phone) -->
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onclick="downloadStudioCanvasPng(false)"
+              title="Download Edited PNG"
+              class="app-tap px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold flex items-center gap-1"
+            >
+              <i class="fa-solid fa-download text-cyan-400"></i>
+              <span class="hidden md:inline">Download</span>
+            </button>
+            <button
+              id="se-save-copy-btn"
+              type="button"
+              onclick="saveStudioEditedResult(true)"
+              title="Save Copy / Mirror Other Frame"
+              class="hidden sm:flex app-tap px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold items-center gap-1"
+            >
+              <i class="fa-solid fa-copy"></i>
+              <span id="se-save-copy-label">Save Copy</span>
+            </button>
+            <button
+              id="se-save-primary-btn"
+              type="button"
+              onclick="saveStudioEditedResult(false)"
+              class="app-tap px-2.5 sm:px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 shadow-sm"
+            >
+              <i class="fa-solid fa-floppy-disk"></i>
+              <span id="se-save-primary-label">Save</span>
+            </button>
+            <button
+              type="button"
+              onclick="closeStudioEditor()"
+              title="Close Studio Editor"
+              class="app-tap w-8 h-8 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white flex items-center justify-center"
+            >
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Secondary Horizontally Scrollable Quick Tools Strip (Zero Multi-Row Bloat on Phones) -->
+        <div
+          class="px-2.5 sm:px-3 py-1 bg-slate-950/80 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        >
+          <select
+            id="se-canvas-size"
+            onchange="changeStudioCanvasSize(this.value)"
+            title="Canvas Size Preset"
+            class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 text-[11px] font-bold outline-none focus:border-cyan-400 shrink-0"
+          >
+            <option value="1080x1350">4:5 (1080×1350)</option>
+            <option value="1080x1080">1:1 (1080×1080)</option>
+            <option value="1080x1920">9:16 (1080×1920)</option>
+            <option value="1920x1080">16:9 (1920×1080)</option>
+          </select>
+
+          <button
+            id="se-undo-btn"
+            type="button"
+            onclick="studioUndo()"
+            title="Undo (Ctrl+Z)"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-xs font-bold shrink-0"
+          >
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+          <button
+            id="se-redo-btn"
+            type="button"
+            onclick="studioRedo()"
+            title="Redo (Ctrl+Y)"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-xs font-bold shrink-0"
+          >
+            <i class="fa-solid fa-rotate-right"></i>
+          </button>
+
+          <div
+            id="se-underlay-wrap"
+            class="hidden flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-slate-900 border border-emerald-500/35 shrink-0"
+          >
+            <button
+              id="se-underlay-toggle-btn"
+              type="button"
+              onclick="toggleStudioPosterUnderlay()"
+              class="text-[11px] font-bold text-emerald-300 px-1.5 py-0.5 rounded hover:bg-slate-800 whitespace-nowrap"
+            >
+              Poster Preview
+            </button>
+            <button
+              type="button"
+              onclick="stepStudioPosterUnderlay(-1)"
+              title="Previous Today Poster"
+              class="text-[10px] text-slate-300 hover:text-cyan-300 px-1"
+            >
+              <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            <button
+              type="button"
+              onclick="stepStudioPosterUnderlay(1)"
+              title="Next Today Poster"
+              class="text-[10px] text-slate-300 hover:text-cyan-300 px-1"
+            >
+              <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+
+          <button
+            id="se-grid-btn"
+            type="button"
+            onclick="toggleStudioGrid()"
+            title="Toggle Alignment Grid"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-border-all mr-1 text-cyan-400"></i>Grid
+          </button>
+
+          <button
+            id="se-compare-btn"
+            type="button"
+            onpointerdown="setStudioCompareHold(true)"
+            onpointerup="setStudioCompareHold(false)"
+            onpointerleave="setStudioCompareHold(false)"
+            onpointercancel="setStudioCompareHold(false)"
+            title="Hold to View Original Before Edits"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-eye mr-1"></i>Original
+          </button>
+
+          <div
+            class="flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] shrink-0"
+          >
+            <button
+              type="button"
+              onclick="adjustStudioZoom(-0.15)"
+              title="Zoom Out"
+              class="px-1.5 text-slate-300 hover:text-cyan-300 font-bold"
+            >
+              -
+            </button>
+            <span id="se-zoom-label" class="font-mono text-cyan-300 min-w-[34px] text-center"
+              >Fit</span
+            >
+            <button
+              type="button"
+              onclick="adjustStudioZoom(0.15)"
+              title="Zoom In"
+              class="px-1.5 text-slate-300 hover:text-cyan-300 font-bold"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onclick="adjustStudioZoom(0)"
+              class="px-1 text-[10px] text-slate-400 hover:text-white"
+            >
+              Fit
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onclick="resetStudioEdits()"
+            title="Reset All Edits to Original"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-arrows-rotate mr-1"></i>Reset
+          </button>
+
+          <button
+            type="button"
+            onclick="saveStudioEditedResult(true)"
+            class="sm:hidden app-tap px-2 py-1 rounded-lg bg-sky-600 text-white text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-copy mr-1"></i>Copy
+          </button>
+
+          <button
+            id="se-toggle-tools-btn"
+            type="button"
+            onclick="toggleStudioToolsDrawer()"
+            class="lg:hidden ml-auto app-tap px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-chevron-down mr-1"></i>Tools
+          </button>
+        </div>
+      </div>
+
+      <!-- Studio Body: Device-Adaptive Canvas Workspace + Tools Inspector -->
+      <div class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <!-- Interactive Canvas Viewport -->
+        <div
+          id="se-viewport"
+          class="flex-1 relative min-h-0 overflow-auto flex flex-col items-center justify-center p-2 sm:p-4 lg:p-5 bg-[#050810]"
+        >
+          <!-- Selected Layer Floating Quick Bar -->
+          <div
+            id="se-floating-bar"
+            class="hidden mb-2 px-2.5 py-1 rounded-xl bg-slate-900/95 border border-cyan-500/40 shadow-lg flex flex-wrap items-center gap-1.5 text-[11px] z-20"
+          >
+            <span id="se-sel-badge" class="font-bold text-cyan-300 px-1.5"
+              >Layer</span
+            >
+            <button
+              type="button"
+              onclick="moveSelectedStudioLayer(1)"
+              title="Bring Forward"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
+            >
+              <i class="fa-solid fa-arrow-up"></i>
+            </button>
+            <button
+              type="button"
+              onclick="moveSelectedStudioLayer(-1)"
+              title="Send Backward"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
+            >
+              <i class="fa-solid fa-arrow-down"></i>
+            </button>
+            <button
+              type="button"
+              onclick="centerSelectedStudioLayer()"
+              title="Center Horizontally"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold"
+            >
+              Center
+            </button>
+            <button
+              type="button"
+              onclick="duplicateSelectedStudioLayer()"
+              title="Duplicate Layer"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold"
+            >
+              <i class="fa-solid fa-clone"></i>
+            </button>
+            <button
+              type="button"
+              onclick="deleteSelectedStudioLayer()"
+              title="Delete Layer"
+              class="px-2 py-0.5 rounded bg-red-600/80 hover:bg-red-500 text-white font-bold"
+            >
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+
+          <div
+            id="se-stage-shell"
+            class="relative studio-checkerboard rounded-lg shadow-2xl border border-slate-700/80 overflow-hidden flex items-center justify-center shrink-0"
+            style="width: 340px; height: 425px"
+          >
+            <canvas
+              id="studio-editor-canvas"
+              class="studio-touch-canvas block w-full h-full"
+            ></canvas>
+          </div>
+
+          <!-- Crop Confirm Floating Pills -->
+          <div
+            id="se-crop-bar"
+            class="hidden mt-2 px-3 py-1.5 rounded-xl bg-slate-900/95 border border-amber-400/50 shadow-lg flex flex-wrap items-center gap-2 text-xs z-20"
+          >
+            <span class="font-bold text-amber-300"
+              ><i class="fa-solid fa-crop-simple mr-1"></i>Drag handles to
+              crop</span
+            >
+            <button
+              type="button"
+              onclick="applyStudioCrop()"
+              class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold"
+            >
+              Apply Crop
+            </button>
+            <button
+              type="button"
+              onclick="cancelStudioCrop()"
+              class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div
+            id="se-canvas-info"
+            class="mt-2 text-[11px] font-mono text-slate-400 text-center"
+          >
+            1080 × 1350 px
+          </div>
+        </div>
+
+        <!-- Right/Bottom Tool Inspector Sidebar -->
+        <aside
+          id="se-inspector-aside"
+          class="w-full lg:w-[375px] xl:w-[405px] bg-[#0a0f1c] border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[40dvh] sm:h-[42dvh] min-h-[200px] lg:h-full lg:max-h-none safe-bottom shrink-0 transition-all"
+        >
+          <!-- Tool Category Tabs -->
+          <div
+            class="grid grid-cols-5 border-b border-slate-800 bg-slate-950/70 shrink-0"
+          >
+            <button
+              id="se-tab-btn-adjust"
+              type="button"
+              onclick="switchStudioTab('adjust')"
+              class="se-tab-btn py-2 px-1 flex flex-col items-center gap-0.5 text-[10px] font-bold border-b-2 border-cyan-400 text-cyan-300 bg-slate-900/80"
+            >
+              <i class="fa-solid fa-sliders text-xs"></i>
+              <span>Adjust</span>
+            </button>
+            <button
+              id="se-tab-btn-transform"
+              type="button"
+              onclick="switchStudioTab('transform')"
+              class="se-tab-btn py-2 px-1 flex flex-col items-center gap-0.5 text-[10px] font-bold border-b-2 border-transparent text-slate-400 hover:text-white"
+            >
+              <i class="fa-solid fa-crop-simple text-xs"></i>
+              <span>Crop &amp; BG</span>
+            </button>
+            <button
+              id="se-tab-btn-text"
+              type="button"
+              onclick="switchStudioTab('text')"
+              class="se-tab-btn py-2 px-1 flex flex-col items-center gap-0.5 text-[10px] font-bold border-b-2 border-transparent text-slate-400 hover:text-white"
+            >
+              <i class="fa-solid fa-font text-xs"></i>
+              <span>Text</span>
+            </button>
+            <button
+              id="se-tab-btn-elements"
+              type="button"
+              onclick="switchStudioTab('elements')"
+              class="se-tab-btn py-2 px-1 flex flex-col items-center gap-0.5 text-[10px] font-bold border-b-2 border-transparent text-slate-400 hover:text-white"
+            >
+              <i class="fa-solid fa-layer-group text-xs"></i>
+              <span>Elements</span>
+            </button>
+            <button
+              id="se-tab-btn-brush"
+              type="button"
+              onclick="switchStudioTab('brush')"
+              class="se-tab-btn py-2 px-1 flex flex-col items-center gap-0.5 text-[10px] font-bold border-b-2 border-transparent text-slate-400 hover:text-white"
+            >
+              <i class="fa-solid fa-paintbrush text-xs"></i>
+              <span>Draw/Erase</span>
+            </button>
+          </div>
+
+          <!-- Scrollable Panel Body -->
+          <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+            <!-- TAB 1: ADJUST & FILTERS -->
+            <div id="se-panel-adjust" class="se-tab-panel space-y-3.5">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span
+                    class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300"
+                    >Quick Color Presets</span
+                  >
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('original')"
+                    class="text-[10px] font-bold text-cyan-400 hover:underline"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('auto')"
+                    class="px-1.5 py-2 rounded-lg bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 text-cyan-200 hover:border-cyan-300"
+                  >
+                    Auto HD
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('vivid')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400"
+                  >
+                    Vivid
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('saffron')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-400"
+                  >
+                    Warm
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('royal')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 hover:border-sky-400"
+                  >
+                    Royal
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('pop')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-purple-300 hover:border-purple-400"
+                  >
+                    Studio Pop
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('punch')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-emerald-300 hover:border-emerald-400"
+                  >
+                    Crisp
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('bw')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:border-white"
+                  >
+                    B&amp;W
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioPreset('original')"
+                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white"
+                  >
+                    Original
+                  </button>
+                </div>
+              </div>
+
+              <div class="space-y-2.5 pt-2 border-t border-slate-800">
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Brightness</span>
+                    <span id="se-val-brightness" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-brightness"
+                    type="range"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Contrast</span>
+                    <span id="se-val-contrast" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-contrast"
+                    type="range"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Saturation</span>
+                    <span id="se-val-saturation" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-saturation"
+                    type="range"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Warmth (Temp)</span>
+                    <span id="se-val-warmth" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-warmth"
+                    type="range"
+                    min="-100"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Sharpness / HD Clarity</span>
+                    <span id="se-val-sharpness" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-sharpness"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Vignette</span>
+                    <span id="se-val-vignette" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-vignette"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Background Blur</span>
+                    <span id="se-val-blur" class="font-mono text-cyan-300"
+                      >0</span
+                    >
+                  </div>
+                  <input
+                    id="se-adj-blur"
+                    type="range"
+                    min="0"
+                    max="20"
+                    value="0"
+                    oninput="onStudioAdjustInput()"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: CROP, TRANSFORM & MAGIC BG REMOVER -->
+            <div id="se-panel-transform" class="se-tab-panel hidden space-y-4">
+              <!-- Canvas Background & Base Photo -->
+              <div class="space-y-2">
+                <span
+                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >Canvas Background &amp; Base Image</span
+                >
+                <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                  <label
+                    class="cursor-pointer px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-center flex items-center justify-center gap-1"
+                  >
+                    <i class="fa-solid fa-image"></i>
+                    <span>Replace Base</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      class="hidden"
+                      onchange="replaceStudioBaseImage(event)"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onclick="setStudioCanvasBg('transparent')"
+                    class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300"
+                  >
+                    Transparent PNG
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input
+                    id="se-bg-color-input"
+                    type="color"
+                    value="#0a0f1c"
+                    onchange="setStudioCanvasBg('solid', this.value)"
+                    title="Solid Canvas Background Color"
+                    class="w-8 h-7 rounded cursor-pointer bg-slate-900 border border-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onclick="setStudioCanvasBg('grad', '#070a12,#0e2954')"
+                    class="px-2 py-1 rounded bg-gradient-to-r from-[#070a12] to-[#0e2954] border border-slate-600 text-[10px] font-bold"
+                  >
+                    Royal
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioCanvasBg('grad', '#ea580c,#7c2d12')"
+                    class="px-2 py-1 rounded bg-gradient-to-r from-orange-600 to-orange-950 border border-orange-400/50 text-[10px] font-bold"
+                  >
+                    Saffron
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioCanvasBg('grad', '#065f46,#064e3b')"
+                    class="px-2 py-1 rounded bg-gradient-to-r from-emerald-700 to-emerald-950 border border-emerald-400/50 text-[10px] font-bold"
+                  >
+                    Green
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioCanvasBg('grad', '#f8fafc,#e2e8f0')"
+                    class="px-2 py-1 rounded bg-slate-100 text-slate-900 border border-slate-300 text-[10px] font-bold"
+                  >
+                    Light
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioBaseFit('cover')"
+                    class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-bold text-cyan-300"
+                  >
+                    Fill
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioBaseFit('contain')"
+                    class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200"
+                  >
+                    Fit
+                  </button>
+                </div>
+              </div>
+
+              <!-- Rotate / Flip / Straighten -->
+              <div class="space-y-2 pt-3 border-t border-slate-800">
+                <span
+                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >Rotate, Flip &amp; Straighten</span
+                >
+                <div class="grid grid-cols-4 gap-1.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onclick="transformStudioBase('rotLeft')"
+                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    <i class="fa-solid fa-rotate-left"></i> -90°
+                  </button>
+                  <button
+                    type="button"
+                    onclick="transformStudioBase('rotRight')"
+                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    <i class="fa-solid fa-rotate-right"></i> +90°
+                  </button>
+                  <button
+                    type="button"
+                    onclick="transformStudioBase('flipH')"
+                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    Flip H
+                  </button>
+                  <button
+                    type="button"
+                    onclick="transformStudioBase('flipV')"
+                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    Flip V
+                  </button>
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold">
+                    <span>Fine Angle</span>
+                    <span id="se-val-angle" class="font-mono text-cyan-300"
+                      >0°</span
+                    >
+                  </div>
+                  <input
+                    id="se-tr-rotate"
+                    type="range"
+                    min="-45"
+                    max="45"
+                    value="0"
+                    oninput="setStudioBaseAngle(this.value)"
+                    onchange="commitStudioHistory()"
+                    class="studio-slider"
+                  />
+                </div>
+              </div>
+
+              <!-- Crop Tool -->
+              <div class="space-y-2 pt-3 border-t border-slate-800">
+                <span
+                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >Crop Base Image</span
+                >
+                <div class="grid grid-cols-5 gap-1 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onclick="startStudioCrop('free')"
+                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    Free
+                  </button>
+                  <button
+                    type="button"
+                    onclick="startStudioCrop('4:5')"
+                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300"
+                  >
+                    4:5
+                  </button>
+                  <button
+                    type="button"
+                    onclick="startStudioCrop('1:1')"
+                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    1:1
+                  </button>
+                  <button
+                    type="button"
+                    onclick="startStudioCrop('9:16')"
+                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    9:16
+                  </button>
+                  <button
+                    type="button"
+                    onclick="startStudioCrop('16:9')"
+                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    16:9
+                  </button>
+                </div>
+              </div>
+
+              <!-- Magic Background Remover (Transparent PNG Cutout) -->
+              <div class="space-y-2 pt-3 border-t border-slate-800">
+                <div class="flex items-center justify-between">
+                  <span
+                    class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300"
+                    ><i class="fa-solid fa-wand-sparkles mr-1"></i>Magic BG
+                    Remover (PNG)</span
+                  >
+                  <span
+                    id="se-bgrm-target-badge"
+                    class="text-[10px] font-bold text-slate-400"
+                    >Base</span
+                  >
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                  <button
+                    id="se-eyedrop-btn"
+                    type="button"
+                    onclick="toggleStudioEyedropper()"
+                    class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300"
+                  >
+                    <i class="fa-solid fa-eye-dropper mr-1"></i>Pick Canvas
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioBgRemoveColor('#ffffff')"
+                    class="px-2 py-1 rounded bg-white text-slate-950 border border-slate-300"
+                  >
+                    White
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioBgRemoveColor('#000000')"
+                    class="px-2 py-1 rounded bg-black text-white border border-slate-600"
+                  >
+                    Black
+                  </button>
+                  <button
+                    type="button"
+                    onclick="setStudioBgRemoveColor('#00ff00')"
+                    class="px-2 py-1 rounded bg-green-500 text-slate-950"
+                  >
+                    Green
+                  </button>
+                  <input
+                    id="se-bgrm-color"
+                    type="color"
+                    value="#ffffff"
+                    class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
+                  />
+                </div>
+                <label class="flex items-center gap-2 text-[11px] text-slate-300">
+                  <input
+                    id="se-bgrm-edge-only"
+                    type="checkbox"
+                    checked
+                    class="accent-emerald-400"
+                  />
+                  <span>Edge-connected only (protects face/clothes)</span>
+                </label>
+                <div>
+                  <div class="flex justify-between text-[11px]">
+                    <span>Tolerance</span>
+                    <span id="se-val-bgrm-tol" class="font-mono text-cyan-300"
+                      >36</span
+                    >
+                  </div>
+                  <input
+                    id="se-bgrm-tol"
+                    type="range"
+                    min="5"
+                    max="120"
+                    value="36"
+                    oninput="document.getElementById('se-val-bgrm-tol').textContent=this.value"
+                    class="studio-slider"
+                  />
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onclick="applyStudioMagicBgRemove()"
+                    class="py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold"
+                  >
+                    Remove BG
+                  </button>
+                  <button
+                    type="button"
+                    onclick="restoreStudioBaseCutout()"
+                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                  >
+                    Restore Image
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 3: TEXT & HINDI/ENGLISH TYPOGRAPHY -->
+            <div id="se-panel-text" class="se-tab-panel hidden space-y-3">
+              <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onclick="addStudioTextLayer('heading')"
+                  class="py-2 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold"
+                >
+                  + Heading
+                </button>
+                <button
+                  type="button"
+                  onclick="addStudioTextLayer('pill')"
+                  class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300"
+                >
+                  + Nameplate
+                </button>
+                <button
+                  type="button"
+                  onclick="insertStudioLeaderInfo()"
+                  class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300"
+                >
+                  + Leader Info
+                </button>
+              </div>
+
+              <div
+                id="se-text-empty"
+                class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 text-xs text-slate-400 text-center"
+              >
+                Tap "+ Heading" or click any Text layer on canvas to edit font,
+                Hindi/English text, outline, shadow &amp; banner box.
+              </div>
+
+              <div id="se-text-controls" class="hidden space-y-2.5">
+                <textarea
+                  id="se-text-content"
+                  rows="2"
+                  oninput="updateSelectedStudioText({ text: this.value })"
+                  onchange="commitStudioHistory()"
+                  placeholder="Type Hindi or English text..."
+                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-sm text-white outline-none"
+                ></textarea>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <select
+                    id="se-text-font"
+                    onchange="updateSelectedStudioText({ font: this.value }, true)"
+                    class="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100"
+                  >
+                    <option value="'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif">
+                      Modern Sans (Hindi+En)
+                    </option>
+                    <option value="'Noto Sans Devanagari', sans-serif">
+                      Devanagari Bold (Hindi)
+                    </option>
+                    <option value="'Space Grotesk', 'Noto Sans Devanagari', sans-serif">
+                      Display Tech
+                    </option>
+                    <option value="Georgia, serif">Classic Serif</option>
+                    <option value="Impact, sans-serif">Impact Poster</option>
+                  </select>
+                  <div class="flex items-center gap-1">
+                    <span class="text-[11px] text-slate-400">Size</span>
+                    <input
+                      id="se-text-size"
+                      type="range"
+                      min="18"
+                      max="180"
+                      value="56"
+                      oninput="updateSelectedStudioText({ size: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                    <span
+                      id="se-val-text-size"
+                      class="text-[10px] font-mono text-cyan-300 w-7 text-right"
+                      >56</span
+                    >
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-5 gap-1 text-xs font-bold">
+                  <button
+                    id="se-txt-bold-btn"
+                    type="button"
+                    onclick="toggleSelectedStudioTextProp('bold')"
+                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
+                  >
+                    B
+                  </button>
+                  <button
+                    id="se-txt-italic-btn"
+                    type="button"
+                    onclick="toggleSelectedStudioTextProp('italic')"
+                    class="py-1.5 rounded bg-slate-800 border border-slate-700 italic"
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ align: 'left' }, true)"
+                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
+                  >
+                    <i class="fa-solid fa-align-left"></i>
+                  </button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ align: 'center' }, true)"
+                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
+                  >
+                    <i class="fa-solid fa-align-center"></i>
+                  </button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ align: 'right' }, true)"
+                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
+                  >
+                    <i class="fa-solid fa-align-right"></i>
+                  </button>
+                </div>
+
+                <!-- Fill Color + Swatches -->
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-semibold mr-1">Color:</span>
+                  <input
+                    id="se-text-color"
+                    type="color"
+                    value="#ffffff"
+                    onchange="updateSelectedStudioText({ color: this.value }, true)"
+                    class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#ffffff' }, true)"
+                    class="w-5 h-5 rounded-full bg-white border border-slate-500"
+                  ></button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#070a12' }, true)"
+                    class="w-5 h-5 rounded-full bg-[#070a12] border border-slate-500"
+                  ></button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#facc15' }, true)"
+                    class="w-5 h-5 rounded-full bg-yellow-400 border border-slate-500"
+                  ></button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#f97316' }, true)"
+                    class="w-5 h-5 rounded-full bg-orange-500 border border-slate-500"
+                  ></button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#22d3ee' }, true)"
+                    class="w-5 h-5 rounded-full bg-cyan-400 border border-slate-500"
+                  ></button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioText({ color: '#ef4444' }, true)"
+                    class="w-5 h-5 rounded-full bg-red-500 border border-slate-500"
+                  ></button>
+                </div>
+
+                <!-- Stroke & Shadow -->
+                <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                  <div>
+                    <div class="flex items-center justify-between text-[10px]">
+                      <span>Outline</span>
+                      <input
+                        id="se-text-stroke-color"
+                        type="color"
+                        value="#000000"
+                        onchange="updateSelectedStudioText({ strokeColor: this.value }, true)"
+                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
+                      />
+                    </div>
+                    <input
+                      id="se-text-stroke-width"
+                      type="range"
+                      min="0"
+                      max="18"
+                      value="0"
+                      oninput="updateSelectedStudioText({ strokeWidth: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div class="flex items-center justify-between text-[10px]">
+                      <span>Shadow</span>
+                      <input
+                        id="se-text-shadow-color"
+                        type="color"
+                        value="#000000"
+                        onchange="updateSelectedStudioText({ shadowColor: this.value }, true)"
+                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
+                      />
+                    </div>
+                    <input
+                      id="se-text-shadow-blur"
+                      type="range"
+                      min="0"
+                      max="30"
+                      value="8"
+                      oninput="updateSelectedStudioText({ shadowBlur: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                </div>
+
+                <!-- Banner / Pill Box Behind Text -->
+                <div class="space-y-1.5 pt-1 border-t border-slate-800/80">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <label class="flex items-center gap-1.5 font-bold text-slate-200">
+                      <input
+                        id="se-text-box-on"
+                        type="checkbox"
+                        onchange="updateSelectedStudioText({ boxEnabled: this.checked }, true)"
+                        class="accent-cyan-400"
+                      />
+                      <span>Backdrop Banner Box</span>
+                    </label>
+                    <input
+                      id="se-text-box-color"
+                      type="color"
+                      value="#0a0f1c"
+                      onchange="updateSelectedStudioText({ boxColor: this.value }, true)"
+                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
+                    />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2 text-[10px]">
+                    <div>
+                      <span>Box Radius</span>
+                      <input
+                        id="se-text-box-radius"
+                        type="range"
+                        min="0"
+                        max="50"
+                        value="16"
+                        oninput="updateSelectedStudioText({ boxRadius: Number(this.value) })"
+                        onchange="commitStudioHistory()"
+                        class="studio-slider"
+                      />
+                    </div>
+                    <div>
+                      <span>Opacity</span>
+                      <input
+                        id="se-text-opacity"
+                        type="range"
+                        min="15"
+                        max="100"
+                        value="100"
+                        oninput="updateSelectedStudioText({ opacity: Number(this.value) / 100 })"
+                        onchange="commitStudioHistory()"
+                        class="studio-slider"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 4: ELEMENTS, CUTOUT PHOTOS, SHAPES, TEMPLATES & LAYERS -->
+            <div id="se-panel-elements" class="se-tab-panel hidden space-y-3.5">
+              <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                <label
+                  class="cursor-pointer py-2 px-2 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold text-center flex items-center justify-center gap-1"
+                >
+                  <i class="fa-solid fa-image"></i>
+                  <span>+ Photo / Logo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    class="hidden"
+                    onchange="addStudioImageLayer(event)"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onclick="addStudioShapeLayer('rect')"
+                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white"
+                >
+                  + Banner Box
+                </button>
+                <button
+                  type="button"
+                  onclick="addStudioShapeLayer('tricolor')"
+                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-orange-500/40 text-amber-300"
+                >
+                  + Tricolor Strip
+                </button>
+                <button
+                  type="button"
+                  onclick="addStudioShapeLayer('frame')"
+                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-yellow-500/40 text-yellow-300"
+                >
+                  + Border Frame
+                </button>
+                <button
+                  type="button"
+                  onclick="addStudioShapeLayer('circle')"
+                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300"
+                >
+                  + Circle Badge
+                </button>
+                <button
+                  type="button"
+                  onclick="addStudioShapeLayer('ribbon')"
+                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300"
+                >
+                  + Corner Ribbon
+                </button>
+              </div>
+
+              <!-- Selected Image Layer Controls -->
+              <div
+                id="se-img-controls"
+                class="hidden p-2.5 rounded-xl bg-slate-900/90 border border-cyan-500/30 space-y-2"
+              >
+                <div class="flex items-center justify-between text-[11px] font-bold">
+                  <span class="text-cyan-300">Selected Image Settings</span>
+                  <button
+                    type="button"
+                    onclick="switchStudioTab('transform')"
+                    class="text-[10px] text-emerald-300 hover:underline"
+                  >
+                    Remove BG →
+                  </button>
+                </div>
+                <div class="grid grid-cols-3 gap-1 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioImage({ clip: 'rect' }, true)"
+                    class="py-1 rounded bg-slate-800 border border-slate-700"
+                  >
+                    Rect
+                  </button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioImage({ clip: 'rounded' }, true)"
+                    class="py-1 rounded bg-slate-800 border border-slate-700"
+                  >
+                    Rounded
+                  </button>
+                  <button
+                    type="button"
+                    onclick="updateSelectedStudioImage({ clip: 'circle' }, true)"
+                    class="py-1 rounded bg-slate-800 border border-cyan-500/40 text-cyan-300"
+                  >
+                    Circle
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-[10px]">
+                  <div>
+                    <div class="flex items-center justify-between">
+                      <span>Border</span>
+                      <input
+                        id="se-img-border-color"
+                        type="color"
+                        value="#facc15"
+                        onchange="updateSelectedStudioImage({ borderColor: this.value }, true)"
+                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
+                      />
+                    </div>
+                    <input
+                      id="se-img-border-width"
+                      type="range"
+                      min="0"
+                      max="24"
+                      value="0"
+                      oninput="updateSelectedStudioImage({ borderWidth: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <span>Opacity</span>
+                    <input
+                      id="se-img-opacity"
+                      type="range"
+                      min="10"
+                      max="100"
+                      value="100"
+                      oninput="updateSelectedStudioImage({ opacity: Number(this.value) / 100 })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Selected Shape Layer Controls -->
+              <div
+                id="se-shape-controls"
+                class="hidden p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/30 space-y-2"
+              >
+                <span class="text-[11px] font-bold text-amber-300 block"
+                  >Selected Shape Settings</span
+                >
+                <div class="flex flex-wrap items-center gap-2 text-[10px]">
+                  <label class="flex items-center gap-1"
+                    >Fill
+                    <input
+                      id="se-shape-fill"
+                      type="color"
+                      value="#0f172a"
+                      onchange="updateSelectedStudioShape({ fill: this.value }, true)"
+                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
+                  /></label>
+                  <label class="flex items-center gap-1"
+                    >Stroke
+                    <input
+                      id="se-shape-stroke"
+                      type="color"
+                      value="#facc15"
+                      onchange="updateSelectedStudioShape({ stroke: this.value }, true)"
+                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
+                  /></label>
+                  <label class="flex items-center gap-1"
+                    >Stroke W
+                    <input
+                      id="se-shape-stroke-w"
+                      type="range"
+                      min="0"
+                      max="28"
+                      value="4"
+                      oninput="updateSelectedStudioShape({ strokeWidth: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="w-16 studio-slider"
+                  /></label>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-[10px]">
+                  <div>
+                    <span>Radius</span>
+                    <input
+                      id="se-shape-radius"
+                      type="range"
+                      min="0"
+                      max="80"
+                      value="16"
+                      oninput="updateSelectedStudioShape({ radius: Number(this.value) })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <span>Opacity</span>
+                    <input
+                      id="se-shape-opacity"
+                      type="range"
+                      min="10"
+                      max="100"
+                      value="100"
+                      oninput="updateSelectedStudioShape({ opacity: Number(this.value) / 100 })"
+                      onchange="commitStudioHistory()"
+                      class="studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 1-Click Starter Templates -->
+              <div class="space-y-1.5 pt-2 border-t border-slate-800">
+                <span
+                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >1-Click Political Templates</span
+                >
+                <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onclick="applyStudioTemplate('png-footer')"
+                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300"
+                  >
+                    PNG Footer Bar
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioTemplate('png-tricolor')"
+                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-500/30 text-amber-300"
+                  >
+                    PNG Tricolor Frame
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioTemplate('poster-saffron')"
+                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-orange-300"
+                  >
+                    Poster Campaign
+                  </button>
+                  <button
+                    type="button"
+                    onclick="applyStudioTemplate('poster-cyber')"
+                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300"
+                  >
+                    OSCA Modern Card
+                  </button>
+                </div>
+              </div>
+
+              <!-- Interactive Layer Stack -->
+              <div class="space-y-1.5 pt-2 border-t border-slate-800">
+                <span
+                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >Layers Stack</span
+                >
+                <div id="se-layers-list" class="space-y-1.5 text-xs"></div>
+              </div>
+            </div>
+
+            <!-- TAB 5: DRAW & ALPHA ERASER BRUSH -->
+            <div id="se-panel-brush" class="se-tab-panel hidden space-y-3">
+              <div class="grid grid-cols-3 gap-1.5 text-xs font-bold">
+                <button
+                  id="se-mode-select-btn"
+                  type="button"
+                  onclick="setStudioPointerMode('select')"
+                  class="py-2 rounded-lg bg-cyan-500 text-slate-950 font-extrabold"
+                >
+                  Move/Select
+                </button>
+                <button
+                  id="se-mode-draw-btn"
+                  type="button"
+                  onclick="setStudioPointerMode('draw')"
+                  class="py-2 rounded-lg bg-slate-800 border border-slate-700 text-white"
+                >
+                  Paint Brush
+                </button>
+                <button
+                  id="se-mode-erase-btn"
+                  type="button"
+                  onclick="setStudioPointerMode('erase')"
+                  class="py-2 rounded-lg bg-slate-800 border border-rose-500/40 text-rose-300"
+                >
+                  Alpha Eraser
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-semibold mr-1">Brush Color:</span>
+                <input
+                  id="se-brush-color"
+                  type="color"
+                  value="#22d3ee"
+                  onchange="setStudioBrushProp('color', this.value)"
+                  class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onclick="setStudioBrushProp('color', '#ffffff')"
+                  class="w-5 h-5 rounded-full bg-white border border-slate-500"
+                ></button>
+                <button
+                  type="button"
+                  onclick="setStudioBrushProp('color', '#facc15')"
+                  class="w-5 h-5 rounded-full bg-yellow-400 border border-slate-500"
+                ></button>
+                <button
+                  type="button"
+                  onclick="setStudioBrushProp('color', '#f97316')"
+                  class="w-5 h-5 rounded-full bg-orange-500 border border-slate-500"
+                ></button>
+                <button
+                  type="button"
+                  onclick="setStudioBrushProp('color', '#000000')"
+                  class="w-5 h-5 rounded-full bg-black border border-slate-500"
+                ></button>
+              </div>
+
+              <div>
+                <div class="flex justify-between text-[11px]">
+                  <span>Brush Size</span>
+                  <span id="se-val-brush-size" class="font-mono text-cyan-300"
+                    >24 px</span
+                  >
+                </div>
+                <input
+                  id="se-brush-size"
+                  type="range"
+                  min="2"
+                  max="100"
+                  value="24"
+                  oninput="setStudioBrushProp('size', Number(this.value))"
+                  class="studio-slider"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px]">
+                  <span>Softness</span>
+                  <span id="se-val-brush-soft" class="font-mono text-cyan-300"
+                    >30%</span
+                  >
+                </div>
+                <input
+                  id="se-brush-soft"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="30"
+                  oninput="setStudioBrushProp('soft', Number(this.value))"
+                  class="studio-slider"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px]">
+                  <span>Opacity</span>
+                  <span id="se-val-brush-alpha" class="font-mono text-cyan-300"
+                    >100%</span
+                  >
+                </div>
+                <input
+                  id="se-brush-alpha"
+                  type="range"
+                  min="10"
+                  max="100"
+                  value="100"
+                  oninput="setStudioBrushProp('opacity', Number(this.value) / 100)"
+                  class="studio-slider"
+                />
+              </div>
+
+              <button
+                type="button"
+                onclick="clearStudioPaintLayer()"
+                class="w-full py-2 rounded-lg bg-slate-800 hover:bg-red-600/80 border border-slate-700 text-xs font-bold text-slate-200"
+              >
+                Clear Freehand Paint Strokes
+              </button>
+              <p class="text-[10px] text-slate-400">
+                Tip: Alpha Eraser erases transparency on the selected Image
+                layer (or Base PNG if no image layer is selected).
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.16" charset="UTF-8"></script>
+    <script src="app.js?v=3.20" charset="UTF-8"></script>
   </body>
 </html>

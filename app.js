@@ -57,6 +57,119 @@ H[7] = (H[7] + h) >>> 0;
 }
 return H.map((x) => x.toString(16).padStart(8, "0")).join("");
 }
+function sha256RawBytes(inputStr) { const hex = sha256Hex(String(inputStr || ""));
+const out = new Uint8Array(32);
+for (let i = 0; i < 32; i++) { out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
+}
+return out;
+}
+const LEADER_LINK_CIPHER_KEY = "OSCA_INDIA_E2_LINK_AEAD_KEY_2026_V2";
+const LEADER_TOKEN_PREFIX = "E2";
+const B64U_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+function bytesToBase64Url(bytes) { let out = "";
+let i = 0;
+while (i < bytes.length) { const b0 = bytes[i++] & 0xff;
+const has1 = i < bytes.length;
+const b1 = has1 ? (bytes[i++] & 0xff) : 0;
+const has2 = i < bytes.length;
+const b2 = has2 ? (bytes[i++] & 0xff) : 0;
+const trip = (b0 << 16) | (b1 << 8) | b2;
+out += B64U_ALPHABET[(trip >> 18) & 63];
+out += B64U_ALPHABET[(trip >> 12) & 63];
+if (has1) out += B64U_ALPHABET[(trip >> 6) & 63];
+if (has2) out += B64U_ALPHABET[trip & 63];
+}
+return out;
+}
+function base64UrlToBytes(str) { const s = String(str || "");
+if (!s || !/^[A-Za-z0-9_-]+$/.test(s) || (s.length % 4) === 1) return null;
+const out = [];
+let i = 0;
+while (i < s.length) { const c0 = B64U_ALPHABET.indexOf(s[i++]);
+const c1 = B64U_ALPHABET.indexOf(s[i++]);
+const has2 = i < s.length;
+const c2 = has2 ? B64U_ALPHABET.indexOf(s[i++]) : 0;
+const has3 = i < s.length;
+const c3 = has3 ? B64U_ALPHABET.indexOf(s[i++]) : 0;
+if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return null;
+const trip = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+out.push((trip >> 16) & 0xff);
+if (has2) out.push((trip >> 8) & 0xff);
+if (has3) out.push(trip & 0xff);
+}
+return new Uint8Array(out);
+}
+function generateRandomBase64UrlToken(byteLen = 16) { const buf = new Uint8Array(byteLen);
+if (typeof crypto !== "undefined" && crypto.getRandomValues) { crypto.getRandomValues(buf);
+} else { for (let i = 0; i < byteLen; i++) buf[i] = Math.floor(Math.random() * 256);
+}
+return bytesToBase64Url(buf);
+}
+function isEncryptedLeaderToken(rawVal) { return /^E2[A-Za-z0-9_-]{30,128}$/.test(String(rawVal || "").trim());
+}
+function ensureLeaderShareSecret(leader) { if (!leader || leader.isDeleted) return "";
+if (!leader.shareSecret || !/^[A-Za-z0-9_-]{12,64}$/.test(String(leader.shareSecret))) { leader.shareSecret = generateRandomBase64UrlToken(16);
+}
+if (!leader.shareSalt || !/^[A-Za-z0-9_-]{8}$/.test(String(leader.shareSalt))) { leader.shareSalt = generateRandomBase64UrlToken(6);
+}
+return leader.shareSecret;
+}
+function ensureAllAdminShareSecrets() { if (!isAdminUnlocked()) return false;
+let updated = false;
+(appState.leaders || []).forEach((l) => { if (!l || l.isDeleted) return;
+if (!l.shareSecret || !l.shareSalt || !/^[A-Za-z0-9_-]{8}$/.test(String(l.shareSalt))) { ensureLeaderShareSecret(l);
+updated = true;
+}
+});
+return updated;
+}
+function encryptLeaderLinkToken(leader) { if (!leader || leader.isDeleted) return "";
+ensureLeaderShareSecret(leader);
+const numStr = String(parseInt(String(leader.number || leader.id || "0"), 10) || 0).padStart(6, "0");
+if (numStr === "000000" || !leader.shareSecret) return "";
+const salt = String(leader.shareSalt);
+const plainStr = `${numStr}|${leader.shareSecret}`;
+const cipherBytes = new Uint8Array(plainStr.length);
+let blockIdx = -1;
+let blockBytes = null;
+for (let i = 0; i < plainStr.length; i++) { const bi = Math.floor(i / 32);
+if (bi !== blockIdx) { blockIdx = bi;
+blockBytes = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|enc|${salt}|${bi}`);
+}
+cipherBytes[i] = (plainStr.charCodeAt(i) ^ blockBytes[i % 32]) & 0xff;
+}
+const cipherB64 = bytesToBase64Url(cipherBytes);
+const macTag = bytesToBase64Url(sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|mac|${salt}|${cipherB64}`).slice(0, 12),);
+return `${LEADER_TOKEN_PREFIX}${salt}${macTag}${cipherB64}`;
+}
+function decryptEncryptedLeaderToken(rawToken) { const tok = String(rawToken || "").trim();
+if (!isEncryptedLeaderToken(tok)) return null;
+const salt = tok.slice(2, 10);
+const macGot = tok.slice(10, 26);
+const cipherB64 = tok.slice(26);
+const expectedMac = bytesToBase64Url(sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|mac|${salt}|${cipherB64}`).slice(0, 12),);
+if (macGot.length !== expectedMac.length) return null;
+let diff = 0;
+for (let k = 0; k < macGot.length; k++) { diff |= macGot.charCodeAt(k) ^ expectedMac.charCodeAt(k);
+}
+if (diff !== 0) return null;
+const cipherBytes = base64UrlToBytes(cipherB64);
+if (!cipherBytes || cipherBytes.length < 16) return null;
+let plainStr = "";
+let blockIdx = -1;
+let blockBytes = null;
+for (let i = 0; i < cipherBytes.length; i++) { const bi = Math.floor(i / 32);
+if (bi !== blockIdx) { blockIdx = bi;
+blockBytes = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|enc|${salt}|${bi}`);
+}
+plainStr += String.fromCharCode((cipherBytes[i] ^ blockBytes[i % 32]) & 0xff);
+}
+const parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{12,64})$/);
+if (!parsed) return null;
+const num = parseInt(parsed[1], 10);
+if (!num || num < 1) return null;
+return { id: String(num), number: num, secret: parsed[2], token: tok };
+}
 function getExpectedAdminPasswordHash() { const custom = String(ADMIN_ACCESS_PASSWORD_CUSTOM || "").trim();
 return custom ? sha256Hex(custom) : ADMIN_ACCESS_PASSWORD_HASH;
 }
@@ -143,6 +256,8 @@ sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
 document.documentElement.classList.remove("admin-locked");
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
+if (ensureAllAdminShareSecrets()) { saveStateToDB();
+}
 const params = new URLSearchParams(window.location.search);
 const viewModeParam = params.get("view");
 renderCalendar();
@@ -172,7 +287,8 @@ input.focus();
 }
 }
 }
-function lockAdminPanel() { sessionStorage.removeItem("osca_admin_unlocked");
+function lockAdminPanel() { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+sessionStorage.removeItem("osca_admin_unlocked");
 sessionStorage.removeItem("osca_admin_token");
 sessionStorage.removeItem("osca_admin_last_active");
 document.documentElement.classList.add("admin-locked");
@@ -289,7 +405,7 @@ function isLoadedAssetValue(val) { return Boolean(val && typeof val === "string"
 }
 let liveTodayStr = getLiveTodayString();
 let liveTodayParts = liveTodayStr.split("-").map(Number);
-let appState = { selectedYear: liveTodayParts[0], selectedMonth: liveTodayParts[1] - 1, selectedDate: liveTodayStr, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], gdriveUrl: resolveInitialGDriveUrl(), };
+let appState = { selectedYear: liveTodayParts[0], selectedMonth: liveTodayParts[1] - 1, selectedDate: liveTodayStr, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [], gdriveUrl: resolveInitialGDriveUrl(), };
 let libraryFilterMode = "date"; // "date" | "all"
 let libraryFilterDate = liveTodayStr;
 let libraryTypeFilter = "all"; // "all" | "posters" | "pngs"
@@ -300,6 +416,8 @@ let autoSlideEnabled = true;
 let dbInstance = null;
 let isPreviewingFromAdmin = false;
 let activeClientLeaderId = null;
+let activeClientLinkToken = "";
+let activeClientVerified = false;
 let activeShareLeaderId = null;
 let activeShareLastLink = "";
 let activeBillLeaderId = null;
@@ -855,7 +973,15 @@ return normalizeLeaderDateMaps(copy);
 }
 if (Array.isArray(meta.deletedAssetIds)) { appState.deletedAssetIds = meta.deletedAssetIds.slice(-1500);
 }
-if (Array.isArray(meta.deletedLeaderIds)) { appState.deletedLeaderIds = meta.deletedLeaderIds.slice(-500);
+if (Array.isArray(meta.deletedLeaderIds)) { appState.deletedLeaderIds = meta.deletedLeaderIds.slice(-1000);
+}
+if (Array.isArray(meta.purgedLeaderIds)) { appState.purgedLeaderIds = meta.purgedLeaderIds.slice(-1000);
+const purgedSet = new Set(appState.purgedLeaderIds.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
+if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+const delSet = new Set(appState.deletedLeaderIds || []);
+purgedSet.forEach((k) => delSet.add(k));
+appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
+}
 }
 } catch (err) {}
 }
@@ -976,7 +1102,15 @@ return normalizeLeaderDateMaps(copy);
 });
 if (Array.isArray(stateReq.result.deletedAssetIds)) { appState.deletedAssetIds = stateReq.result.deletedAssetIds.slice(-1500);
 }
-if (Array.isArray(stateReq.result.deletedLeaderIds)) { appState.deletedLeaderIds = stateReq.result.deletedLeaderIds.slice(-500);
+if (Array.isArray(stateReq.result.deletedLeaderIds)) { appState.deletedLeaderIds = stateReq.result.deletedLeaderIds.slice(-1000);
+}
+if (Array.isArray(stateReq.result.purgedLeaderIds)) { appState.purgedLeaderIds = stateReq.result.purgedLeaderIds.slice(-1000);
+const purgedSet = new Set(appState.purgedLeaderIds.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
+if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+const delSet = new Set(appState.deletedLeaderIds || []);
+purgedSet.forEach((k) => delSet.add(k));
+appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
+}
 }
 if (recoveredLocalOrphan) { setTimeout(() => { saveStateToDB();
 }, 50);
@@ -1059,7 +1193,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: l.deletedAt || 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: l.deletedAt || 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 	if (copy[pk] && isUploadableMediaData(copy[pk])) {
 	const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -1079,9 +1213,9 @@ return copy;
 const isClientCtx = Boolean(activeClientLeaderId) && !isAdminUnlocked();
 const compactSnapshot = { postersByDate: compactPosters, leaders: isClientCtx ? compactLeaders .filter((l) => l && (l.id === activeClientLeaderId || String(l.number) === String(activeClientLeaderId)),)
 .map((l) => ({ ...l, phone: "", portalPassword: "", customShareLink: "", }))
-: compactLeaders, deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500), deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-500), updatedAt: Date.now(), };
-// Never store plaintext passwords or personal phone/address numbers in unencrypted localStorage backups
-const redactedMetaBackup = { ...compactSnapshot, leaders: (compactSnapshot.leaders || []).map((l) => l ? { ...l, phone: "", address: "", portalPassword: "", }
+: compactLeaders, deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500), deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-1000), purgedLeaderIds: (appState.purgedLeaderIds || []).slice(-1000), updatedAt: Date.now(), };
+// Never store plaintext passwords, personal phones/addresses, or link secrets in unencrypted localStorage backups
+const redactedMetaBackup = { ...compactSnapshot, leaders: (compactSnapshot.leaders || []).map((l) => l ? { ...l, phone: "", address: "", portalPassword: "", shareSecret: "", shareSalt: "", }
 : l,), };
 try { localStorage.setItem("osca_state_meta_backup", JSON.stringify(redactedMetaBackup),);
 } catch (err) {}
@@ -1137,9 +1271,8 @@ ids.forEach((id) => assetsStore.delete(id));
 } catch (err) {}
 }
 }
-async function permanentlyDeleteAssetsFromCloudAndLocal(assetIds, options = {}) { const ids = Array.from(new Set((assetIds || []).filter(Boolean)));
-if (!ids.length) return;
-ids.forEach((aid) => { assetMemoryCache.delete(aid);
+function clearLocalAssetCachesById(aid) { if (!aid) return;
+assetMemoryCache.delete(aid);
 thumbMemoryCache.delete(aid);
 blobAssetCache.delete(aid);
 const bObj = blobObjectUrlCache.get(aid);
@@ -1148,7 +1281,24 @@ blobObjectUrlCache.delete(aid);
 dbCachedAssetIds.delete(aid);
 dbCachedAssetIds.delete(`thm_${aid}`);
 selectedDatePosterIds.delete(aid);
+}
+function collectAllLeaderAssetIds(leader) { if (!leader || typeof leader !== "object") return [];
+const ids = new Set();
+if (leader.png1Id) ids.add(leader.png1Id);
+if (leader.png2Id) ids.add(leader.png2Id);
+if (leader.bill && leader.bill.id) ids.add(leader.bill.id);
+if (leader.pngsByDate && typeof leader.pngsByDate === "object") { Object.keys(leader.pngsByDate).forEach((dk) => { const bucket = leader.pngsByDate[dk];
+if (!bucket || typeof bucket !== "object") return;
+LEADER_PNG_SLOTS.forEach((pk) => { const aid = bucket[`${pk}Id`];
+if (aid) ids.add(aid);
 });
+});
+}
+return Array.from(ids);
+}
+async function permanentlyDeleteAssetsFromCloudAndLocal(assetIds, options = {}) { const ids = Array.from(new Set((assetIds || []).filter(Boolean)));
+if (!ids.length) return;
+ids.forEach((aid) => clearLocalAssetCachesById(aid));
 markAssetsDeleted(ids);
 await saveStateToDB();
 if (appState.gdriveUrl) { try { if (remoteApiVersion >= 2) { await postToDriveWithRetry({ action: "deleteAssetsBatch", assetIds: ids, });
@@ -1160,19 +1310,28 @@ if (!options.skipSync) { await syncNowToCloud(true);
 }
 }
 }
-function markLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "");
+function markLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
 if (!key) return;
 const set = new Set(appState.deletedLeaderIds || []);
 set.add(key);
-appState.deletedLeaderIds = Array.from(set).slice(-500);
+appState.deletedLeaderIds = Array.from(set).slice(-1000);
 }
-function unmarkLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "");
+function markLeaderPurged(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
+if (!key) return;
+markLeaderDeleted(key);
+const set = new Set(appState.purgedLeaderIds || []);
+set.add(key);
+appState.purgedLeaderIds = Array.from(set).slice(-1000);
+}
+function unmarkLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
 if (!key) return;
 appState.deletedLeaderIds = (appState.deletedLeaderIds || []).filter((x) => x !== key,);
+appState.purgedLeaderIds = (appState.purgedLeaderIds || []).filter((x) => x !== key,);
 }
-function isLeaderMarkedDeleted(leader, rawParam = "") { const key = String((leader && (leader.number || leader.id)) || rawParam || "",).replace(/^leader_/i, "");
+function isLeaderMarkedDeleted(leader, rawParam = "") { const key = String((leader && (leader.number || leader.id)) || rawParam || "",).replace(/^leader_/i, "").trim();
 if (leader && leader.isDeleted) return true;
 if (key && (appState.deletedLeaderIds || []).includes(key)) return true;
+if (key && (appState.purgedLeaderIds || []).includes(key)) return true;
 return false;
 }
 /*************************************************************************
@@ -1189,18 +1348,34 @@ setTimeout(() => { toast.style.opacity = "0";
 setTimeout(() => toast.remove(), 300);
 }, 3200);
 }
-function showConfirm(title, message, onConfirm) { const modal = document.getElementById("confirm-modal");
+function showConfirm(title, message, onConfirm, altOpts = null) { const modal = document.getElementById("confirm-modal");
 document.getElementById("confirm-title").textContent = title;
 document.getElementById("confirm-message").textContent = message;
-modal.classList.remove("hidden");
-modal.classList.add("flex");
+const okBtn = document.getElementById("confirm-ok-btn");
+const altBtn = document.getElementById("confirm-alt-btn");
+const cancelBtn = document.getElementById("confirm-cancel-btn");
+if (okBtn) okBtn.textContent = (altOpts && altOpts.okLabel) || "Yes, Proceed";
 const close = () => { modal.classList.add("hidden");
 modal.classList.remove("flex");
+if (altBtn) { altBtn.classList.add("hidden");
+altBtn.onclick = null;
+}
 };
-document.getElementById("confirm-ok-btn").onclick = () => { close();
+okBtn.onclick = () => { close();
 onConfirm();
 };
-document.getElementById("confirm-cancel-btn").onclick = close;
+if (altBtn) { if (altOpts && typeof altOpts.onAlt === "function") { altBtn.textContent = altOpts.altLabel || "Permanent Delete";
+altBtn.classList.remove("hidden");
+altBtn.onclick = () => { close();
+altOpts.onAlt();
+};
+} else { altBtn.classList.add("hidden");
+altBtn.onclick = null;
+}
+}
+cancelBtn.onclick = close;
+modal.classList.remove("hidden");
+modal.classList.add("flex");
 }
 /*************************************************************************
  * 5. LEADER SLOTS (#1 TO #500) & SAVED LIBRARY
@@ -1211,13 +1386,19 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" v
 </svg>`;
 return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
-function ensureLeaderSlots() { const existingByNum = new Map();
+function ensureLeaderSlots() { const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean),);
+const existingByNum = new Map();
 let maxSeenNum = 0;
+purgedSet.forEach((pk) => { const pn = parseInt(pk, 10);
+if (pn > maxSeenNum) maxSeenNum = pn;
+});
+const canMintSecrets = isAdminUnlocked();
 appState.leaders.forEach((l) => { const num = parseLeaderSlotNumber(l);
 if (num) { maxSeenNum = Math.max(maxSeenNum, num);
+if (purgedSet.has(String(num))) return;
 const prev = existingByNum.get(num);
 if (!prev || (l.updatedAt || 0) >= (prev.updatedAt || 0)) { const deletedFlag = Boolean(l.isDeleted || (appState.deletedLeaderIds || []).includes(String(num)),);
-existingByNum.set(num, {
+const nextObj = {
 ...l,
 id: String(num),
 number: num,
@@ -1229,31 +1410,48 @@ portalPasswordHash: deletedFlag
 ? ""
 : l.portalPasswordHash ||
 (l.portalPassword ? sha256Hex(l.portalPassword) : ""),
+shareSecret: deletedFlag ? "" : String(l.shareSecret || ""),
+shareSalt: deletedFlag ? "" : String(l.shareSalt || ""),
 customShareLink: deletedFlag ? "" : l.customShareLink || "",
-png1: deletedFlag ? null : l.png1, png1Id: deletedFlag ? null : l.png1Id, png2: deletedFlag ? null : l.png2, png2Id: deletedFlag ? null : l.png2Id, pngsByDate: deletedFlag ? {} : (l.pngsByDate && typeof l.pngsByDate === "object" ? l.pngsByDate : {}), bill: deletedFlag ? null : l.bill, billMeta: deletedFlag ? null : l.billMeta || null, isDeleted: deletedFlag, deletedAt: deletedFlag ? l.deletedAt || l.updatedAt || Date.now() : 0, });
+png1: deletedFlag ? null : l.png1, png1Id: deletedFlag ? null : l.png1Id, png2: deletedFlag ? null : l.png2, png2Id: deletedFlag ? null : l.png2Id, pngsByDate: deletedFlag ? {} : (l.pngsByDate && typeof l.pngsByDate === "object" ? l.pngsByDate : {}), bill: deletedFlag ? null : l.bill, billMeta: deletedFlag ? null : l.billMeta || null, isDeleted: deletedFlag, deletedAt: deletedFlag ? l.deletedAt || l.updatedAt || Date.now() : 0, };
+if (!deletedFlag && canMintSecrets && (!nextObj.shareSecret || !nextObj.shareSalt)) { ensureLeaderShareSecret(nextObj);
+}
+existingByNum.set(num, nextObj);
 }
 }
 });
 const targetCount = Math.max(DEFAULT_LEADER_SLOTS, appState.leaders.length, maxSeenNum,);
 const normalized = [];
-for (let num = 1; num <= targetCount; num++) { if (existingByNum.has(num)) { normalized.push(existingByNum.get(num));
+for (let num = 1; num <= targetCount; num++) { if (purgedSet.has(String(num))) continue;
+if (existingByNum.has(num)) { normalized.push(existingByNum.get(num));
 } else { const slotDeleted = (appState.deletedLeaderIds || []).includes(String(num),);
-normalized.push({
+const createdSlot = {
 id: String(num),
 number: num,
 name: slotDeleted ? "" : `Leader #${num}`,
-phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: slotDeleted, deletedAt: slotDeleted ? Date.now() : 0, });
+phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: slotDeleted, deletedAt: slotDeleted ? Date.now() : 0, };
+if (!slotDeleted && canMintSecrets) { ensureLeaderShareSecret(createdSlot);
+}
+normalized.push(createdSlot);
 }
 }
 appState.leaders = normalized.map((l) => normalizeLeaderDateMaps(l));
 saveStateToDB();
 }
-function addNewLeaderSlot() { const nextNum = appState.leaders.length + 1;
+function addNewLeaderSlot() { let maxNum = 0;
+appState.leaders.forEach((l) => { const n = parseLeaderSlotNumber(l) || Number(l.number) || 0;
+if (n > maxNum) maxNum = n;
+});
+(appState.purgedLeaderIds || []).forEach((pid) => { const n = parseInt(String(pid).replace(/^leader_/i, ""), 10) || 0;
+if (n > maxNum) maxNum = n;
+});
+const nextNum = maxNum + 1;
 const newLeader = {
 id: String(nextNum),
 number: nextNum,
 name: `Leader #${nextNum}`,
-phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, };
+phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, };
+ensureLeaderShareSecret(newLeader);
 appState.leaders.push(newLeader);
 renderedLeaderLimit = appState.leaders.length;
 saveStateToDB();
@@ -1593,13 +1791,13 @@ displaySrc
 ? `<img src="${displaySrc}" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />`
 : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse px-2 text-center">Loading thumbnail...</div>`
 } <span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[9px] font-bold uppercase">
-Poster </span><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateKey}', '${poster.id}')" title="Delete Permanently" class="absolute top-1.5 right-1.5 z-20 w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-500/20 text-white text-[10px] font-bold truncate"><i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)} </span></div>
+Poster </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateKey}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateKey}', '${poster.id}')" title="Delete Permanently" class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-500/20 text-white text-[10px] font-bold truncate"><i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)} </span></div>
 `);
 } else { const { leader, slot, slotKey, dateKey, src } = itemWrap.entry;
 const dateTag = dateKey ? ` • ${formatDisplayDate(dateKey)}` : "";
 cards.push(`
-<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
-class="absolute top-1.5 right-1.5 z-20 w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-200 text-[10px] font-bold truncate">
+<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${dateKey}')" title="Edit ${slot} in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
+class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-200 text-[10px] font-bold truncate">
 #${leader.number} ${escapeHtml(leader.name || "Leader")}${escapeHtml(dateTag)} </span></div>
 `);
 }
@@ -1812,7 +2010,7 @@ displaySrc
 isChecked
 ? "bg-emerald-500 border-emerald-300 text-slate-950"
 : "bg-slate-950/85 border-slate-600 text-slate-200 hover:border-emerald-400"
-}"><i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i><span>#${idx + 1}</span></button><div class="absolute top-2 right-2 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPhotoLightbox('date', '${dateStr}', '${poster.id}')" title="View & Download Full Photo" class="w-7 h-7 rounded-lg bg-slate-950/85 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-cyan-300 flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-expand"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateStr}', '${poster.id}')" title="Remove Poster" class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div></div>
+}"><i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i><span>#${idx + 1}</span></button><div class="absolute top-2 right-2 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPhotoLightbox('date', '${dateStr}', '${poster.id}')" title="View & Download Full Photo" class="w-7 h-7 rounded-lg bg-slate-950/85 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-cyan-300 flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-expand"></i></button><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateStr}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateStr}', '${poster.id}')" title="Remove Poster" class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div></div>
 `;
 })
 .join("");
@@ -2038,8 +2236,14 @@ showToast(
 `Loading all ${appState.leaders.length} leader sections smoothly...`,
 "success",);
 }
-function jumpToLeaderNumber(num) { const leader = appState.leaders.find((l) => l.number === num);
-if (leader) jumpToLeaderSection(leader.id);
+function jumpToLeaderNumber(num) { const exact = appState.leaders.find((l) => l.number === num);
+if (exact) { jumpToLeaderSection(exact.id);
+return;
+}
+const fallback = appState.leaders.find((l) => l.number >= num) || appState.leaders[appState.leaders.length - 1];
+if (fallback) { jumpToLeaderSection(fallback.id);
+showToast(`Leader #${num} permanently deleted — jumped to #${fallback.number}.`, "info");
+}
 }
 let isLeaderDirectoryReadOnly = false;
 function buildReadOnlyLeaderCardHtml(leader, activePosterSrc, totalSlides) { const isDeleted = isLeaderMarkedDeleted(leader);
@@ -2144,8 +2348,8 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
           `
               : ""
           }
-          <button onclick="deleteLeader('${leader.id}')"
-            title="Delete Leader"
+          <button onclick="${isDeleted ? `permanentlyRemoveDeletedLeaderSlot('${leader.id}')` : `deleteLeader('${leader.id}')`}"
+            title="${isDeleted ? `Permanent Delete Slot #${leader.number}` : "Delete Leader"}"
             class="app-tap w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 flex items-center justify-center transition shrink-0">
             <i class="fa-solid fa-trash-can text-xs"></i>
           </button>
@@ -2156,10 +2360,17 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
           ? `
         <div class="px-4 py-3 bg-red-950/30 flex flex-wrap items-center justify-between gap-3">
           <span class="text-xs text-red-200"><i class="fa-solid fa-link-slash text-red-400 mr-1.5"></i>Slot deleted &amp; <code class="font-mono text-cyan-300">?leader=${escapeHtml(leader.id)}</code> link disabled.</span>
-          <button onclick="reactivateLeaderSlot('${leader.id}')"
-            class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
-            <i class="fa-solid fa-rotate-left mr-1"></i> Reuse #${leader.number}
-          </button>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button onclick="reactivateLeaderSlot('${leader.id}')"
+              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
+              <i class="fa-solid fa-rotate-left mr-1"></i> Reuse #${leader.number}
+            </button>
+            <button onclick="permanentlyRemoveDeletedLeaderSlot('${leader.id}')"
+              title="Permanently delete & remove slot #${leader.number}"
+              class="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-extrabold border border-rose-500/40 transition shrink-0">
+              <i class="fa-solid fa-trash-can mr-1"></i> Permanent Delete
+            </button>
+          </div>
         </div>
       `
           : `
@@ -2368,11 +2579,23 @@ function renderPngFrameCard(
           }
         </div>
       </div>
-      <div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none">
+      <div ${
+        pngReady && getStrictPostersForDate(activeDate, true).length > 0
+          ? `onclick="openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${activeDate}')" title="Click to Edit ${frameLabel} over Poster (Admin Only)"`
+          : ""
+      } class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none ${
+        pngReady && getStrictPostersForDate(activeDate, true).length > 0
+          ? "cursor-pointer group/frame hover:ring-2 hover:ring-cyan-400/75 transition"
+          : ""
+      }">
         <img src="${activePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
         ${
           pngReady
-            ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+            ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />${
+                getStrictPostersForDate(activeDate, true).length > 0
+                  ? `<span class="admin-edit-btn pointer-events-none absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full bg-indigo-600/90 border border-indigo-300/40 text-white text-[9px] font-extrabold shadow flex items-center gap-1 opacity-90 group-hover/frame:opacity-100"><i class="fa-solid fa-pen-to-square text-cyan-300"></i> Edit Frame ${slotKey === "png2" ? "2" : "1"}</span>`
+                  : ""
+              }`
             : pngPending
               ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2.5 text-center border border-sky-400/30">
                  <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading ${frameLabel} from Drive...</p>
@@ -2382,19 +2605,26 @@ function renderPngFrameCard(
                  <p class="text-[10px] text-slate-300">Upload PNG for ${formatDisplayDate(activeDate)} or paste Drive link</p>
                </div>`
         }
-        <button onclick="manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
+        <button onclick="event.stopPropagation(); manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
           <i class="fa-solid fa-chevron-left"></i>
         </button>
-        <button onclick="manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
+        <button onclick="event.stopPropagation(); manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
           <i class="fa-solid fa-chevron-right"></i>
         </button>
       </div>
       <div class="mt-2.5 space-y-1.5">
-        <label class="app-tap w-full cursor-pointer flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition text-center">
-          <i class="fa-solid fa-image text-cyan-400"></i>
-          <span>${pngData ? "Change PNG" : "Upload PNG"}</span>
-          <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
-        </label>${pngSlot.name ? `<p class="text-[10px] text-cyan-200/80 text-center truncate px-1" title="${escapeHtml(pngSlot.name)}">${escapeHtml(pngSlot.name)}</p>` : ""}
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="app-tap cursor-pointer flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition text-center">
+            <i class="fa-solid fa-image text-cyan-400"></i>
+            <span>${pngData ? "Change PNG" : "Upload PNG"}</span>
+            <input type="file" accept="image/png,image/*" class="hidden" onchange="handleLeaderPngUpload(event, '${leader.id}', '${slotKey}')" />
+          </label>
+          <button type="button" onclick="openLeaderPngStudioEditor('${leader.id}', '${slotKey}')" title="Open Transparent PNG Studio Editor (Admin Only)"
+            class="admin-edit-btn app-tap flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500/90 to-purple-600/90 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-xs font-bold transition">
+            <i class="fa-solid fa-wand-magic-sparkles text-cyan-300"></i>
+            <span>${pngData ? "Edit PNG" : "Studio PNG"}</span>
+          </button>
+        </div>${pngSlot.name ? `<p class="text-[10px] text-cyan-200/80 text-center truncate px-1" title="${escapeHtml(pngSlot.name)}">${escapeHtml(pngSlot.name)}</p>` : ""}
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })"
             class="app-tap py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-1">
@@ -2582,6 +2812,7 @@ async function saveLeaderDetails(leaderId) {
     leader.name = nameVal || `Leader #${leader.number}`;
     leader.phone = phoneVal;
     leader.address = addrVal;
+    ensureLeaderShareSecret(leader);
     if (pwVal) {
       leader.portalPassword = pwVal;
       leader.portalPasswordHash = sha256Hex(pwVal);
@@ -2597,68 +2828,143 @@ async function saveLeaderDetails(leaderId) {
     "success",
   );
 }
+async function notifyDriveLeaderDeleted(
+  leaderId,
+  leaderNumber,
+  oldName,
+  oldIds,
+  removeSlot = false,
+) {
+  if (!appState.gdriveUrl) return;
+  setSyncPillVisible(
+    true,
+    removeSlot
+      ? `Removing #${leaderNumber} permanently...`
+      : `Deleting #${leaderNumber} from Drive...`,
+  );
+  try {
+    const deleteBody = {
+      action: "deleteLeaderCompletely",
+      leaderId,
+      leaderNumber,
+      leaderName: oldName,
+      assetIds: oldIds,
+      removeSlot: Boolean(removeSlot),
+    };
+    if (remoteApiVersion >= 2) {
+      await postToDriveWithRetry(deleteBody);
+      if (removeSlot) await syncNowToCloud(true);
+    } else {
+      await Promise.all(
+        oldIds.map((aid) =>
+          postToDriveWithRetry({
+            action: "deleteAsset",
+            assetId: aid,
+          }).catch(() => {}),
+        ),
+      );
+      await syncNowToCloud(true);
+      if (remoteApiVersion >= 2) {
+        await postToDriveWithRetry(deleteBody).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.error(err);
+  } finally {
+    setSyncPillVisible(false);
+  }
+}
+function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
+  const leader = appState.leaders.find(
+    (l) => l.id === leaderId || String(l.number) === String(leaderId),
+  );
+  if (!leader) return;
+  const runPermanentRemoval = async () => {
+    const target = appState.leaders.find(
+      (l) => l.id === leaderId || String(l.number) === String(leaderId),
+    );
+    if (!target) return;
+    const slotNum = parseLeaderSlotNumber(target) || Number(target.number) || Number(target.id);
+    const slotKey = String(slotNum || target.id).replace(/^leader_/i, "").trim();
+    const oldName = target.name || `Leader #${slotKey}`;
+    const oldIds = collectAllLeaderAssetIds(target);
+    if (oldIds.length) {
+      oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
+      markAssetsDeleted(oldIds);
+    }
+    appState.leaders = appState.leaders.filter(
+      (l) => l.id !== target.id && String(l.number) !== slotKey,
+    );
+    markLeaderPurged(slotKey);
+    const cardEl = document.getElementById(`card-${target.id}`);
+    if (cardEl) cardEl.remove();
+    renderedLeaderLimit = Math.max(0, Math.min(renderedLeaderLimit, appState.leaders.length));
+    renderLeadersBatch(false);
+    renderSavedLibrary();
+    if (activeClientLeaderId === target.id || activeClientLeaderId === slotKey) {
+      enterClientSharedView(slotKey);
+    }
+    await saveStateToDB();
+    await notifyDriveLeaderDeleted(
+      target.id,
+      slotNum || Number(slotKey) || 0,
+      oldName,
+      oldIds,
+      true,
+    );
+    showToast(
+      `Leader #${slotKey} permanently deleted & slot removed forever!`,
+      "info",
+    );
+  };
+  if (skipConfirm) {
+    runPermanentRemoval();
+    return;
+  }
+  showConfirm(
+    `Permanent Delete #${leader.number}?`,
+    `Remove slot #${leader.number} (${leader.name || "Deleted Slot"}) completely from Admin list, Local Storage, and Google Drive? Card #${leader.number} will disappear permanently and link (?leader=${leader.id}) will stay closed!`,
+    runPermanentRemoval,
+    { okLabel: "Yes, Remove Forever" },
+  );
+}
 function deleteLeader(leaderId) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
+  if (isLeaderMarkedDeleted(leader)) {
+    permanentlyRemoveDeletedLeaderSlot(leaderId);
+    return;
+  }
   showConfirm(
-    `Delete Leader #${leader.number} Completely?`,
-    `Delete ALL data for Leader #${leader.number} (${leader.name})? Name, phone, address, PNG Frame 1 & 2, bill, and Google Drive files will be permanently removed and link (?leader=${leader.id}) will be closed!`,
+    `Delete Leader #${leader.number}?`,
+    `Choose "Disable Slot" to erase data and keep #${leader.number} (${leader.name}) reusable, OR "Permanent Delete" to remove card #${leader.number} forever (link ?leader=${leader.id} stays closed).`,
     async () => {
       const oldName = leader.name;
-      const oldIds = [
-        leader.png1Id,
-        leader.png2Id,
-        leader.bill && leader.bill.id,
-      ].filter(Boolean);
+      const oldIds = collectAllLeaderAssetIds(leader);
       const nowTs = Date.now();
       wipeLeaderSlotAsDeleted(leader, nowTs);
-      saveStateToDB();
+      await saveStateToDB();
       renderSingleLeaderCard(leader.id);
       renderSavedLibrary();
       if (activeClientLeaderId === leader.id) {
         enterClientSharedView(leader.id);
       }
-      if (appState.gdriveUrl) {
-        setSyncPillVisible(true, `Deleting #${leader.number} from Drive...`);
-        try {
-          if (remoteApiVersion >= 2) {
-            await postToDriveWithRetry({
-              action: "deleteLeaderCompletely",
-              leaderId: leader.id,
-              leaderNumber: leader.number,
-              leaderName: oldName,
-              assetIds: oldIds,
-            });
-          } else {
-            await Promise.all(
-              oldIds.map((aid) =>
-                postToDriveWithRetry({
-                  action: "deleteAsset",
-                  assetId: aid,
-                }).catch(() => {}),
-              ),
-            );
-            await syncNowToCloud(true);
-            if (remoteApiVersion >= 2) {
-              await postToDriveWithRetry({
-                action: "deleteLeaderCompletely",
-                leaderId: leader.id,
-                leaderNumber: leader.number,
-                leaderName: oldName,
-                assetIds: oldIds,
-              }).catch(() => {});
-            }
-          }
-        } catch (err) {
-          console.error(err);
-        } finally {
-          setSyncPillVisible(false);
-        }
-      }
+      await notifyDriveLeaderDeleted(
+        leader.id,
+        leader.number,
+        oldName,
+        oldIds,
+        false,
+      );
       showToast(
-        `Leader #${leader.number} deleted completely from Drive & link closed!`,
+        `Leader #${leader.number} disabled & Drive files deleted! Click "Permanent Delete" to remove card completely.`,
         "info",
       );
+    },
+    {
+      okLabel: `Disable Slot (Keep #${leader.number})`,
+      altLabel: `Permanent Delete (Remove #${leader.number})`,
+      onAlt: () => permanentlyRemoveDeletedLeaderSlot(leader.id, true),
     },
   );
 }
@@ -2668,6 +2974,10 @@ function reactivateLeaderSlot(leaderId) {
   if (!leader.name) leader.name = `Leader #${leader.number}`;
   leader.isDeleted = false;
   leader.deletedAt = 0;
+  leader.shareSecret = "";
+  leader.shareSalt = "";
+  leader.customShareLink = "";
+  ensureLeaderShareSecret(leader);
   leader.updatedAt = Date.now();
   unmarkLeaderDeleted(leader.number);
   saveStateToDB();
@@ -4760,26 +5070,28 @@ function slugifyLeaderName(name) { return String(name || "")
 .replace(/-+/g, "-")
 .replace(/^-|-$/g, "");
 }
+function isLegacyPlainLeaderUrl(rawUrl) { try { const u = new URL(String(rawUrl || "").trim(), getBasePortalUrl());
+const lp = u.searchParams.get("leader");
+const legacyId = u.searchParams.get("id");
+if (!lp && !legacyId) return false;
+if (lp && isEncryptedLeaderToken(lp) && !legacyId) return false;
+return true;
+} catch (_) { return false;
+}
+}
 function buildDefaultLeaderLink(leaderId) { const url = new URL(getBasePortalUrl());
 url.search = "";
 url.hash = "";
 const leader = appState.leaders.find((l) => l.id === leaderId);
-const rawName = String((leader && leader.name) || "").trim();
-const isDefaultName =
-!rawName ||
-rawName.toLowerCase() ===
-`leader #${(leader && leader.number) || leaderId}`;
-const slug = !isDefaultName ? slugifyLeaderName(rawName) : "";
-if (slug) { url.searchParams.set("leader", slug);
-url.searchParams.set("id", String(leader.id));
-} else { url.searchParams.set("leader", String(leaderId));
+const encToken = leader ? encryptLeaderLinkToken(leader) : "";
+if (encToken) { url.searchParams.set("leader", encToken);
 }
 if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) { url.searchParams.set("gdrive", appState.gdriveUrl);
 }
 return url.toString();
 }
 function getPermanentLeaderLink(leaderId) { const leader = appState.leaders.find((l) => l.id === leaderId);
-if (leader && leader.customShareLink && leader.customShareLink.trim()) { return leader.customShareLink.trim();
+if (leader && leader.customShareLink && leader.customShareLink.trim() && !isLegacyPlainLeaderUrl(leader.customShareLink)) { return leader.customShareLink.trim();
 }
 return buildDefaultLeaderLink(leaderId);
 }
@@ -4932,7 +5244,10 @@ showToast(
 return;
 }
 activeShareLeaderId = leaderId;
+const hadSecretBefore = Boolean(leader.shareSecret && leader.shareSalt);
 const link = getPermanentLeaderLink(leaderId);
+if (!hadSecretBefore && leader.shareSecret) { saveStateToDB();
+}
 activeShareLastLink = link;
 document.getElementById("share-modal-title").textContent =
 `Permanent Link: ${leader.name} (#${leader.number})`;
@@ -4991,9 +5306,12 @@ const fullMessage = buildLeaderShareMessage(leader, link, false, shouldCheckBill
 const msgEl = document.getElementById("share-message-input");
 if (msgEl) msgEl.value = fullMessage;
 updateShareWhatsAppHref(leader, link, fullMessage);
-document.getElementById("preview-client-btn").onclick = () => { closeShareModal();
+document.getElementById("preview-client-btn").onclick = () => { const encTok = encryptLeaderLinkToken(leader);
+closeShareModal();
 isPreviewingFromAdmin = true;
-enterClientSharedView(leaderId);
+activeClientLinkToken = encTok || "";
+activeClientVerified = true;
+enterClientSharedView(encTok || leaderId, { internalLeaderId: leader.id });
 };
 const modal = document.getElementById("share-modal");
 modal.classList.remove("hidden");
@@ -5110,13 +5428,19 @@ const leader = appState.leaders.find((l) => l.id === activeShareLeaderId);
 if (!leader) return;
 const input = document.getElementById("share-link-input");
 const val = String(input.value || "").trim();
-leader.customShareLink = val;
+const defaultEncLink = buildDefaultLeaderLink(leader.id);
+if (val && isLegacyPlainLeaderUrl(val)) { showToast("Plain ?leader=name/id links are disabled for security. Use encrypted link!", "error");
+input.value = defaultEncLink;
+return;
+}
+leader.customShareLink = val === defaultEncLink ? "" : val;
 leader.updatedAt = Date.now();
 saveStateToDB();
-const syncedMsg = syncShareMessageLinkLine(leader, val);
-updateShareWhatsAppHref(leader, val, syncedMsg);
+const effective = leader.customShareLink || defaultEncLink;
+const syncedMsg = syncShareMessageLinkLine(leader, effective);
+updateShareWhatsAppHref(leader, effective, syncedMsg);
 if (appState.gdriveUrl) syncNowToCloud(true);
-showToast("Custom share link saved!", "success");
+showToast("Share link saved!", "success");
 }
 function resetCustomShareLink() { if (!activeShareLeaderId) return;
 const leader = appState.leaders.find((l) => l.id === activeShareLeaderId);
@@ -5129,7 +5453,24 @@ saveStateToDB();
 const syncedMsg = syncShareMessageLinkLine(leader, defaultLink);
 updateShareWhatsAppHref(leader, defaultLink, syncedMsg);
 if (appState.gdriveUrl) syncNowToCloud(true);
-showToast("Reset to default link!", "info");
+showToast("Reset to encrypted link!", "info");
+}
+async function rotateLeaderShareLink() { if (!activeShareLeaderId) return;
+const leader = appState.leaders.find((l) => l.id === activeShareLeaderId);
+if (!leader) return;
+leader.shareSecret = generateRandomBase64UrlToken(16);
+leader.shareSalt = generateRandomBase64UrlToken(6);
+leader.customShareLink = "";
+leader.updatedAt = Date.now();
+const newLink = buildDefaultLeaderLink(leader.id);
+const linkEl = document.getElementById("share-link-input");
+if (linkEl) linkEl.value = newLink;
+const syncedMsg = syncShareMessageLinkLine(leader, newLink);
+updateShareWhatsAppHref(leader, newLink, syncedMsg);
+showToast("New encrypted link generated! Old shared links are now disabled.", "success");
+if (appState.gdriveUrl) { await syncNowToCloud(true);
+} else { await saveStateToDB();
+}
 }
 function closeShareModal() { const modal = document.getElementById("share-modal");
 modal.classList.add("hidden");
@@ -5142,53 +5483,37 @@ if (msgInp) msgInp.value = "";
 }
 function copyShareLink() { const input = document.getElementById("share-link-input");
 if (activeShareLeaderId) { const leader = appState.leaders.find((l) => l.id === activeShareLeaderId);
-if (leader) { leader.customShareLink = String(input.value || "").trim();
+if (leader) { const typedVal = String(input.value || "").trim();
+const defaultLink = buildDefaultLeaderLink(leader.id);
+if (typedVal && !isLegacyPlainLeaderUrl(typedVal)) { leader.customShareLink = typedVal === defaultLink ? "" : typedVal;
 saveStateToDB();
-const syncedMsg = syncShareMessageLinkLine(leader, leader.customShareLink,);
-updateShareWhatsAppHref(leader, leader.customShareLink, syncedMsg);
+}
+const effective = leader.customShareLink || defaultLink;
+const syncedMsg = syncShareMessageLinkLine(leader, effective);
+updateShareWhatsAppHref(leader, effective, syncedMsg);
 }
 }
 input.select();
 input.setSelectionRange(0, 99999);
 document.execCommand("copy");
-showToast("Link copied!", "success");
+showToast("Encrypted link copied!", "success");
 }
-function resolveLeaderByParam(paramVal, idHintOverride = null) { const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search)
-: new URLSearchParams();
-const explicitId = String(idHintOverride || params.get("id") || "")
-.replace(/^leader_/i, "")
-.trim();
-if (explicitId) { const byExplicit = appState.leaders.find((l) => l.id === explicitId || String(l.number) === explicitId,);
-if (byExplicit) return byExplicit;
-if (/^\d+$/.test(explicitId)) {
-return {
-id: explicitId,
-number: parseInt(explicitId, 10),
-name: paramVal ? String(paramVal) : `Leader #${explicitId}`,
-isDeleted: isLeaderMarkedDeleted(null, explicitId), };
+function resolveLeaderByParam(paramVal, options = {}) { const opts = typeof options === "object" && options ? options : { internalLeaderId: options };
+const internalId = opts.internalLeaderId ? String(opts.internalLeaderId).replace(/^leader_/i, "").trim() : "";
+if (internalId && ((isPreviewingFromAdmin && isAdminUnlocked()) || (activeClientVerified && String(activeClientLeaderId) === internalId))) { const byInternal = appState.leaders.find((l) => l.id === internalId || String(l.number) === internalId);
+if (byInternal) return byInternal;
+}
+const decoded = decryptEncryptedLeaderToken(paramVal);
+if (!decoded) return null;
+const byNum = appState.leaders.find((l) => l.id === decoded.id || String(l.number) === String(decoded.number));
+if (isLeaderMarkedDeleted(byNum, decoded.id)) {
+return { id: decoded.id, number: decoded.number, name: `Leader #${decoded.number}`, isDeleted: true };
+}
+if (!byNum) return null;
+if (!opts.skipSecretCheck) { if (!byNum.shareSecret || String(byNum.shareSecret) !== String(decoded.secret)) { return null;
 }
 }
-if (!paramVal) return null;
-const cleaned = String(paramVal)
-.replace(/^leader_/i, "")
-.trim();
-const byIdOrNum = appState.leaders.find((l) => l.id === paramVal || l.id === cleaned || String(l.number) === cleaned,);
-if (byIdOrNum) return byIdOrNum;
-const targetSlug = slugifyLeaderName(paramVal);
-if (targetSlug) { const bySlug = appState.leaders.find((l) => slugifyLeaderName(l.name) === targetSlug,);
-if (bySlug) return bySlug;
-}
-const numMatch = cleaned.match(/^(\d+)(?:-|$)/);
-if (numMatch) { const numStr = numMatch[1];
-const byPrefix = appState.leaders.find((l) => l.id === numStr || String(l.number) === numStr,);
-if (byPrefix) return byPrefix;
-return {
-id: numStr,
-number: parseInt(numStr, 10),
-name: `Leader #${numStr}`,
-isDeleted: isLeaderMarkedDeleted(null, numStr), };
-}
-return appState.leaders[0] || null;
+return byNum;
 }
 function getExpectedLeaderPasswordHash(leader) { if (!leader) return "";
 if (leader.portalPasswordHash) return String(leader.portalPasswordHash);
@@ -5214,8 +5539,8 @@ icon.className = "fa-regular fa-eye";
 }
 function submitClientPortalPassword(event) { if (event) event.preventDefault();
 const params = new URLSearchParams(window.location.search);
-const paramLeader = params.get("leader") || activeClientLeaderId;
-const leader = resolveLeaderByParam(paramLeader, activeClientLeaderId);
+const paramLeader = activeClientLinkToken || params.get("leader");
+const leader = resolveLeaderByParam(paramLeader, { internalLeaderId: activeClientVerified ? activeClientLeaderId : null });
 if (!leader) return;
 const scope = `client_${leader.id}`;
 const input = document.getElementById("client-password-input");
@@ -5238,7 +5563,7 @@ if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
 if (appState.gdriveUrl) { loadClientFastFromDrive(paramLeader, { isBackground: true, pwHash: expectedHash, });
 }
-enterClientSharedView(paramLeader);
+enterClientSharedView(paramLeader, { internalLeaderId: leader.id });
 showToast("लीडर पोर्टल सफलतापूर्वक खुल गया!", "success");
 } else { const failRes = recordFailedPasswordAttempt(scope);
 if (errorEl) {
@@ -5270,12 +5595,13 @@ phoneEl.classList.add("hidden");
 }
 }
 function lockClientPortal() { if (!activeClientLeaderId) return;
-sessionStorage.removeItem(`osca_client_auth_${activeClientLeaderId}`);
+const lockedId = activeClientLeaderId;
+sessionStorage.removeItem(`osca_client_auth_${lockedId}`);
 isPreviewingFromAdmin = false;
 scrubLockedClientDomContainers();
 const params = new URLSearchParams(window.location.search);
-const leaderParam = params.get("leader") || activeClientLeaderId;
-enterClientSharedView(leaderParam);
+const leaderParam = activeClientLinkToken || params.get("leader") || lockedId;
+enterClientSharedView(leaderParam, { internalLeaderId: activeClientVerified ? lockedId : null });
 showToast("लीडर पोर्टल सुरक्षित रूप से लॉक हो गया।", "info");
 }
 const CLIENT_FRONT_POSTER_LIMIT = 10;
@@ -5314,13 +5640,48 @@ clientPosterShowAll = clientVisiblePosterLimit >= totalCount;
 if (activeClientLeaderId) { enterClientSharedView(activeClientLeaderId, { preserveScroll: true });
 }
 }
+function enterInvalidLeaderLinkView() { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+activeClientLeaderId = null;
+activeClientLinkToken = "";
+activeClientVerified = false;
+isPreviewingFromAdmin = false;
+document.documentElement.classList.remove("admin-locked");
+document.getElementById("admin-lock-screen").classList.add("hidden");
+document.getElementById("admin-view").classList.add("hidden");
+document.getElementById("admin-header-controls").classList.add("hidden");
+document.getElementById("bottom-search-bar").classList.add("hidden");
+document.getElementById("client-view").classList.remove("hidden");
+document.documentElement.classList.add("is-client-link", "client-ready");
+const exitBtn = document.getElementById("client-preview-exit");
+if (exitBtn) exitBtn.classList.add("hidden");
+const invalidBanner = document.getElementById("client-invalid-link-banner");
+const deletedBanner = document.getElementById("client-deleted-banner");
+const lockScreen = document.getElementById("client-lock-screen");
+const activeContent = document.getElementById("client-active-content");
+const framesEl = document.getElementById("client-frames-container");
+const gridEl = document.getElementById("client-all-today-grid");
+scrubLockedClientDomContainers();
+if (invalidBanner) invalidBanner.classList.remove("hidden");
+if (deletedBanner) deletedBanner.classList.add("hidden");
+if (lockScreen) lockScreen.classList.add("hidden");
+if (activeContent) activeContent.classList.add("hidden");
+if (framesEl) framesEl.innerHTML = "";
+if (gridEl) gridEl.innerHTML = "";
+document.getElementById("mode-badge").innerHTML = `<i class="fa-solid fa-shield-halved text-[10px]"></i> अमान्य लिंक`;
+}
 function enterClientSharedView(leaderParam, options = {}) { refreshLiveDateIfChanged();
-const leader = resolveLeaderByParam(leaderParam);
-if (!leader) return;
+const internalFallbackId = options.internalLeaderId || (activeClientVerified && String(leaderParam) === String(activeClientLeaderId) ? activeClientLeaderId : null) || (isPreviewingFromAdmin && isAdminUnlocked() ? leaderParam : null);
+const leader = resolveLeaderByParam(leaderParam, { internalLeaderId: internalFallbackId });
+if (!leader) { enterInvalidLeaderLinkView();
+return;
+}
 if (lastClientLeaderRenderedId !== leader.id) { clientPosterShowAll = false;
 lastClientLeaderRenderedId = leader.id;
 }
+if (typeof closeStudioEditor === "function") closeStudioEditor(true);
 activeClientLeaderId = leader.id;
+if (isEncryptedLeaderToken(leaderParam)) activeClientLinkToken = String(leaderParam).trim();
+if (!leader.isDeleted && !isLeaderMarkedDeleted(leader, leaderParam)) activeClientVerified = true;
 document.documentElement.classList.remove("admin-locked");
 document.getElementById("admin-lock-screen").classList.add("hidden");
 document.getElementById("admin-view").classList.add("hidden");
@@ -5332,11 +5693,13 @@ const exitBtn = document.getElementById("client-preview-exit");
 if (isPreviewingFromAdmin) { exitBtn.classList.remove("hidden");
 } else { exitBtn.classList.add("hidden");
 }
+const invalidBanner = document.getElementById("client-invalid-link-banner");
 const deletedBanner = document.getElementById("client-deleted-banner");
 const lockScreen = document.getElementById("client-lock-screen");
 const activeContent = document.getElementById("client-active-content");
 const framesEl = document.getElementById("client-frames-container");
 const gridEl = document.getElementById("client-all-today-grid");
+if (invalidBanner) invalidBanner.classList.add("hidden");
 if (isLeaderMarkedDeleted(leader, leaderParam)) { if (deletedBanner) deletedBanner.classList.remove("hidden");
 if (lockScreen) lockScreen.classList.add("hidden");
 if (activeContent) activeContent.classList.add("hidden");
@@ -5517,7 +5880,7 @@ const addBtn = document.getElementById("add-leader-slot-btn");
 if (addBtn) addBtn.classList.toggle("hidden", isLeaderDirectoryReadOnly);
 const loadBtn = document.getElementById("load-all-leaders-btn");
 if (loadBtn) loadBtn.classList.toggle("hidden", isLeaderDirectoryReadOnly);
-document.querySelectorAll(".admin-only-quality-btn").forEach((el) => { el.classList.toggle("hidden", isLeaderDirectoryReadOnly);
+document.querySelectorAll(".admin-only-quality-btn, .admin-edit-btn").forEach((el) => { el.classList.toggle("hidden", isLeaderDirectoryReadOnly);
 });
 const dirTitle = document.getElementById("leaders-dir-title");
 if (dirTitle) {
@@ -5537,6 +5900,8 @@ if (searchInp) { searchInp.placeholder = isLeaderDirectoryReadOnly ? "Search Lea
 syncDownloadQualityControlsUI();
 }
 function activateManagerView() { activeClientLeaderId = null;
+activeClientLinkToken = "";
+activeClientVerified = false;
 document.documentElement.classList.remove("is-client-link", "client-ready");
 const url = new URL(window.location.href);
 url.searchParams.delete("leader");
@@ -5577,7 +5942,10 @@ activateAllLeadersDirectoryTab();
 function activateAllLeadersDirectoryTab() { if (!isAdminUnlocked()) { document.documentElement.classList.add("admin-locked");
 return;
 }
+if (typeof closeStudioEditor === "function") closeStudioEditor(true);
 activeClientLeaderId = null;
+activeClientLinkToken = "";
+activeClientVerified = false;
 document.documentElement.classList.remove("is-client-link", "client-ready", "admin-locked",);
 document.getElementById("client-view").classList.add("hidden");
 document.getElementById("client-preview-exit").classList.add("hidden");
@@ -5735,7 +6103,10 @@ return p;
 if (list.length > 0) compactPostersByDate[dateKey] = list;
 });
 // Sort strictly by leader number (#1, #2, #3...) and queue PNG 1 + PNG 2 together per leader
-const orderedLeaders = [...appState.leaders].sort((a, b) => (a.number || 0) - (b.number || 0),);
+const purgedLeaderSet = new Set((appState.purgedLeaderIds || []).map((id) => String(id).replace(/^leader_/i, "").trim()).filter(Boolean),);
+const orderedLeaders = [...appState.leaders]
+.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)))
+.sort((a, b) => (a.number || 0) - (b.number || 0),);
 const compactLeaders = orderedLeaders.map((l) => { const compactPngsByDate = {};
 if (l.pngsByDate && typeof l.pngsByDate === "object") { Object.keys(l.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
 const sb = l.pngsByDate[rawDk];
@@ -5777,7 +6148,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: Number(l.deletedAt) || 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: Number(l.deletedAt) || 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 if (copy[pk] && isUploadableMediaData(copy[pk])) {
 const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -5897,19 +6268,20 @@ if (typeof onChunkProgress === "function") { onChunkProgress(doneChunks, totalCh
 await postToDriveWithRetry({ action: "finalizeAssetChunks", assetId, totalChunks, totalLength: str.length, mime: meta.mime || "image/png", thumbDataUrl: meta.thumbDataUrl || "", });
 return true;
 }
-async function syncNowToCloud(silent = false, forceUploadAll = false) { await saveStateToDB();
-if (!appState.gdriveUrl) { if (!silent)
+async function syncNowToCloud(silent = false, forceUploadAll = false) { if (!appState.gdriveUrl) { await saveStateToDB();
+if (!silent)
 showToast("Saved locally! Connect Google Drive URL to sync across devices.", "info",);
 return;
 }
 if (isSyncingNow) { pendingSyncAfterCurrent = true;
+await saveStateToDB();
 return;
 }
 isSyncingNow = true;
 setSyncPillVisible(true, "Syncing to Drive...");
 const progressEl = document.getElementById("sync-progress-text");
 let needsBackgroundPull = false;
-try {
+try { await saveStateToDB();
 // Fast metadata-only pull FIRST so remoteApiVersion & existing Drive deletions/items are known before compacting payload
 const remoteState = await fetchJsonWithTimeout(
 `${appState.gdriveUrl}?action=getState&metaOnly=1&t=${Date.now()}`,
@@ -5930,12 +6302,25 @@ const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(remoteState
 ? remoteState.deletedAssetIds
 : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-1500);
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(remoteState && Array.isArray(remoteState.deletedLeaderIds)
-? remoteState.deletedLeaderIds
+const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(remoteState && Array.isArray(remoteState.purgedLeaderIds)
+? remoteState.purgedLeaderIds
 : []),] .map((id) => String(id)
 .replace(/^leader_/i, "")
 .trim(),)
 .filter(Boolean),);
+const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(remoteState && Array.isArray(remoteState.deletedLeaderIds)
+? remoteState.deletedLeaderIds
+: []), ...purgedLeaderSet,] .map((id) => String(id)
+.replace(/^leader_/i, "")
+.trim(),)
+.filter(Boolean),);
+appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+if (purgedLeaderSet.size > 0) { const hadPurgedLocal = appState.leaders.some((l) => l && purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+if (hadPurgedLocal) { appState.leaders = appState.leaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+needsBackgroundPull = true;
+}
+compactLeaders = compactLeaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+}
 if (remoteState && remoteState.postersByDate) { Object.keys(remoteState.postersByDate).forEach((dateKey) => { const localList = (compactPostersByDate[dateKey] || []).filter((p) => p && !deletedSet.has(p.id),);
 const seen = new Set(localList.map((p) => p.id));
 (remoteState.postersByDate[dateKey] || []).forEach((rItem) => { if (rItem && rItem.id && !seen.has(rItem.id) && !deletedSet.has(rItem.id)
@@ -5993,6 +6378,9 @@ if (!merged.portalPassword && localL.portalPassword)
 merged.portalPassword = localL.portalPassword;
 if (!merged.portalPasswordHash && localL.portalPasswordHash)
 merged.portalPasswordHash = localL.portalPasswordHash;
+if (!merged.shareSecret && localL.shareSecret) { merged.shareSecret = localL.shareSecret;
+merged.shareSalt = localL.shareSalt || merged.shareSalt || "";
+}
 if (!merged.billMeta && localL.billMeta)
 merged.billMeta = localL.billMeta;
 if (!merged.bill && localL.bill && (!localL.bill.id || !deletedSet.has(localL.bill.id))
@@ -6003,6 +6391,9 @@ compactLeaders[i] = merged;
 needsBackgroundPull = true;
 } else if (remoteL && !remoteL.isDeleted) {
 // Local is newer (e.g. edited name/phone/bill), but rescue any non-deleted remote PNG/Bill missing locally
+if (!localL.shareSecret && remoteL.shareSecret) { localL.shareSecret = remoteL.shareSecret;
+localL.shareSalt = remoteL.shareSalt || "";
+}
 ["png1", "png2"].forEach((pk) => {
 const idKey = `${pk}Id`;
 if (!localL[pk] && !localL[idKey] && remoteL[pk] && (!remoteL[idKey] || !deletedSet.has(remoteL[idKey]))
@@ -6022,8 +6413,9 @@ if (mergeLeaderDateMapsForSync(localL, remoteL, deletedSet)) { needsBackgroundPu
 }
 });
 }
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-500);
-const uploadStatePayloadAndAssets = async (useChunk, curPosters, curLeaders, curAssets) => { const payload = { postersByDate: curPosters, leaders: curLeaders, deletedAssetIds: appState.deletedAssetIds, deletedLeaderIds: appState.deletedLeaderIds, savedAt: Date.now(), };
+appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
+appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+const uploadStatePayloadAndAssets = async (useChunk, curPosters, curLeaders, curAssets) => { const payload = { postersByDate: curPosters, leaders: curLeaders, deletedAssetIds: appState.deletedAssetIds, deletedLeaderIds: appState.deletedLeaderIds, purgedLeaderIds: appState.purgedLeaderIds, savedAt: Date.now(), };
 	if (useChunk && curAssets.length > 0) { const CHUNK_THRESHOLD = 750000;
 	const isChunkedItem = (a) => isBlobRefValue(a.dataUrl) || (a.dataUrl || "").length > CHUNK_THRESHOLD;
 	const chunkedAssets = curAssets.filter(isChunkedItem);
@@ -6310,9 +6702,11 @@ markLeaderDeleted(key);
 const ts = Number(deletedAtTs) || Date.now();
 const idx = appState.leaders.findIndex((l) => l.id === key || String(l.number) === key,);
 if (idx !== -1) { const prev = appState.leaders[idx];
-const oldIds = [prev.png1Id, prev.png2Id, prev.bill && prev.bill.id].filter(Boolean);
-if (oldIds.length) markAssetsDeleted(oldIds);
-appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
+const oldIds = collectAllLeaderAssetIds(prev);
+if (oldIds.length) { oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
+markAssetsDeleted(oldIds);
+}
+appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
 return appState.leaders[idx];
 }
 return null;
@@ -6392,6 +6786,8 @@ phone:
 remoteLeader.phone !== undefined ? remoteLeader.phone : prev.phone || "",
 address: remoteLeader.address !== undefined ? remoteLeader.address : prev.address || "", portalPassword: remoteLeader.portalPassword !== undefined ? remoteLeader.portalPassword : prev.portalPassword || "", portalPasswordHash: remoteLeader.portalPasswordHash !== undefined ? remoteLeader.portalPasswordHash : prev.portalPasswordHash || (remoteLeader.portalPassword ? sha256Hex(remoteLeader.portalPassword)
 : ""),
+shareSecret: remoteLeader.shareSecret || prev.shareSecret || "",
+shareSalt: remoteLeader.shareSalt || prev.shareSalt || "",
 customShareLink: remoteLeader.customShareLink || prev.customShareLink || "",
 png1: mPng1.val,
 png1Id: mPng1.id,
@@ -6416,58 +6812,95 @@ lastCloudPullAt = Date.now();
 const isBg = Boolean(options.isBackground);
 if (!isBg) { setClientLoadingStatus("आज का पहला पोस्टर और PNG फ्रेम लोड हो रहा है...");
 }
-try { const urlParams = new URLSearchParams(window.location.search);
-const matchedLocal = resolveLeaderByParam(leaderParam);
-const driveLookupId = options.idHint || urlParams.get("id") || (matchedLocal && matchedLocal.id) || leaderParam;
+try { const resolvedToken = isEncryptedLeaderToken(leaderParam) ? String(leaderParam).trim() : (activeClientLinkToken || "");
+const decodedToken = decryptEncryptedLeaderToken(resolvedToken);
+if (!decodedToken) { if (!isBg) enterInvalidLeaderLinkView();
+return false;
+}
+const cleanedParam = String(decodedToken.id);
+const matchedLocal = appState.leaders.find((l) => l.id === cleanedParam || String(l.number) === cleanedParam,);
 const authPwHash =
 options.pwHash ||
-sessionStorage.getItem(`osca_client_auth_${driveLookupId}`) ||
+sessionStorage.getItem(`osca_client_auth_${cleanedParam}`) ||
 (matchedLocal
 ? sessionStorage.getItem(`osca_client_auth_${matchedLocal.id}`)
 : "") || "";
-const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&id=${encodeURIComponent(driveLookupId)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
+const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&token=${encodeURIComponent(resolvedToken)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
 const data = await fetchJsonWithTimeout(fastUrl, { cache: "no-store" }, 22000,);
-if (!data) return false;
+if (!data) { if (!isBg && !activeClientVerified) enterInvalidLeaderLinkView();
+return false;
+}
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+if (data.leaderInvalidToken) { enterInvalidLeaderLinkView();
+return false;
+}
 const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(Array.isArray(data.deletedAssetIds) ? data.deletedAssetIds : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-500);
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []),] .map((id) => String(id)
+const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(Array.isArray(data.purgedLeaderIds) ? data.purgedLeaderIds : []),] .map((id) => String(id)
 .replace(/^leader_/i, "")
 .trim(),)
 .filter(Boolean),);
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-500);
-const cleanedParam = String(leaderParam)
+const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []), ...purgedLeaderSet,] .map((id) => String(id)
 .replace(/^leader_/i, "")
-.trim();
-const existingLocalLeader = appState.leaders.find((l) => l.id === leaderParam || l.id === cleanedParam || String(l.number) === cleanedParam,);
+.trim(),)
+.filter(Boolean),);
+appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
+appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+if (purgedLeaderSet.has(cleanedParam)) { markLeaderPurged(cleanedParam);
+appState.leaders = appState.leaders.filter((l) => l && l.id !== cleanedParam && String(l.number) !== cleanedParam);
+activeClientLeaderId = cleanedParam;
+activeClientLinkToken = resolvedToken;
+saveStateToDB();
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+return true;
+}
+const existingLocalLeader = matchedLocal;
 const existingToday = appState.postersByDate[liveTodayStr] || [];
 const existingById = new Map(existingToday.filter((p) => p && p.id).map((p) => [p.id, p]),);
 let extraPosterRefs = [];
-if (data.fastBundle) { if (data.lockedByServer && data.leader) { unmarkLeaderDeleted(data.leader.number || data.leader.id);
-upsertClientLeaderInState(data.leader);
+if (data.fastBundle) { if (data.lockedByServer && data.leader) { if (data.leader.shareSecret && String(data.leader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+return false;
+}
+unmarkLeaderDeleted(data.leader.number || data.leader.id);
+const lockedMerged = upsertClientLeaderInState(data.leader);
+if (lockedMerged && !lockedMerged.shareSecret) lockedMerged.shareSecret = decodedToken.secret;
+activeClientLeaderId = lockedMerged ? lockedMerged.id : cleanedParam;
+activeClientLinkToken = resolvedToken;
+activeClientVerified = true;
 ensureLeaderSlots();
 saveStateToDB();
-enterClientSharedView(leaderParam, { preserveScroll: isBg });
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) { wipeLeaderSlotAsDeleted(leaderParam, data.leader?.deletedAt || Date.now(),);
+if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) { wipeLeaderSlotAsDeleted(cleanedParam, data.leader?.deletedAt || Date.now(),);
+activeClientLeaderId = cleanedParam;
+activeClientLinkToken = resolvedToken;
 ensureLeaderSlots();
 saveStateToDB();
-enterClientSharedView(leaderParam, { preserveScroll: isBg });
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (data.leader) { const localDeletedAt = existingLocalLeader?.isDeleted ? Math.max(Number(existingLocalLeader.deletedAt) || 0, Number(existingLocalLeader.updatedAt) || 0,)
+if (data.leader) { if (data.leader.shareSecret && String(data.leader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+return false;
+}
+const localDeletedAt = existingLocalLeader?.isDeleted ? Math.max(Number(existingLocalLeader.deletedAt) || 0, Number(existingLocalLeader.updatedAt) || 0,)
 : 0;
 const remoteUpdated = Number(data.leader.updatedAt) || 0;
 const serverSaysDeleted = deletedLeaderSet.has(String(data.leader.number || cleanedParam)) && remoteUpdated <= localDeletedAt;
 if ((localDeletedAt > 0 && localDeletedAt >= remoteUpdated) || serverSaysDeleted) { wipeLeaderSlotAsDeleted(data.leader, localDeletedAt || Date.now());
+activeClientLeaderId = cleanedParam;
+activeClientLinkToken = resolvedToken;
 ensureLeaderSlots();
 saveStateToDB();
-enterClientSharedView(leaderParam, { preserveScroll: isBg });
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
 unmarkLeaderDeleted(data.leader.number || data.leader.id);
 const fastMerged = upsertClientLeaderInState(data.leader);
+if (fastMerged && !fastMerged.shareSecret) fastMerged.shareSecret = decodedToken.secret;
+activeClientLeaderId = fastMerged ? fastMerged.id : cleanedParam;
+activeClientLinkToken = resolvedToken;
+activeClientVerified = true;
 if (fastMerged) { const fastAssetFetches = [];
 const seenFastIds = new Set();
 ["png1", "png2"].forEach((pk) => {
@@ -6488,10 +6921,14 @@ if (fastAssetFetches.length > 0) { await Promise.all(fastAssetFetches);
 }
 }
 } else if (deletedLeaderSet.has(cleanedParam)) { wipeLeaderSlotAsDeleted(cleanedParam, Date.now());
+activeClientLeaderId = cleanedParam;
+activeClientLinkToken = resolvedToken;
 ensureLeaderSlots();
 saveStateToDB();
-enterClientSharedView(leaderParam, { preserveScroll: isBg });
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
+} else { enterInvalidLeaderLinkView();
+return false;
 }
 const refs = (Array.isArray(data.todayPosterRefs) ? data.todayPosterRefs : []).filter((r) => r && r.id && !deletedSet.has(r.id));
 const firstHydrated = Array.isArray(data.todayPosters) && data.todayPosters[0] ? data.todayPosters[0] : null;
@@ -6519,10 +6956,9 @@ else delete appState.postersByDate[liveTodayStr];
 }
 } else if (data.postersByDate || data.leaders) {
 // Backward-compatible v1 Apps Script fast client path:
-// fetch ONLY 1st today poster + leader PNG 1 & PNG 2 in parallel first!
-const isNumericReq = /^\d+$/.test(cleanedParam);
-const matchedLeader = (data.leaders || []).find((l) => l.id === leaderParam || l.id === cleanedParam || String(l.number) === cleanedParam,);
-const remoteLeader = matchedLeader || (!isNumericReq ? (data.leaders || [])[0] : null);
+// ONLY match by decoded.id AND verify shareSecret matches strictly!
+const matchedLeader = (data.leaders || []).find((l) => l.id === cleanedParam || String(l.number) === cleanedParam,);
+const remoteLeader = matchedLeader || null;
 const remoteDeletedAt = remoteLeader?.isDeleted
 ? Math.max(Number(remoteLeader.deletedAt) || 0, Number(remoteLeader.updatedAt) || 0,)
 : 0;
@@ -6532,12 +6968,20 @@ const localDeletedAt = existingLocalLeader?.isDeleted
 const effectiveDeletedAt = Math.max(remoteDeletedAt, localDeletedAt);
 const remoteActiveUpdate = remoteLeader && !remoteLeader.isDeleted ? Number(remoteLeader.updatedAt) || 0 : 0;
 if ((remoteLeader && remoteLeader.isDeleted) || (!remoteLeader && deletedLeaderSet.has(cleanedParam)) || (effectiveDeletedAt > 0 && effectiveDeletedAt >= remoteActiveUpdate) || (deletedLeaderSet.has(cleanedParam) && remoteActiveUpdate <= effectiveDeletedAt)
-) { wipeLeaderSlotAsDeleted(leaderParam, effectiveDeletedAt || Date.now());
+) { wipeLeaderSlotAsDeleted(cleanedParam, effectiveDeletedAt || Date.now());
+activeClientLeaderId = cleanedParam;
+activeClientLinkToken = resolvedToken;
 ensureLeaderSlots();
 saveStateToDB();
-enterClientSharedView(leaderParam, { preserveScroll: isBg });
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
+if (!remoteLeader || !remoteLeader.shareSecret || String(remoteLeader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+return false;
+}
+activeClientLeaderId = remoteLeader.id;
+activeClientLinkToken = resolvedToken;
+activeClientVerified = true;
 if (remoteLeader && !remoteLeader.isDeleted && remoteActiveUpdate > effectiveDeletedAt) { unmarkLeaderDeleted(remoteLeader.number || cleanedParam);
 }
 const remoteToday = ((data.postersByDate && data.postersByDate[liveTodayStr]) || []).filter((p) => p && p.id && !deletedSet.has(p.id));
@@ -6625,7 +7069,7 @@ const metaSuffix = options.scanFolders ? "" : "&metaOnly=1";
 const data = await fetchJsonWithTimeout(
 `${appState.gdriveUrl}?action=${endpointAction}${metaSuffix}&t=${Date.now()}`,
 { cache: "no-store" }, reqTimeout,);
-if (!data || (!data.postersByDate && !data.leaders && !data.deletedLeaderIds)
+if (!data || (!data.postersByDate && !data.leaders && !data.deletedLeaderIds && !data.purgedLeaderIds)
 )
 return false;
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
@@ -6635,11 +7079,16 @@ let changed = false;
 const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(Array.isArray(data.deletedAssetIds) ? data.deletedAssetIds : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-1500);
 const priorityLibDate = appState.selectedDate || (libraryFilterMode === "date" ? libraryFilterDate : liveTodayStr) || liveTodayStr;
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []),] .map((id) => String(id)
+const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(Array.isArray(data.purgedLeaderIds) ? data.purgedLeaderIds : []),] .map((id) => String(id)
 .replace(/^leader_/i, "")
 .trim(),)
 .filter(Boolean),);
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-500);
+const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []), ...purgedLeaderSet,] .map((id) => String(id)
+.replace(/^leader_/i, "")
+.trim(),)
+.filter(Boolean),);
+appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
+appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
 let todayFirstTask = null;
 const todayRestTasks = [];
 const otherDateTasks = [];
@@ -6705,6 +7154,14 @@ return num ? { ...item, id: String(num), number: num } : null;
 const hydratedLeaders = [];
 normalizedRemote.forEach((item, idx) => { const prev = existingByNum.get(item.number) || {};
 const leaderKey = String(item.number);
+if (purgedLeaderSet.has(leaderKey)) { deletedLeaderSet.add(leaderKey);
+const staleIds = collectAllLeaderAssetIds(prev);
+if (staleIds.length > 0) { staleIds.forEach((aid) => clearLocalAssetCachesById(aid));
+markAssetsDeleted(staleIds);
+}
+if (prev && prev.id) changed = true;
+return;
+}
 const localDeletedAt = prev.isDeleted
 ? Math.max(Number(prev.deletedAt) || 0, Number(prev.updatedAt) || 0)
 : 0;
@@ -6721,11 +7178,13 @@ const remoteActiveUpdate = !item.isDeleted
 const newestActiveUpdate = Math.max(localActiveUpdate, remoteActiveUpdate,);
 const isTombstoned = (effectiveDeletedAt > 0 && effectiveDeletedAt >= newestActiveUpdate) || (deletedLeaderSet.has(leaderKey) && newestActiveUpdate <= effectiveDeletedAt);
 if (isTombstoned) { deletedLeaderSet.add(leaderKey);
-const staleIds = [prev.png1Id, prev.png2Id, prev.bill && prev.bill.id].filter(Boolean);
-if (staleIds.length > 0) markAssetsDeleted(staleIds);
+const staleIds = collectAllLeaderAssetIds(prev);
+if (staleIds.length > 0) { staleIds.forEach((aid) => clearLocalAssetCachesById(aid));
+markAssetsDeleted(staleIds);
+}
 if (!prev.isDeleted || prev.name || prev.phone || prev.address || prev.portalPassword || prev.portalPasswordHash || prev.customShareLink || prev.png1 || prev.png2 || prev.bill) { changed = true;
 }
-hydratedLeaders.push({ id: item.id, number: item.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, bill: null, billMeta: null, isDeleted: true, deletedAt: effectiveDeletedAt || Date.now(), updatedAt: effectiveDeletedAt || Date.now(), });
+hydratedLeaders.push({ id: item.id, number: item.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: effectiveDeletedAt || Date.now(), updatedAt: effectiveDeletedAt || Date.now(), });
 return;
 }
 if (newestActiveUpdate > effectiveDeletedAt) { deletedLeaderSet.delete(leaderKey);
@@ -6810,6 +7269,12 @@ const chosenBillMeta = localIsNewer
 const chosenLink = localIsNewer
 ? prev.customShareLink || item.customShareLink || ""
 : item.customShareLink || prev.customShareLink || "";
+const chosenShareSecret = localIsNewer
+? prev.shareSecret || item.shareSecret || ""
+: item.shareSecret || prev.shareSecret || "";
+const chosenShareSalt = localIsNewer
+? prev.shareSalt || item.shareSalt || ""
+: item.shareSalt || prev.shareSalt || "";
 if (Boolean(prev.isDeleted) || chosenName !== prev.name || chosenPhone !== prev.phone || chosenAddress !== (prev.address || "") || chosenPasswordHash !== (prev.portalPasswordHash || "") || chosenLink !== prev.customShareLink || (png1 || null) !== (prev.png1 || null) || (png2 || null) !== (prev.png2 || null) || (bill ? bill.id : null) !== (prev.bill ? prev.bill.id : null)
 ) { changed = true;
 }
@@ -6873,18 +7338,25 @@ name: chosenName,
 phone: chosenPhone,
 address: chosenAddress,
 portalPassword: chosenPassword,
-portalPasswordHash: chosenPasswordHash, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", pngsByDate: mergedCloudPngsByDate, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
+portalPasswordHash: chosenPasswordHash, shareSecret: chosenShareSecret, shareSalt: chosenShareSalt, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", pngsByDate: mergedCloudPngsByDate, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
 });
 appState.leaders = hydratedLeaders;
 }
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-500);
-deletedLeaderSet.forEach((key) => { const slot = appState.leaders.find((l) => l.id === key || String(l.number) === key,);
+appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+if (purgedLeaderSet.size > 0) { appState.leaders = appState.leaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
+purgedLeaderSet.forEach((pk) => deletedLeaderSet.add(pk));
+}
+appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
+deletedLeaderSet.forEach((key) => { if (purgedLeaderSet.has(key)) return;
+const slot = appState.leaders.find((l) => l.id === key || String(l.number) === key,);
 if (slot && !slot.isDeleted && !(slot.updatedAt > 0 && Array.isArray(data.leaders) && data.leaders.length > 0)
 ) { wipeLeaderSlotAsDeleted(slot, Date.now());
 changed = true;
 }
 });
 ensureLeaderSlots();
+if (isAdminUnlocked() && ensureAllAdminShareSecrets()) { saveStateToDB();
+}
 const executePosterTask = async (task, thumbOnly = false) => { if (thumbOnly && remoteApiVersion >= 3) { const fetchedThumb = await fetchDriveAssetThumb(task.assetId);
 if (!fetchedThumb) return false;
 if (thumbMemoryCache.get(task.assetId) === fetchedThumb && !assetMemoryCache.has(task.assetId)) { task.placeholder.thumbDataUrl = fetchedThumb;
@@ -6972,8 +7444,8 @@ if (notify) setSyncPillVisible(false);
 }
 }
 function startBackgroundCloudPolling() { if (autoPollInterval) clearInterval(autoPollInterval);
-autoPollInterval = setInterval(() => { if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow && !activeShareState) { if (activeClientLeaderId) { loadClientFastFromDrive(activeClientLeaderId, { isBackground: true });
-} else { loadFromGoogleDrive(false);
+autoPollInterval = setInterval(() => { if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow && !activeShareState) { if (activeClientLeaderId && activeClientLinkToken) { loadClientFastFromDrive(activeClientLinkToken, { isBackground: true });
+} else if (!activeClientLeaderId) { loadFromGoogleDrive(false);
 }
 }
 }, 25000);
@@ -7154,6 +7626,10 @@ isShareCtx ? "ओरिजिनल डाउनलोड करें" : "Downl
 }`;
 dlBtn.onclick = () => downloadSinglePhotoFromLightbox();
 }
+const editLbBtn = document.getElementById("photo-lightbox-edit-btn");
+if (editLbBtn) { const canEditLb = typeof canUseAdminStudioEditor === "function" && canUseAdminStudioEditor() && sourceType === "date" && !isShareCtx;
+editLbBtn.classList.toggle("hidden", !canEditLb);
+}
 modal.classList.remove("hidden");
 modal.classList.add("flex");
 if (!targetItem.dataUrl || targetItem.isAssetRef) { if (loadingEl) loadingEl.classList.remove("hidden");
@@ -7255,7 +7731,8 @@ if (thumbVal) thumbMemoryCache.set(it.id, thumbVal);
 if (it.dataUrl) assetMemoryCache.set(it.id, it.dataUrl);
 return { ...it, kind: "poster", type: it.type || "image/jpeg", thumbDataUrl: thumbVal, dataUrl: it.dataUrl || assetMemoryCache.get(it.id) || "", isAssetRef: !(it.dataUrl || assetMemoryCache.has(it.id)), };
 }
-async function enterSelectedPhotosShareView(shareId) { document.documentElement.classList.add("is-client-link", "is-share-link");
+async function enterSelectedPhotosShareView(shareId) { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+document.documentElement.classList.add("is-client-link", "is-share-link");
 document.documentElement.classList.remove("admin-locked");
 document.getElementById("client-loading-screen")?.classList.add("hidden");
 document.getElementById("admin-view")?.classList.add("hidden");
@@ -7595,6 +8072,1551 @@ showToast(`${zipFilename} डाउनलोड हो गया!`, "success");
 }
 function retryFailedSharedZip() { return downloadAllSharedPhotosZip(true);
 }
+/*************************************************************************
+ * 16. ADMIN-ONLY POSTER & TRANSPARENT PNG STUDIO EDITOR
+ *************************************************************************/
+const STUDIO_CANVAS_SIZES = { "1080x1350": [1080, 1350], "1080x1080": [1080, 1080], "1080x1920": [1080, 1920], "1920x1080": [1920, 1080], };
+const studioRasterCache = new Map();
+let studioRasterSeq = 0;
+let studioLayerSeq = 0;
+let studioState = null;
+let studioBaseFilteredCache = { key: "", canvas: null };
+const studioLayerFilteredCache = new Map();
+let studioUnderlayCache = { idx: -1, dateKey: "", img: null, total: 0 };
+let studioPointerDrag = null;
+let studioPointerWired = false;
+let studioViewportObserver = null;
+let studioCompareHold = false;
+function canUseAdminStudioEditor() { const htmlEl = document.documentElement;
+	if (htmlEl.classList.contains("is-client-link") || htmlEl.classList.contains("is-share-link") || htmlEl.classList.contains("admin-locked")
+	) { return false;
+	}
+	return (isAdminUnlocked() && !isLeaderDirectoryReadOnly && !activeClientLeaderId && !(activeShareState && activeShareState.shareId)
+	);
+}
+function makeStudioBlankCanvas(w, h) { const c = document.createElement("canvas");
+	c.width = Math.max(1, Math.round(w));
+	c.height = Math.max(1, Math.round(h));
+	return c;
+}
+function cloneStudioCanvas(src) { if (!src) return null;
+	const w = src.naturalWidth || src.width || 1;
+	const h = src.naturalHeight || src.height || 1;
+	const c = makeStudioBlankCanvas(w, h);
+	c.getContext("2d").drawImage(src, 0, 0, w, h);
+	return c;
+}
+function registerStudioRaster(imgOrCanvas, maxDim = 2400) { if (!imgOrCanvas) return "";
+	const sw = imgOrCanvas.naturalWidth || imgOrCanvas.width || 0;
+	const sh = imgOrCanvas.naturalHeight || imgOrCanvas.height || 0;
+	if (!sw || !sh) return "";
+	const scale = Math.min(1, maxDim / Math.max(sw, sh));
+	const dw = Math.max(1, Math.round(sw * scale));
+	const dh = Math.max(1, Math.round(sh * scale));
+	const c = makeStudioBlankCanvas(dw, dh);
+	const cx = c.getContext("2d");
+	cx.imageSmoothingEnabled = true;
+	cx.imageSmoothingQuality = "high";
+	cx.drawImage(imgOrCanvas, 0, 0, dw, dh);
+	const rid = `sr_${++studioRasterSeq}`;
+	studioRasterCache.set(rid, c);
+	return rid;
+}
+function cloneStudioSnapshot(st) { return JSON.parse(JSON.stringify({ canvasW: st.canvasW, canvasH: st.canvasH, bgMode: st.bgMode, bgValue: st.bgValue, baseRasterId: st.baseRasterId, baseOrigRasterId: st.baseOrigRasterId, baseFit: st.baseFit, rot90: st.rot90, angle: st.angle, flipH: st.flipH, flipV: st.flipV, adj: st.adj, paintRasterId: st.paintRasterId, layers: st.layers, }),);
+}
+function commitStudioHistory(label = "") { if (!studioState) return;
+	const snap = cloneStudioSnapshot(studioState);
+	studioState.history = studioState.history.slice(0, studioState.historyIdx + 1);
+	studioState.history.push(snap);
+	if (studioState.history.length > 25) { studioState.history.shift();
+	}
+	studioState.historyIdx = studioState.history.length - 1;
+	syncStudioToolbarStates();
+}
+function restoreStudioSnapshot(snap) { if (!studioState || !snap) return;
+	studioState.canvasW = snap.canvasW;
+	studioState.canvasH = snap.canvasH;
+	studioState.bgMode = snap.bgMode;
+	studioState.bgValue = snap.bgValue;
+	studioState.baseRasterId = snap.baseRasterId;
+	studioState.baseOrigRasterId = snap.baseOrigRasterId;
+	studioState.baseFit = snap.baseFit;
+	studioState.rot90 = snap.rot90;
+	studioState.angle = snap.angle;
+	studioState.flipH = snap.flipH;
+	studioState.flipV = snap.flipV;
+	studioState.adj = { ...snap.adj };
+	studioState.paintRasterId = snap.paintRasterId;
+	studioState.layers = JSON.parse(JSON.stringify(snap.layers || []));
+	if (studioState.selectedLayerId && !studioState.layers.some((l) => l.id === studioState.selectedLayerId)
+	) { studioState.selectedLayerId = null;
+	}
+	studioBaseFilteredCache.key = "";
+	const szSel = document.getElementById("se-canvas-size");
+	const curKey = `${studioState.canvasW}x${studioState.canvasH}`;
+	if (szSel && STUDIO_CANVAS_SIZES[curKey]) szSel.value = curKey;
+	resizeStudioStageElement();
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function studioUndo() { if (!studioState || studioState.historyIdx <= 0) return;
+	studioState.historyIdx -= 1;
+	restoreStudioSnapshot(studioState.history[studioState.historyIdx]);
+	syncStudioToolbarStates();
+}
+function studioRedo() { if (!studioState || studioState.historyIdx >= studioState.history.length - 1) return;
+	studioState.historyIdx += 1;
+	restoreStudioSnapshot(studioState.history[studioState.historyIdx]);
+	syncStudioToolbarStates();
+}
+function resetStudioEdits() { if (!studioState || !studioState.history.length) return;
+	studioState.selectedLayerId = null;
+	studioState.cropState = null;
+	restoreStudioSnapshot(studioState.history[0]);
+	commitStudioHistory("reset");
+	showToast("Studio edits reset to original.", "info");
+}
+function closeStudioEditor(force = false) { const modal = document.getElementById("studio-editor-modal");
+	if (modal) { modal.classList.add("hidden");
+	modal.classList.remove("flex");
+	}
+	if (!force && !studioState) return;
+	studioState = null;
+	studioBaseFilteredCache = { key: "", canvas: null };
+	studioLayerFilteredCache.clear();
+	studioUnderlayCache = { idx: -1, dateKey: "", img: null, total: 0 };
+	studioPointerDrag = null;
+	studioCompareHold = false;
+	studioRasterCache.clear();
+	studioRasterSeq = 0;
+}
+async function loadStudioUntaintedImage(rawSrc, assetId = "") { if (!rawSrc || rawSrc === "__ASSET_REF__" || rawSrc === "__LOCAL_ASSET__") return null;
+	let objUrlToRevoke = "";
+	try { if (isBlobRefValue(rawSrc)) { const bid = getBlobRefId(rawSrc) || assetId;
+	const blob = await resolveAssetBlob(bid, rawSrc);
+	if (!blob) return null;
+	objUrlToRevoke = URL.createObjectURL(blob);
+	return await loadImageElement(objUrlToRevoke);
+	}
+	if (rawSrc.startsWith("data:") || rawSrc.startsWith("blob:")) { return await loadImageElement(rawSrc);
+	}
+	if (/^https?:\/\//i.test(rawSrc)) {
+	const drvId = extractDriveFileId(rawSrc);
+	if (drvId && appState.gdriveUrl) { try { const fetched = await fetchDriveFileViaAppsScript(drvId);
+	if (fetched) {
+	if (isBlobRefValue(fetched)) {
+	const b = await resolveAssetBlob(`drv_${drvId}`, fetched);
+	if (b) { objUrlToRevoke = URL.createObjectURL(b);
+	return await loadImageElement(objUrlToRevoke);
+	}
+	} else { return await loadImageElement(fetched);
+	}
+	}
+	} catch (_) {}
+	}
+	const corsData = await loadExternalCorsDataUrl(rawSrc);
+	return await loadImageElement(corsData || rawSrc);
+	}
+	} catch (err) { console.warn("Studio image resolve warning:", err);
+	} finally { if (objUrlToRevoke) { setTimeout(() => { try { URL.revokeObjectURL(objUrlToRevoke); } catch (_) {} }, 1500);
+	}
+	}
+	return null;
+}
+async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { showToast("Admin access required for Studio Editor.", "error");
+	return;
+	}
+	const modal = document.getElementById("studio-editor-modal");
+	if (!modal) return;
+	closeStudioEditor(true);
+	let baseRid = "";
+	if (cfg.baseSrc) { const img = await loadStudioUntaintedImage(cfg.baseSrc, cfg.assetId || "");
+	if (img) baseRid = registerStudioRaster(img, 2400);
+	else if (cfg.requireBase) { showToast("Could not load image pixels into Studio (check connection/Drive link).", "error");
+	return;
+	}
+	}
+	const isPngMode = cfg.mode === "png";
+	const [cw, ch] = cfg.size || [1080, 1350];
+	const initialLayers = [];
+	if (isPngMode && baseRid) { const srcC = studioRasterCache.get(baseRid);
+	const sw = srcC?.width || cw;
+	const sh = srcC?.height || ch;
+	const sc = Math.min(cw / sw, ch / sh);
+	initialLayers.push({
+	id: `sl_${++studioLayerSeq}`,
+	type: "image", name: cfg.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1", visible: true, locked: false, x: Math.round(cw / 2), y: Math.round(ch / 2), w: Math.round(sw * sc), h: Math.round(sh * sc), rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: baseRid, origRasterId: baseRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", });
+	}
+	studioState = {
+	mode: cfg.mode || "poster",
+	targetDate: cfg.dateKey || normalizeDateKey(appState.selectedDate) || liveTodayStr,
+	posterId: cfg.posterId || "",
+	leaderId: cfg.leaderId || "",
+	slotKey: cfg.slotKey || "png1",
+	canvasW: cw,
+	canvasH: ch,
+	bgMode: isPngMode ? "transparent" : baseRid ? "transparent" : "grad",
+	bgValue: isPngMode ? "" : "#070a12,#0e2954",
+	baseRasterId: isPngMode ? "" : baseRid,
+	baseOrigRasterId: baseRid,
+	baseFit: isPngMode ? "contain" : "cover",
+	rot90: 0,
+	angle: 0,
+	flipH: false,
+	flipV: false,
+	adj: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, sharpness: 0, vignette: 0, blur: 0 },
+	paintRasterId: "",
+	layers: initialLayers, selectedLayerId: initialLayers[0]?.id || null, activeTab: isPngMode ? (initialLayers.length ? "elements" : "text") : baseRid ? "adjust" : "elements", pointerMode: "select", brush: { color: "#22d3ee", size: 24, soft: 30, opacity: 1 }, showGrid: false, toolsCollapsed: false, zoomScale: 0, showUnderlay: isPngMode, underlayIdx: slideIndex || 0, cropState: null, eyedropperActive: false, history: [], historyIdx: -1, };
+	wireStudioCanvasPointer();
+	modal.classList.remove("hidden");
+	modal.classList.add("flex");
+	const asideEl = document.getElementById("se-inspector-aside");
+	if (asideEl) asideEl.classList.remove("hidden");
+	const szSel = document.getElementById("se-canvas-size");
+	if (szSel) szSel.value = `${cw}x${ch}`;
+	const titleEl = document.getElementById("se-mode-title");
+	const subEl = document.getElementById("se-mode-sub");
+	const copyLbl = document.getElementById("se-save-copy-label");
+	const primLbl = document.getElementById("se-save-primary-label");
+	const underlayWrap = document.getElementById("se-underlay-wrap");
+	const slotSwitch = document.getElementById("se-slot-switch");
+	if (isPngMode) { const lObj = appState.leaders.find((l) => l.id === studioState.leaderId);
+	const lName = lObj ? `#${lObj.number} ${lObj.name || "Leader"}` : "Leader";
+	const sLabel = studioState.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1";
+	const altSlot = studioState.slotKey === "png2" ? "Frame 1" : "Frame 2";
+	if (titleEl) titleEl.textContent = `${sLabel} Studio`;
+	if (subEl) subEl.textContent = `${lName} • ${formatDisplayDate(studioState.targetDate)} • PNG Overlay`;
+	if (copyLbl) copyLbl.textContent = `Copy to ${altSlot}`;
+	if (primLbl) primLbl.textContent = `Save ${studioState.slotKey === "png2" ? "Frame 2" : "Frame 1"}`;
+	if (underlayWrap) underlayWrap.classList.remove("hidden");
+	if (slotSwitch) slotSwitch.classList.remove("hidden");
+	document.getElementById("se-slot-btn-png1")?.classList.toggle("bg-cyan-500", studioState.slotKey !== "png2");
+	document.getElementById("se-slot-btn-png1")?.classList.toggle("text-slate-950", studioState.slotKey !== "png2");
+	document.getElementById("se-slot-btn-png2")?.classList.toggle("bg-cyan-500", studioState.slotKey === "png2");
+	document.getElementById("se-slot-btn-png2")?.classList.toggle("text-slate-950", studioState.slotKey === "png2");
+	} else { const isUpdate = Boolean(studioState.posterId);
+	if (titleEl) titleEl.textContent = isUpdate ? "Edit 4:5 Poster" : "Create 4:5 Poster";
+	if (subEl) subEl.textContent = `Date: ${formatDisplayDate(studioState.targetDate)} • Admin Studio`;
+	if (copyLbl) copyLbl.textContent = "Save New Poster";
+	if (primLbl) primLbl.textContent = isUpdate ? "Update Poster" : "Save Poster";
+	if (underlayWrap) underlayWrap.classList.add("hidden");
+	if (slotSwitch) slotSwitch.classList.add("hidden");
+	}
+	commitStudioHistory("init");
+	switchStudioTab(studioState.activeTab);
+	setStudioPointerMode("select");
+	setTimeout(resizeStudioStageElement, 30);
+	syncStudioControlsFromState();
+	if (isPngMode) await loadStudioUnderlayPoster();
+	renderStudioCanvas();
+}
+function switchStudioLeaderSlot(targetSlot) { if (!studioState || studioState.mode !== "png" || !studioState.leaderId) return;
+	if (targetSlot === studioState.slotKey) return;
+	openLeaderPngStudioEditor(studioState.leaderId, targetSlot, studioState.targetDate);
+}
+function toggleStudioToolsDrawer() { if (!studioState) return;
+	studioState.toolsCollapsed = !studioState.toolsCollapsed;
+	const aside = document.getElementById("se-inspector-aside");
+	const btn = document.getElementById("se-toggle-tools-btn");
+	if (aside) { aside.classList.toggle("hidden", studioState.toolsCollapsed);
+	aside.classList.toggle("lg:flex", studioState.toolsCollapsed);
+	}
+	if (btn) {
+	btn.innerHTML = studioState.toolsCollapsed
+	? `<i class="fa-solid fa-chevron-up mr-1"></i>Tools`
+	: `<i class="fa-solid fa-chevron-down mr-1"></i>Hide`;
+	}
+	setTimeout(resizeStudioStageElement, 30);
+}
+async function openNewPosterStudio() { await openStudioWithConfig({ mode: "poster", dateKey: normalizeDateKey(appState.selectedDate) || liveTodayStr, size: [1080, 1350], });
+}
+async function openPosterStudioEditor(dateKey, posterId) { if (!canUseAdminStudioEditor()) return;
+	const dKey = normalizeDateKey(dateKey) || normalizeDateKey(appState.selectedDate) || liveTodayStr;
+	const list = appState.postersByDate[dKey] || [];
+	const poster = list.find((p) => p && p.id === posterId);
+	if (!poster) { showToast("Poster not found for editing.", "error");
+	return;
+	}
+	const src = await ensurePosterOriginalLoaded(poster);
+	await openStudioWithConfig({ mode: "poster", dateKey: dKey, posterId: poster.id, assetId: poster.id, baseSrc: src || getDisplayPosterSrc(poster), requireBase: true, size: [1080, 1350], });
+}
+async function openLeaderPngStudioEditor(leaderId, slotKey = "png1", dateOverride = null) { if (!canUseAdminStudioEditor()) return;
+	const leader = appState.leaders.find((l) => l.id === leaderId);
+	if (!leader) return;
+	const dKey = normalizeDateKey(dateOverride) || normalizeDateKey(appState.selectedDate) || liveTodayStr;
+	const slot = getLeaderPngForDateStrict(leader, slotKey, dKey);
+	let src = slot.data;
+	if (src === "__ASSET_REF__" && slot.id && appState.gdriveUrl) { src = await fetchDriveAsset(slot.id);
+	}
+	const hasExisting = isLoadedAssetValue(src);
+	await openStudioWithConfig({ mode: "png", leaderId: leader.id, slotKey, dateKey: dKey, assetId: slot.id || "", baseSrc: hasExisting ? src : "", requireBase: false, size: [1080, 1350], });
+}
+function editCurrentLightboxPoster() { if (!canUseAdminStudioEditor() || !activeLightboxAsset || activeLightboxAsset.sourceType !== "date") return;
+	const { dateOrShareKey, item } = activeLightboxAsset;
+	closePhotoLightbox();
+	if (item && item.id) { openPosterStudioEditor(dateOrShareKey, item.id);
+	}
+}
+function resizeStudioStageElement() { if (!studioState) return;
+	const vp = document.getElementById("se-viewport");
+	const shell = document.getElementById("se-stage-shell");
+	if (!vp || !shell) return;
+	const rect = vp.getBoundingClientRect();
+	const isSmall = window.innerWidth < 640;
+	const maxW = Math.max(180, (rect.width || window.innerWidth - 20) - (isSmall ? 16 : 36));
+	const maxH = Math.max(200, (rect.height || 360) - (isSmall ? 48 : 68));
+	const fitScale = Math.min(maxW / studioState.canvasW, maxH / studioState.canvasH, 0.92);
+	const scale = studioState.zoomScale > 0 ? studioState.zoomScale : fitScale;
+	const dw = Math.max(140, Math.round(studioState.canvasW * scale));
+	const dh = Math.max(140, Math.round(studioState.canvasH * scale));
+	shell.style.width = `${dw}px`;
+	shell.style.height = `${dh}px`;
+	const zLbl = document.getElementById("se-zoom-label");
+	if (zLbl) zLbl.textContent = studioState.zoomScale > 0 ? `${Math.round(scale * 100)}%` : "Fit";
+}
+function adjustStudioZoom(delta) { if (!studioState) return;
+	if (delta === 0) { studioState.zoomScale = 0;
+	} else { const base = studioState.zoomScale > 0 ? studioState.zoomScale : 0.45;
+	studioState.zoomScale = Math.min(1.8, Math.max(0.2, Number((base + delta).toFixed(2))));
+	}
+	resizeStudioStageElement();
+}
+function changeStudioCanvasSize(val) { if (!studioState || !STUDIO_CANVAS_SIZES[val]) return;
+	const [nw, nh] = STUDIO_CANVAS_SIZES[val];
+	studioState.canvasW = nw;
+	studioState.canvasH = nh;
+	studioState.cropState = null;
+	studioBaseFilteredCache.key = "";
+	resizeStudioStageElement();
+	commitStudioHistory("size");
+	renderStudioCanvas();
+}
+async function loadStudioUnderlayPoster() { if (!studioState) return;
+	const posters = getStrictlyCurrentDatePosters(studioState.targetDate);
+	if (!posters.length) { studioUnderlayCache = { idx: -1, dateKey: studioState.targetDate, img: null, total: 0 };
+	return;
+	}
+	const idx = ((studioState.underlayIdx % posters.length) + posters.length) % posters.length;
+	const p = posters[idx];
+	const fullSrc = p && p.id && !String(p.id).startsWith("sample_") ? await ensurePosterOriginalLoaded(p) : "";
+	const src = fullSrc || getDisplayPosterSrc(p) || p.dataUrl;
+	const img = await loadStudioUntaintedImage(src, p.id);
+	studioUnderlayCache = { idx, dateKey: studioState.targetDate, img, total: posters.length };
+	const tog = document.getElementById("se-underlay-toggle-btn");
+	if (tog) {
+	tog.textContent = studioState.showUnderlay ? `Poster (${idx + 1}/${posters.length})` : "Checkerboard";
+	}
+}
+async function toggleStudioPosterUnderlay() { if (!studioState) return;
+	studioState.showUnderlay = !studioState.showUnderlay;
+	await loadStudioUnderlayPoster();
+	renderStudioCanvas();
+}
+async function stepStudioPosterUnderlay(delta) { if (!studioState) return;
+	studioState.showUnderlay = true;
+	studioState.underlayIdx = (studioState.underlayIdx || 0) + delta;
+	await loadStudioUnderlayPoster();
+	renderStudioCanvas();
+}
+function toggleStudioGrid() { if (!studioState) return;
+	studioState.showGrid = !studioState.showGrid;
+	const btn = document.getElementById("se-grid-btn");
+	if (btn) btn.classList.toggle("border-cyan-400", studioState.showGrid);
+	renderStudioCanvas();
+}
+function setStudioCompareHold(on) { if (!studioState) return;
+	studioCompareHold = Boolean(on);
+	renderStudioCanvas();
+}
+function switchStudioTab(tabKey) { if (!studioState) return;
+	studioState.activeTab = tabKey;
+	document.querySelectorAll(".se-tab-panel").forEach((el) => el.classList.add("hidden"));
+	const activePanel = document.getElementById(`se-panel-${tabKey}`);
+	if (activePanel) activePanel.classList.remove("hidden");
+	document.querySelectorAll(".se-tab-btn").forEach((b) => { b.classList.remove("border-cyan-400", "text-cyan-300", "bg-slate-900/80");
+	b.classList.add("border-transparent", "text-slate-400");
+	});
+	const activeBtn = document.getElementById(`se-tab-btn-${tabKey}`);
+	if (activeBtn) { activeBtn.classList.remove("border-transparent", "text-slate-400");
+	activeBtn.classList.add("border-cyan-400", "text-cyan-300", "bg-slate-900/80");
+	}
+}
+function onStudioAdjustInput() { if (!studioState) return;
+	const getVal = (id) => Number(document.getElementById(id)?.value || 0);
+	studioState.adj = { brightness: getVal("se-adj-brightness"), contrast: getVal("se-adj-contrast"), saturation: getVal("se-adj-saturation"), warmth: getVal("se-adj-warmth"), sharpness: getVal("se-adj-sharpness"), vignette: getVal("se-adj-vignette"), blur: getVal("se-adj-blur"), };
+	studioBaseFilteredCache.key = "";
+	syncStudioAdjustLabels();
+	renderStudioCanvas();
+}
+function applyStudioPreset(presetKey) { if (!studioState) return;
+	const presets = {
+	original: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, sharpness: 0, vignette: 0, blur: 0 },
+	auto: { brightness: 6, contrast: 14, saturation: 18, warmth: 4, sharpness: 38, vignette: 10, blur: 0 },
+	vivid: { brightness: 8, contrast: 18, saturation: 42, warmth: 6, sharpness: 30, vignette: 0, blur: 0 },
+	saffron: { brightness: 6, contrast: 16, saturation: 24, warmth: 42, sharpness: 24, vignette: 15, blur: 0 },
+	royal: { brightness: 4, contrast: 16, saturation: 12, warmth: -28, sharpness: 32, vignette: 20, blur: 0 }, pop: { brightness: 5, contrast: 26, saturation: 30, warmth: 0, sharpness: 52, vignette: 24, blur: 0 }, punch: { brightness: 2, contrast: 32, saturation: 10, warmth: 0, sharpness: 70, vignette: 12, blur: 0 }, bw: { brightness: 4, contrast: 28, saturation: -100, warmth: 0, sharpness: 35, vignette: 22, blur: 0 }, };
+	studioState.adj = { ...(presets[presetKey] || presets.original) };
+	studioBaseFilteredCache.key = "";
+	syncStudioControlsFromState();
+	commitStudioHistory("preset");
+	renderStudioCanvas();
+}
+function setStudioCanvasBg(mode, val = "") { if (!studioState) return;
+	studioState.bgMode = mode;
+	if (val) studioState.bgValue = val;
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("bg");
+	renderStudioCanvas();
+}
+function setStudioBaseFit(fit) { if (!studioState) return;
+	studioState.baseFit = fit === "contain" ? "contain" : "cover";
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("fit");
+	renderStudioCanvas();
+}
+async function replaceStudioBaseImage(event) { const file = event?.target?.files?.[0];
+	if (!file || !studioState) return;
+	try { const dataUrl = await blobToDataUrl(file);
+	const img = await loadImageElement(dataUrl);
+	const rid = registerStudioRaster(img, 2400);
+	studioState.baseRasterId = rid;
+	studioState.baseOrigRasterId = rid;
+	if (studioState.mode !== "png") studioState.bgMode = "transparent";
+	studioBaseFilteredCache.key = "";
+	event.target.value = "";
+	commitStudioHistory("replaceBase");
+	renderStudioCanvas();
+	showToast("Base image updated in Studio!", "success");
+	} catch (_) { showToast("Failed to load base image.", "error");
+	}
+}
+function transformStudioBase(op) { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "image") { if (op === "rotLeft") sel.rot = (sel.rot - 90 + 360) % 360;
+	else if (op === "rotRight") sel.rot = (sel.rot + 90) % 360;
+	else if (op === "flipH") sel.flipH = !sel.flipH;
+	else if (op === "flipV") sel.flipV = !sel.flipV;
+	} else { if (op === "rotLeft") studioState.rot90 = (studioState.rot90 + 270) % 360;
+	else if (op === "rotRight") studioState.rot90 = (studioState.rot90 + 90) % 360;
+	else if (op === "flipH") studioState.flipH = !studioState.flipH;
+	else if (op === "flipV") studioState.flipV = !studioState.flipV;
+	studioBaseFilteredCache.key = "";
+	}
+	commitStudioHistory(op);
+	renderStudioCanvas();
+}
+function setStudioBaseAngle(deg) { if (!studioState) return;
+	studioState.angle = Number(deg || 0);
+	studioBaseFilteredCache.key = "";
+	const lbl = document.getElementById("se-val-angle");
+	if (lbl) lbl.textContent = `${studioState.angle}°`;
+	renderStudioCanvas();
+}
+function startStudioCrop(ratioKey) { if (!studioState) return;
+	const ratios = { "4:5": 0.8, "1:1": 1, "9:16": 9 / 16, "16:9": 16 / 9, free: null };
+	const ratio = ratios[ratioKey] ?? null;
+	let cw = studioState.canvasW * 0.84;
+	let ch = studioState.canvasH * 0.84;
+	if (ratio) { if (cw / ch > ratio) cw = ch * ratio;
+	else ch = cw / ratio;
+	}
+	studioState.cropState = { ratioKey, ratio, x: Math.round((studioState.canvasW - cw) / 2), y: Math.round((studioState.canvasH - ch) / 2), w: Math.round(cw), h: Math.round(ch), };
+	setStudioPointerMode("select");
+	document.getElementById("se-crop-bar")?.classList.remove("hidden");
+	renderStudioCanvas();
+}
+function cancelStudioCrop() { if (!studioState) return;
+	studioState.cropState = null;
+	document.getElementById("se-crop-bar")?.classList.add("hidden");
+	renderStudioCanvas();
+}
+function applyStudioCrop() { if (!studioState || !studioState.cropState) return;
+	const cr = studioState.cropState;
+	if (cr.w < 20 || cr.h < 20) return;
+	if (studioState.baseRasterId) { const fullC = buildBaseFilteredCanvas(true);
+	const out = makeStudioBlankCanvas(cr.w, cr.h);
+	out.getContext("2d").drawImage(fullC, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h);
+	const newRid = registerStudioRaster(out, 2400);
+	studioState.baseRasterId = newRid;
+	studioState.rot90 = 0;
+	studioState.angle = 0;
+	studioState.flipH = false;
+	studioState.flipV = false;
+	studioState.baseFit = "contain";
+	studioState.layers.forEach((l) => { l.x -= cr.x;
+	l.y -= cr.y;
+	});
+	} else { const compC = renderStudioExportCanvas(false);
+	const out = makeStudioBlankCanvas(cr.w, cr.h);
+	out.getContext("2d").drawImage(compC, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h);
+	const newRid = registerStudioRaster(out, 2400);
+	const sc = Math.min(studioState.canvasW / cr.w, studioState.canvasH / cr.h);
+	const dw = Math.round(cr.w * sc);
+	const dh = Math.round(cr.h * sc);
+	studioState.layers = [{
+	id: `sl_${++studioLayerSeq}`,
+	type: "image", name: "Cropped Frame PNG", visible: true, locked: false, x: Math.round(studioState.canvasW / 2), y: Math.round(studioState.canvasH / 2), w: dw, h: dh, rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: newRid, origRasterId: newRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", }];
+	studioState.selectedLayerId = studioState.layers[0].id;
+	}
+	studioState.cropState = null;
+	studioBaseFilteredCache.key = "";
+	document.getElementById("se-crop-bar")?.classList.add("hidden");
+	commitStudioHistory("crop");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("Crop applied!", "success");
+}
+function toggleStudioEyedropper() { if (!studioState) return;
+	studioState.eyedropperActive = !studioState.eyedropperActive;
+	const btn = document.getElementById("se-eyedrop-btn");
+	if (btn) btn.classList.toggle("bg-cyan-500", studioState.eyedropperActive);
+	if (studioState.eyedropperActive) { showToast("Click any background pixel on the canvas to pick its color.", "info");
+	}
+}
+function setStudioBgRemoveColor(hex) { const inp = document.getElementById("se-bgrm-color");
+	if (inp) inp.value = hex;
+}
+function hexToRgbTuple(hex) { const clean = String(hex || "#ffffff").replace("#", "");
+	const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean.padEnd(6, "0");
+	const n = parseInt(full, 16) || 0;
+	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function applyStudioMagicBgRemove() { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	const isImgLayer = Boolean(sel && sel.type === "image" && sel.rasterId);
+	const rid = isImgLayer ? sel.rasterId : studioState.baseRasterId;
+	const srcCanvas = studioRasterCache.get(rid);
+	if (!srcCanvas) { showToast("No image available to remove background from.", "error");
+	return;
+	}
+	const c = cloneStudioCanvas(srcCanvas);
+	const w = c.width;
+	const h = c.height;
+	const ctx = c.getContext("2d", { willReadFrequently: true });
+	const imgData = ctx.getImageData(0, 0, w, h);
+	const d = imgData.data;
+	const [tr, tg, tb] = hexToRgbTuple(document.getElementById("se-bgrm-color")?.value || "#ffffff");
+	const tol = Number(document.getElementById("se-bgrm-tol")?.value || 36);
+	const edgeOnly = Boolean(document.getElementById("se-bgrm-edge-only")?.checked);
+	const tolSq = tol * tol * 3;
+	const softSq = (tol + 14) * (tol + 14) * 3;
+	const matches = (pi) => { const p = pi << 2;
+	if (d[p + 3] === 0) return true;
+	const dr = d[p] - tr;
+	const dg = d[p + 1] - tg;
+	const db = d[p + 2] - tb;
+	return dr * dr + dg * dg + db * db <= tolSq;
+	};
+	let removed = 0;
+	if (edgeOnly) { const total = w * h;
+	const seen = new Uint8Array(total);
+	const queue = new Int32Array(total);
+	let head = 0;
+	let tail = 0;
+	const pushIf = (pi) => { if (!seen[pi] && matches(pi)) { seen[pi] = 1;
+	queue[tail++] = pi;
+	}
+	};
+	for (let x = 0; x < w; x++) { pushIf(x);
+	pushIf((h - 1) * w + x);
+	}
+	for (let y = 1; y < h - 1; y++) { pushIf(y * w);
+	pushIf(y * w + (w - 1));
+	}
+	while (head < tail) { const idx = queue[head++];
+	const p = idx << 2;
+	if (d[p + 3] > 0) { d[p + 3] = 0;
+	removed++;
+	}
+	const x = idx % w;
+	const y = (idx / w) | 0;
+	if (x > 0) pushIf(idx - 1);
+	if (x + 1 < w) pushIf(idx + 1);
+	if (y > 0) pushIf(idx - w);
+	if (y + 1 < h) pushIf(idx + w);
+	}
+	// 1px soft edge feather next to erased pixels
+	for (let i = 0; i < total; i++) { if (seen[i]) continue;
+	const x = i % w;
+	const y = (i / w) | 0;
+	if ((x > 0 && seen[i - 1]) || (x + 1 < w && seen[i + 1]) || (y > 0 && seen[i - w]) || (y + 1 < h && seen[i + w])) { const p = i << 2;
+	const dr = d[p] - tr;
+	const dg = d[p + 1] - tg;
+	const db = d[p + 2] - tb;
+	if (dr * dr + dg * dg + db * db <= softSq) { d[p + 3] = Math.round(d[p + 3] * 0.4);
+	}
+	}
+	}
+	} else { for (let i = 0; i < w * h; i++) { const p = i << 2;
+	if (d[p + 3] === 0) continue;
+	const dr = d[p] - tr;
+	const dg = d[p + 1] - tg;
+	const db = d[p + 2] - tb;
+	const distSq = dr * dr + dg * dg + db * db;
+	if (distSq <= tolSq) { d[p + 3] = 0;
+	removed++;
+	} else if (distSq <= softSq) { d[p + 3] = Math.round(d[p + 3] * ((distSq - tolSq) / Math.max(1, softSq - tolSq)));
+	}
+	}
+	}
+	ctx.putImageData(imgData, 0, 0);
+	const newRid = registerStudioRaster(c, 2400);
+	if (isImgLayer) { if (!sel.origRasterId) sel.origRasterId = sel.rasterId;
+	sel.rasterId = newRid;
+	} else { studioState.baseRasterId = newRid;
+	studioState.bgMode = "transparent";
+	studioBaseFilteredCache.key = "";
+	}
+	commitStudioHistory("bgRemove");
+	renderStudioCanvas();
+	showToast(removed > 0 ? "Background removed to transparent PNG!" : "Try raising Tolerance or Pick Canvas color.", removed > 0 ? "success" : "info");
+}
+function restoreStudioBaseCutout() { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "image" && sel.origRasterId) { sel.rasterId = sel.origRasterId;
+	} else if (studioState.baseOrigRasterId) { studioState.baseRasterId = studioState.baseOrigRasterId;
+	studioBaseFilteredCache.key = "";
+	}
+	commitStudioHistory("restoreCutout");
+	renderStudioCanvas();
+	showToast("Original pixels restored.", "info");
+}
+function getSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return null;
+	return studioState.layers.find((l) => l.id === studioState.selectedLayerId) || null;
+}
+function selectStudioLayerById(id) { if (!studioState) return;
+	studioState.selectedLayerId = id || null;
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function addStudioTextLayer(preset = "heading", customOpts = {}) { if (!studioState) return;
+	const isPill = preset === "pill";
+	const l = {
+	id: `sl_${++studioLayerSeq}`,
+	type: "text",
+	name: customOpts.name || (isPill ? "Nameplate" : "Text"),
+	visible: true,
+	locked: false,
+	x: customOpts.x ?? studioState.canvasW / 2,
+	y: customOpts.y ?? (isPill ? studioState.canvasH - 135 : Math.round(studioState.canvasH * 0.22)),
+	rot: 0,
+	opacity: 1,
+	text: customOpts.text || (isPill ? "आपका नाम यहाँ लिखें" : "मुख्य शीर्षक / Headline"),
+	font: customOpts.font || "'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif",
+	size: customOpts.size || (isPill ? 46 : 64),
+	bold: customOpts.bold !== undefined ? customOpts.bold : true,
+	italic: false,
+	align: customOpts.align || "center",
+	color: customOpts.color || (isPill ? "#facc15" : "#ffffff"),
+	strokeColor: customOpts.strokeColor || "#070a12", strokeWidth: customOpts.strokeWidth ?? (isPill ? 2 : 5), shadowColor: customOpts.shadowColor || "#000000", shadowBlur: customOpts.shadowBlur ?? 10, boxEnabled: customOpts.boxEnabled !== undefined ? customOpts.boxEnabled : isPill, boxColor: customOpts.boxColor || "#0a0f1c", boxRadius: customOpts.boxRadius ?? 18, boxPadX: customOpts.boxPadX ?? 34, boxPadY: customOpts.boxPadY ?? 18, };
+	studioState.layers.push(l);
+	studioState.selectedLayerId = l.id;
+	setStudioPointerMode("select");
+	switchStudioTab("text");
+	commitStudioHistory("addText");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	return l;
+}
+function insertStudioLeaderInfo() { if (!studioState) return;
+	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId) || appState.leaders.find((l) => l && l.name && !isLeaderMarkedDeleted(l)) || appState.leaders[0];
+	const nm = (lObj && lObj.name) || "नेता जी का नाम";
+	const ph = (lObj && lObj.phone) || "";
+	const addr = (lObj && lObj.address) || "";
+	const txt = [nm, [ph ? `📞 ${ph}` : "", addr].filter(Boolean).join(" • ")].filter(Boolean).join("\n");
+	addStudioTextLayer("pill", {
+	name: `Leader: ${nm.slice(0, 14)}`,
+	text: txt, size: 42, y: studioState.canvasH - 125, boxColor: "#0a0f1c", color: "#ffffff", });
+}
+function updateSelectedStudioText(patch, commit = false) { const l = getSelectedStudioLayer();
+	if (!l || l.type !== "text") return;
+	Object.assign(l, patch);
+	const szLbl = document.getElementById("se-val-text-size");
+	if (szLbl) szLbl.textContent = String(l.size || 56);
+	renderStudioCanvas();
+	if (commit) commitStudioHistory("textEdit");
+}
+function toggleSelectedStudioTextProp(prop) { const l = getSelectedStudioLayer();
+	if (!l || l.type !== "text") return;
+	l[prop] = !l[prop];
+	syncStudioControlsFromState();
+	commitStudioHistory("textStyle");
+	renderStudioCanvas();
+}
+async function addStudioImageLayer(event) { const files = Array.from(event?.target?.files || []);
+	if (!files.length || !studioState) return;
+	for (const f of files) { try { const dataUrl = await blobToDataUrl(f);
+	const img = await loadImageElement(dataUrl);
+	const rid = registerStudioRaster(img, 1800);
+	const maxDim = Math.round(Math.min(studioState.canvasW, studioState.canvasH) * 0.48);
+	const sc = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+	const w = Math.max(80, Math.round((img.naturalWidth || 400) * sc));
+	const h = Math.max(80, Math.round((img.naturalHeight || 400) * sc));
+	const l = {
+	id: `sl_${++studioLayerSeq}`,
+	type: "image", name: String(f.name || "Image").slice(0, 18), visible: true, locked: false, x: studioState.canvasW / 2, y: studioState.canvasH / 2, w, h, rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: rid, origRasterId: rid, clip: "rect", borderWidth: 0, borderColor: "#facc15", };
+	studioState.layers.push(l);
+	studioState.selectedLayerId = l.id;
+	} catch (_) { showToast("Could not add image layer.", "error");
+	}
+	}
+	event.target.value = "";
+	setStudioPointerMode("select");
+	commitStudioHistory("addImage");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function updateSelectedStudioImage(patch, commit = false) { const l = getSelectedStudioLayer();
+	if (!l || l.type !== "image") return;
+	Object.assign(l, patch);
+	renderStudioCanvas();
+	if (commit) commitStudioHistory("imgEdit");
+}
+function addStudioShapeLayer(shapeKind = "rect", customOpts = {}) { if (!studioState) return;
+	const cw = studioState.canvasW;
+	const ch = studioState.canvasH;
+	const defaults = {
+	rect: { w: Math.round(cw * 0.92), h: 190, x: cw / 2, y: ch - 115, fill: "#0a0f1c", stroke: "#facc15", strokeWidth: 4, radius: 22, name: "Banner Bar" },
+	tricolor: { w: cw, h: 24, x: cw / 2, y: ch - 210, fill: "#ff9933", stroke: "#ffffff", strokeWidth: 0, radius: 0, name: "Tricolor Strip" },
+	frame: { w: cw - 32, h: ch - 32, x: cw / 2, y: ch / 2, fill: "transparent", stroke: "#facc15", strokeWidth: 16, radius: 28, name: "Gold Frame" }, circle: { w: 280, h: 280, x: cw - 190, y: ch - 190, fill: "#0f172a", stroke: "#22d3ee", strokeWidth: 8, radius: 999, name: "Circle Badge" }, ribbon: { w: 340, h: 66, x: 200, y: 80, fill: "#dc2626", stroke: "#facc15", strokeWidth: 3, radius: 14, name: "Corner Ribbon" }, };
+	const d = defaults[shapeKind] || defaults.rect;
+	const l = {
+	id: `sl_${++studioLayerSeq}`,
+	type: "shape", shapeKind, name: customOpts.name || d.name, visible: true, locked: false, x: customOpts.x ?? d.x, y: customOpts.y ?? d.y, w: customOpts.w ?? d.w, h: customOpts.h ?? d.h, rot: customOpts.rot ?? 0, opacity: customOpts.opacity ?? 1, fill: customOpts.fill ?? d.fill, stroke: customOpts.stroke ?? d.stroke, strokeWidth: customOpts.strokeWidth ?? d.strokeWidth, radius: customOpts.radius ?? d.radius, };
+	studioState.layers.push(l);
+	studioState.selectedLayerId = l.id;
+	setStudioPointerMode("select");
+	commitStudioHistory("addShape");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	return l;
+}
+function updateSelectedStudioShape(patch, commit = false) { const l = getSelectedStudioLayer();
+	if (!l || l.type !== "shape") return;
+	Object.assign(l, patch);
+	renderStudioCanvas();
+	if (commit) commitStudioHistory("shapeEdit");
+}
+function applyStudioTemplate(tplKey) { if (!studioState) return;
+	const cw = studioState.canvasW;
+	const ch = studioState.canvasH;
+	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId);
+	const leaderName = (lObj && lObj.name) || "आपका नाम यहाँ लिखें";
+	const leaderMeta = [lObj?.phone ? `📞 ${lObj.phone}` : "", lObj?.address || "OSCA INDIA • जनसंपर्क"].filter(Boolean).join(" • ");
+	if (tplKey === "poster-saffron") { studioState.bgMode = "grad";
+	studioState.bgValue = "#ea580c,#431407";
+	} else if (tplKey === "poster-cyber") { studioState.bgMode = "grad";
+	studioState.bgValue = "#070a12,#0c2d48";
+	}
+	if (tplKey === "png-footer" || tplKey === "png-tricolor") { const strokeCol = tplKey === "png-tricolor" ? "#ff9933" : "#22d3ee";
+	addStudioShapeLayer("rect", { name: "Footer Plate", x: cw / 2, y: ch - 115, w: cw - 36, h: 190, fill: "#070a12", stroke: strokeCol, strokeWidth: 6, radius: 24, opacity: 0.94, });
+	if (tplKey === "png-tricolor") { addStudioShapeLayer("tricolor", { x: cw / 2, y: ch - 216, w: cw - 60, h: 18 });
+	}
+	addStudioTextLayer("pill", {
+	name: "Leader Title",
+	text: `${leaderName}\n${leaderMeta}`,
+	x: cw / 2, y: ch - 112, size: 42, color: "#ffffff", boxEnabled: false, });
+	} else { addStudioShapeLayer("frame", { stroke: tplKey === "poster-saffron" ? "#facc15" : "#22d3ee", strokeWidth: 12, radius: 24, });
+	addStudioTextLayer("heading", { name: "Campaign Headline", text: tplKey === "poster-saffron" ? "जन सेवा ही संकल्प" : "डिजिटल जनसंपर्क अभियान", x: cw / 2, y: 170, size: 62, color: "#facc15", });
+	addStudioTextLayer("pill", {
+	name: "Bottom Callout",
+	text: `${leaderName} • ${formatDisplayDate(studioState.targetDate)}`,
+	x: cw / 2, y: ch - 120, size: 38, color: "#ffffff", boxColor: "#0a0f1c", });
+	}
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory(`tpl_${tplKey}`);
+	renderStudioCanvas();
+	showToast("Template added! Click any element to customize.", "success");
+}
+function moveSelectedStudioLayer(dir) { if (!studioState || !studioState.selectedLayerId) return;
+	reorderStudioLayerById(studioState.selectedLayerId, dir);
+}
+function reorderStudioLayerById(id, dir) { if (!studioState) return;
+	const idx = studioState.layers.findIndex((l) => l.id === id);
+	if (idx === -1) return;
+	const next = idx + dir;
+	if (next < 0 || next >= studioState.layers.length) return;
+	const [item] = studioState.layers.splice(idx, 1);
+	studioState.layers.splice(next, 0, item);
+	commitStudioHistory("reorder");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function centerSelectedStudioLayer() { const l = getSelectedStudioLayer();
+	if (!l || !studioState) return;
+	l.x = studioState.canvasW / 2;
+	commitStudioHistory("center");
+	renderStudioCanvas();
+}
+function duplicateSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return;
+	duplicateStudioLayerById(studioState.selectedLayerId);
+}
+function duplicateStudioLayerById(id) { if (!studioState) return;
+	const src = studioState.layers.find((l) => l.id === id);
+	if (!src) return;
+	const copy = JSON.parse(JSON.stringify(src));
+	copy.id = `sl_${++studioLayerSeq}`;
+	copy.name = `${src.name || src.type} Copy`;
+	copy.x += 28;
+	copy.y += 28;
+	studioState.layers.push(copy);
+	studioState.selectedLayerId = copy.id;
+	commitStudioHistory("duplicate");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function toggleStudioLayerProp(id, prop) { if (!studioState) return;
+	const l = studioState.layers.find((x) => x.id === id);
+	if (!l) return;
+	l[prop] = !l[prop];
+	commitStudioHistory(`layer_${prop}`);
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function deleteSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return;
+	deleteStudioLayerById(studioState.selectedLayerId);
+}
+function deleteStudioLayerById(id) { if (!studioState) return;
+	studioState.layers = studioState.layers.filter((l) => l.id !== id);
+	if (studioState.selectedLayerId === id) studioState.selectedLayerId = null;
+	commitStudioHistory("deleteLayer");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function setStudioPointerMode(mode) { if (!studioState) return;
+	studioState.pointerMode = mode;
+	["select", "draw", "erase"].forEach((m) => {
+	const b = document.getElementById(`se-mode-${m}-btn`);
+	if (!b) return;
+	b.classList.remove("bg-cyan-500", "text-slate-950", "font-extrabold");
+	b.classList.add("bg-slate-800");
+	if (m === mode) { b.classList.remove("bg-slate-800");
+	b.classList.add("bg-cyan-500", "text-slate-950", "font-extrabold");
+	}
+	});
+}
+function setStudioBrushProp(key, val) { if (!studioState) return;
+	studioState.brush[key] = val;
+	if (key === "size") { const el = document.getElementById("se-val-brush-size");
+	if (el) el.textContent = `${val} px`;
+	} else if (key === "soft") { const el = document.getElementById("se-val-brush-soft");
+	if (el) el.textContent = `${val}%`;
+	} else if (key === "opacity") { const el = document.getElementById("se-val-brush-alpha");
+	if (el) el.textContent = `${Math.round(val * 100)}%`;
+	}
+}
+function clearStudioPaintLayer() { if (!studioState || !studioState.paintRasterId) return;
+	studioState.paintRasterId = "";
+	commitStudioHistory("clearPaint");
+	renderStudioCanvas();
+}
+function syncStudioAdjustLabels() { if (!studioState) return;
+	const a = studioState.adj;
+	["brightness", "contrast", "saturation", "warmth", "sharpness", "vignette", "blur"].forEach((k) => {
+	const inp = document.getElementById(`se-adj-${k}`);
+	const lbl = document.getElementById(`se-val-${k}`);
+	if (inp && Number(inp.value) !== a[k]) inp.value = String(a[k]);
+	if (lbl) lbl.textContent = String(a[k]);
+	});
+	const rotEl = document.getElementById("se-tr-rotate");
+	const rotLbl = document.getElementById("se-val-angle");
+	if (rotEl) rotEl.value = String(studioState.angle || 0);
+	if (rotLbl) rotLbl.textContent = `${studioState.angle || 0}°`;
+}
+function syncStudioToolbarStates() { if (!studioState) return;
+	const uBtn = document.getElementById("se-undo-btn");
+	const rBtn = document.getElementById("se-redo-btn");
+	if (uBtn) uBtn.disabled = studioState.historyIdx <= 0;
+	if (rBtn) rBtn.disabled = studioState.historyIdx >= studioState.history.length - 1;
+	const info = document.getElementById("se-canvas-info");
+	if (info) {
+	info.textContent = `${studioState.canvasW} × ${studioState.canvasH} px • ${studioState.layers.length} Layer(s) • ${studioState.bgMode === "transparent" ? "Transparent PNG" : "Poster BG"}`;
+	}
+}
+function syncStudioControlsFromState() { if (!studioState) return;
+	syncStudioAdjustLabels();
+	syncStudioToolbarStates();
+	const sel = getSelectedStudioLayer();
+	const floatBar = document.getElementById("se-floating-bar");
+	const selBadge = document.getElementById("se-sel-badge");
+	const txtEmpty = document.getElementById("se-text-empty");
+	const txtCtrl = document.getElementById("se-text-controls");
+	const imgCtrl = document.getElementById("se-img-controls");
+	const shpCtrl = document.getElementById("se-shape-controls");
+	const bgTarget = document.getElementById("se-bgrm-target-badge");
+	if (floatBar) floatBar.classList.toggle("hidden", !sel);
+	if (selBadge && sel) selBadge.textContent = `${sel.name || sel.type}`;
+	if (bgTarget) bgTarget.textContent = sel && sel.type === "image" ? `Layer: ${sel.name}` : "Base Image";
+	if (txtEmpty && txtCtrl) { const isTxt = Boolean(sel && sel.type === "text");
+	txtEmpty.classList.toggle("hidden", isTxt);
+	txtCtrl.classList.toggle("hidden", !isTxt);
+	if (isTxt) { document.getElementById("se-text-content").value = sel.text || "";
+	document.getElementById("se-text-font").value = sel.font;
+	document.getElementById("se-text-size").value = sel.size;
+	document.getElementById("se-val-text-size").textContent = String(sel.size);
+	document.getElementById("se-text-color").value = sel.color || "#ffffff";
+	document.getElementById("se-text-stroke-color").value = sel.strokeColor || "#000000";
+	document.getElementById("se-text-stroke-width").value = sel.strokeWidth || 0;
+	document.getElementById("se-text-shadow-color").value = sel.shadowColor || "#000000";
+	document.getElementById("se-text-shadow-blur").value = sel.shadowBlur || 0;
+	document.getElementById("se-text-box-on").checked = Boolean(sel.boxEnabled);
+	document.getElementById("se-text-box-color").value = sel.boxColor || "#0a0f1c";
+	document.getElementById("se-text-box-radius").value = sel.boxRadius ?? 16;
+	document.getElementById("se-text-opacity").value = Math.round((sel.opacity ?? 1) * 100);
+	document.getElementById("se-txt-bold-btn")?.classList.toggle("bg-cyan-500", Boolean(sel.bold));
+	document.getElementById("se-txt-italic-btn")?.classList.toggle("bg-cyan-500", Boolean(sel.italic));
+	}
+	}
+	if (imgCtrl) { const isImg = Boolean(sel && sel.type === "image");
+	imgCtrl.classList.toggle("hidden", !isImg);
+	if (isImg) { document.getElementById("se-img-border-color").value = sel.borderColor || "#facc15";
+	document.getElementById("se-img-border-width").value = sel.borderWidth || 0;
+	document.getElementById("se-img-opacity").value = Math.round((sel.opacity ?? 1) * 100);
+	}
+	}
+	if (shpCtrl) { const isShp = Boolean(sel && sel.type === "shape");
+	shpCtrl.classList.toggle("hidden", !isShp);
+	if (isShp) { document.getElementById("se-shape-fill").value = sel.fill === "transparent" ? "#0f172a" : sel.fill || "#0f172a";
+	document.getElementById("se-shape-stroke").value = sel.stroke || "#facc15";
+	document.getElementById("se-shape-stroke-w").value = sel.strokeWidth || 0;
+	document.getElementById("se-shape-radius").value = sel.radius || 0;
+	document.getElementById("se-shape-opacity").value = Math.round((sel.opacity ?? 1) * 100);
+	}
+	}
+	const listEl = document.getElementById("se-layers-list");
+	if (listEl) {
+	if (!studioState.layers.length) {
+	listEl.innerHTML = `<p class="text-[11px] text-slate-500 italic">No overlay layers yet. Add Text, Photo, or Shape above.</p>`;
+	} else { listEl.innerHTML = [...studioState.layers] .reverse()
+	.map((l) => { const active = l.id === studioState.selectedLayerId;
+	const icon = l.type === "text" ? "fa-font text-cyan-400" : l.type === "image" ? "fa-image text-emerald-400" : "fa-shapes text-amber-400";
+	return `
+<div onclick="selectStudioLayerById('${l.id}')" class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${active ? "bg-slate-800 border-cyan-400" : "bg-slate-900/80 border-slate-800 hover:border-slate-700"}"><div class="flex items-center gap-2 min-w-0"><i class="fa-solid ${icon} text-[11px]"></i><span class="truncate text-[11px] font-bold ${l.visible ? "text-slate-100" : "text-slate-500 line-through"}">${escapeHtml(l.name || l.type)}</span></div><div class="flex items-center gap-1 shrink-0 text-[10px]"><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'visible')" title="Show/Hide" class="px-1.5 py-0.5 rounded bg-slate-950 text-slate-300 hover:text-cyan-300"><i class="fa-solid ${l.visible ? "fa-eye" : "fa-eye-slash"}"></i></button><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'locked')" title="Lock/Unlock" class="px-1.5 py-0.5 rounded bg-slate-950 ${l.locked ? "text-amber-400" : "text-slate-400"}"><i class="fa-solid ${l.locked ? "fa-lock" : "fa-lock-open"}"></i></button><button type="button" onclick="event.stopPropagation(); deleteStudioLayerById('${l.id}')" title="Delete" class="px-1.5 py-0.5 rounded bg-red-600/80 text-white"><i class="fa-solid fa-trash-can"></i></button></div>
+</div>`;
+	})
+	.join("");
+	}
+	}
+}
+function buildBaseFilteredCanvas(rawCompare = false) { const st = studioState;
+	const cw = st.canvasW;
+	const ch = st.canvasH;
+	const adj = st.adj;
+	const key = rawCompare
+	? `RAW_${cw}_${ch}_${st.baseOrigRasterId}_${st.bgMode}_${st.bgValue}_${st.baseFit}`
+	: JSON.stringify([cw, ch, st.baseRasterId, st.bgMode, st.bgValue, st.baseFit, st.rot90, st.angle, st.flipH, st.flipV, adj]);
+	if (!rawCompare && studioBaseFilteredCache.key === key && studioBaseFilteredCache.canvas) { return studioBaseFilteredCache.canvas;
+	}
+	const c = makeStudioBlankCanvas(cw, ch);
+	const ctx = c.getContext("2d", { willReadFrequently: true });
+	// Draw optional Poster Solid / Gradient Background
+	if (st.bgMode === "solid" && st.bgValue) { ctx.fillStyle = st.bgValue;
+	ctx.fillRect(0, 0, cw, ch);
+	} else if (st.bgMode === "grad" && st.bgValue) { const parts = st.bgValue.split(",");
+	const g = ctx.createLinearGradient(0, 0, cw, ch);
+	g.addColorStop(0, parts[0] || "#070a12");
+	g.addColorStop(1, parts[1] || "#0e2954");
+	ctx.fillStyle = g;
+	ctx.fillRect(0, 0, cw, ch);
+	}
+	const rid = rawCompare ? st.baseOrigRasterId : st.baseRasterId;
+	const baseSrc = studioRasterCache.get(rid);
+	if (baseSrc) { ctx.save();
+	ctx.translate(cw / 2, ch / 2);
+	if (!rawCompare) { ctx.rotate(((st.rot90 + (st.angle || 0)) * Math.PI) / 180);
+	ctx.scale(st.flipH ? -1 : 1, st.flipV ? -1 : 1);
+	}
+	const sw = baseSrc.width;
+	const sh = baseSrc.height;
+	const swapDims = !rawCompare && (st.rot90 === 90 || st.rot90 === 270);
+	const rw = swapDims ? ch : cw;
+	const rh = swapDims ? cw : ch;
+	const scale = st.baseFit === "contain" ? Math.min(rw / sw, rh / sh) : Math.max(rw / sw, rh / sh);
+	const dw = sw * scale;
+	const dh = sh * scale;
+	if (!rawCompare) { const fParts = [];
+	if (adj.brightness) fParts.push(`brightness(${Math.max(10, 100 + adj.brightness)}%)`);
+	if (adj.contrast) fParts.push(`contrast(${Math.max(10, 100 + adj.contrast * 1.1)}%)`);
+	if (adj.saturation) fParts.push(`saturate(${Math.max(0, 100 + adj.saturation)}%)`);
+	if (adj.warmth > 0) fParts.push(`sepia(${Math.min(60, Math.round(adj.warmth * 0.45))}%)`);
+	if (adj.blur > 0) fParts.push(`blur(${adj.blur}px)`);
+	if (fParts.length && typeof ctx.filter === "string") ctx.filter = fParts.join(" ");
+	}
+	ctx.drawImage(baseSrc, -dw / 2, -dh / 2, dw, dh);
+	ctx.filter = "none";
+	ctx.restore();
+	if (!rawCompare && adj.warmth !== 0) { ctx.save();
+	ctx.globalCompositeOperation = "source-atop";
+	ctx.fillStyle = adj.warmth > 0 ? `rgba(255,145,20,${Math.abs(adj.warmth) * 0.0025})` : `rgba(34,211,238,${Math.abs(adj.warmth) * 0.0028})`;
+	ctx.fillRect(0, 0, cw, ch);
+	ctx.restore();
+	}
+	if (!rawCompare && adj.sharpness > 0) { const imgData = ctx.getImageData(0, 0, cw, ch);
+	enhancePixelBufferRGBA(imgData.data, cw, ch, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1 + (adj.sharpness / 100) * 0.05, threshold: 3, radius: 2, preserveAlpha: true, });
+	ctx.putImageData(imgData, 0, 0);
+	}
+	}
+	if (!rawCompare && adj.vignette > 0) { ctx.save();
+	if (st.bgMode === "transparent") ctx.globalCompositeOperation = "source-atop";
+	const rad = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.25, cw / 2, ch / 2, Math.max(cw, ch) * 0.72);
+	rad.addColorStop(0, "rgba(0,0,0,0)");
+	rad.addColorStop(1, `rgba(0,0,0,${Math.min(0.88, (adj.vignette / 100) * 0.88)})`);
+	ctx.fillStyle = rad;
+	ctx.fillRect(0, 0, cw, ch);
+	ctx.restore();
+	}
+	if (!rawCompare) studioBaseFilteredCache = { key, canvas: c };
+	return c;
+}
+function measureStudioTextBox(ctx, l) { const size = Math.max(12, Number(l.size || 56));
+	ctx.font = `${l.italic ? "italic " : ""}${l.bold ? "800 " : "500 "}${size}px ${l.font || "sans-serif"}`;
+	const lines = String(l.text || " ").split("\n");
+	let maxW = 60;
+	lines.forEach((ln) => { const m = ctx.measureText(ln || " ");
+	if (m.width > maxW) maxW = m.width;
+	});
+	const lh = size * 1.24;
+	const totalH = lines.length * lh;
+	const px = l.boxEnabled ? l.boxPadX || 30 : 12;
+	const py = l.boxEnabled ? l.boxPadY || 16 : 8;
+	return { lines, lh, maxW, totalH, boxW: maxW + px * 2, boxH: totalH + py * 2 };
+}
+function drawRoundedStudioRect(ctx, x, y, w, h, r) { const rr = Math.min(r || 0, Math.abs(w) / 2, Math.abs(h) / 2);
+	ctx.beginPath();
+	ctx.moveTo(x + rr, y);
+	ctx.arcTo(x + w, y, x + w, y + h, rr);
+	ctx.arcTo(x + w, y + h, x, y + h, rr);
+	ctx.arcTo(x, y + h, x, y, rr);
+	ctx.arcTo(x, y, x + w, y, rr);
+	ctx.closePath();
+}
+function getStudioLayerBounds(ctx, l) { if (l.type === "text") { const m = measureStudioTextBox(ctx, l);
+	l._lastW = m.boxW;
+	l._lastH = m.boxH;
+	return { w: m.boxW, h: m.boxH };
+	}
+	return { w: l.w || 200, h: l.h || 200 };
+}
+function drawStudioLayersToCtx(ctx, st) { st.layers.forEach((l) => { if (!l.visible) return;
+	ctx.save();
+	ctx.globalAlpha = l.opacity ?? 1;
+	ctx.translate(l.x, l.y);
+	ctx.rotate(((l.rot || 0) * Math.PI) / 180);
+	if (l.type === "shape") { const w = l.w || 300;
+	const h = l.h || 120;
+	if (l.shapeKind === "tricolor") { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.radius || 0);
+	ctx.clip();
+	ctx.fillStyle = "#FF9933";
+	ctx.fillRect(-w / 2, -h / 2, w, h / 3);
+	ctx.fillStyle = "#FFFFFF";
+	ctx.fillRect(-w / 2, -h / 2 + h / 3, w, h / 3);
+	ctx.fillStyle = "#138808";
+	ctx.fillRect(-w / 2, -h / 2 + (2 * h) / 3, w, h / 3);
+	} else if (l.shapeKind === "circle") { ctx.beginPath();
+	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+	if (l.fill && l.fill !== "transparent") { ctx.fillStyle = l.fill;
+	ctx.fill();
+	}
+	if (l.strokeWidth > 0) { ctx.lineWidth = l.strokeWidth;
+	ctx.strokeStyle = l.stroke || "#22d3ee";
+	ctx.stroke();
+	}
+	} else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.radius || 0);
+	if (l.fill && l.fill !== "transparent") { ctx.fillStyle = l.fill;
+	ctx.fill();
+	}
+	if (l.strokeWidth > 0) { ctx.lineWidth = l.strokeWidth;
+	ctx.strokeStyle = l.stroke || "#facc15";
+	ctx.stroke();
+	}
+	}
+	} else if (l.type === "image") { const rawC = studioRasterCache.get(l.rasterId);
+	const adj = st.adj;
+	const hasImgAdj = !st.baseRasterId && (adj.brightness || adj.contrast || adj.saturation || adj.warmth || adj.sharpness || adj.blur);
+	let imgC = rawC;
+	if (rawC && hasImgAdj) { const fKey = JSON.stringify([l.rasterId, adj]);
+	if (studioLayerFilteredCache.has(fKey)) { imgC = studioLayerFilteredCache.get(fKey);
+	} else { const fc = makeStudioBlankCanvas(rawC.width, rawC.height);
+	const fCtx = fc.getContext("2d", { willReadFrequently: true });
+	const fp = [];
+	if (adj.brightness) fp.push(`brightness(${Math.max(10, 100 + adj.brightness)}%)`);
+	if (adj.contrast) fp.push(`contrast(${Math.max(10, 100 + adj.contrast * 1.1)}%)`);
+	if (adj.saturation) fp.push(`saturate(${Math.max(0, 100 + adj.saturation)}%)`);
+	if (adj.warmth > 0) fp.push(`sepia(${Math.min(60, Math.round(adj.warmth * 0.45))}%)`);
+	if (adj.blur > 0) fp.push(`blur(${adj.blur}px)`);
+	if (fp.length && typeof fCtx.filter === "string") fCtx.filter = fp.join(" ");
+	fCtx.drawImage(rawC, 0, 0);
+	fCtx.filter = "none";
+	if (adj.warmth !== 0) { fCtx.save();
+	fCtx.globalCompositeOperation = "source-atop";
+	fCtx.fillStyle = adj.warmth > 0 ? `rgba(255,145,20,${Math.abs(adj.warmth) * 0.0025})` : `rgba(34,211,238,${Math.abs(adj.warmth) * 0.0028})`;
+	fCtx.fillRect(0, 0, fc.width, fc.height);
+	fCtx.restore();
+	}
+	if (adj.sharpness > 0) { const idat = fCtx.getImageData(0, 0, fc.width, fc.height);
+	enhancePixelBufferRGBA(idat.data, fc.width, fc.height, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1 + (adj.sharpness / 100) * 0.05, threshold: 3, radius: 2, preserveAlpha: true });
+	fCtx.putImageData(idat, 0, 0);
+	}
+	if (studioLayerFilteredCache.size > 16) studioLayerFilteredCache.clear();
+	studioLayerFilteredCache.set(fKey, fc);
+	imgC = fc;
+	}
+	}
+	const w = l.w || 250;
+	const h = l.h || 250;
+	if (imgC) { ctx.save();
+	if (l.clip === "circle") { ctx.beginPath();
+	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+	ctx.clip();
+	} else if (l.clip === "rounded") { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, Math.min(w, h) * 0.14);
+	ctx.clip();
+	}
+	ctx.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1);
+	ctx.drawImage(imgC, -w / 2, -h / 2, w, h);
+	ctx.restore();
+	}
+	if (l.borderWidth > 0) { ctx.lineWidth = l.borderWidth;
+	ctx.strokeStyle = l.borderColor || "#facc15";
+	if (l.clip === "circle") { ctx.beginPath();
+	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+	} else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.clip === "rounded" ? Math.min(w, h) * 0.14 : 0);
+	}
+	ctx.stroke();
+	}
+	} else if (l.type === "text") { const m = measureStudioTextBox(ctx, l);
+	l._lastW = m.boxW;
+	l._lastH = m.boxH;
+	if (l.boxEnabled) { ctx.fillStyle = l.boxColor || "#0a0f1c";
+	drawRoundedStudioRect(ctx, -m.boxW / 2, -m.boxH / 2, m.boxW, m.boxH, l.boxRadius ?? 16);
+	ctx.fill();
+	}
+	ctx.textBaseline = "middle";
+	ctx.textAlign = l.align || "center";
+	const txX = l.align === "left" ? -m.maxW / 2 : l.align === "right" ? m.maxW / 2 : 0;
+	const startY = -((m.lines.length - 1) * m.lh) / 2;
+	if (l.shadowBlur > 0) { ctx.shadowColor = l.shadowColor || "rgba(0,0,0,0.8)";
+	ctx.shadowBlur = l.shadowBlur;
+	ctx.shadowOffsetY = 3;
+	}
+	m.lines.forEach((ln, li) => { const yy = startY + li * m.lh;
+	if (l.strokeWidth > 0) { ctx.lineJoin = "round";
+	ctx.miterLimit = 2;
+	ctx.lineWidth = l.strokeWidth * 2;
+	ctx.strokeStyle = l.strokeColor || "#070a12";
+	ctx.strokeText(ln, txX, yy);
+	}
+	ctx.fillStyle = l.color || "#ffffff";
+	ctx.fillText(ln, txX, yy);
+	});
+	}
+	ctx.restore();
+	});
+}
+function renderStudioExportCanvas(forPreview = false) { const st = studioState;
+	const cw = st.canvasW;
+	const ch = st.canvasH;
+	const out = makeStudioBlankCanvas(cw, ch);
+	const ctx = out.getContext("2d");
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = "high";
+	if (forPreview && st.mode === "png" && st.showUnderlay && studioUnderlayCache.img) { const uImg = studioUnderlayCache.img;
+	const uw = uImg.naturalWidth || uImg.width || cw;
+	const uh = uImg.naturalHeight || uImg.height || ch;
+	const sc = Math.max(cw / uw, ch / uh);
+	ctx.save();
+	ctx.globalAlpha = 0.85;
+	ctx.drawImage(uImg, (cw - uw * sc) / 2, (ch - uh * sc) / 2, uw * sc, uh * sc);
+	ctx.restore();
+	}
+	if (forPreview && studioCompareHold && st.mode === "png" && st.baseOrigRasterId) { const origC = studioRasterCache.get(st.baseOrigRasterId);
+	if (origC) { const sc = Math.min(cw / origC.width, ch / origC.height);
+	const dw = origC.width * sc;
+	const dh = origC.height * sc;
+	ctx.drawImage(origC, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+	return out;
+	}
+	}
+	const baseC = buildBaseFilteredCanvas(forPreview && studioCompareHold);
+	ctx.drawImage(baseC, 0, 0);
+	if (!(forPreview && studioCompareHold)) { drawStudioLayersToCtx(ctx, st);
+	const paintC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
+	if (paintC) ctx.drawImage(paintC, 0, 0, cw, ch);
+	}
+	return out;
+}
+function renderStudioCanvas() { const canvas = document.getElementById("studio-editor-canvas");
+	if (!canvas || !studioState) return;
+	const st = studioState;
+	if (canvas.width !== st.canvasW || canvas.height !== st.canvasH) { canvas.width = st.canvasW;
+	canvas.height = st.canvasH;
+	}
+	const ctx = canvas.getContext("2d");
+	ctx.clearRect(0, 0, st.canvasW, st.canvasH);
+	const frameCanvas = renderStudioExportCanvas(true);
+	ctx.drawImage(frameCanvas, 0, 0);
+	if (st.showGrid) { ctx.save();
+	ctx.strokeStyle = "rgba(34,211,238,0.35)";
+	ctx.lineWidth = 2;
+	ctx.setLineDash([8, 8]);
+	[st.canvasW / 3, (st.canvasW * 2) / 3, st.canvasW / 2].forEach((gx) => { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, st.canvasH); ctx.stroke();
+	});
+	[st.canvasH / 3, (st.canvasH * 2) / 3, st.canvasH / 2].forEach((gy) => { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(st.canvasW, gy); ctx.stroke();
+	});
+	ctx.restore();
+	}
+	// Snap guides while dragging
+	if (studioPointerDrag && studioPointerDrag.snapX) { ctx.save();
+	ctx.strokeStyle = "#facc15";
+	ctx.lineWidth = 2;
+	ctx.beginPath(); ctx.moveTo(st.canvasW / 2, 0); ctx.lineTo(st.canvasW / 2, st.canvasH); ctx.stroke();
+	ctx.restore();
+	}
+	if (studioPointerDrag && studioPointerDrag.snapY) { ctx.save();
+	ctx.strokeStyle = "#facc15";
+	ctx.lineWidth = 2;
+	ctx.beginPath(); ctx.moveTo(0, st.canvasH / 2); ctx.lineTo(st.canvasW, st.canvasH / 2); ctx.stroke();
+	ctx.restore();
+	}
+	// Selection bounding box + device-scaled corner & rotation handles
+	const dispRect = canvas.getBoundingClientRect();
+	const pxScale = st.canvasW / Math.max(120, dispRect.width || st.canvasW);
+	const hHalf = Math.max(10, Math.round(7 * pxScale));
+	const rotOff = Math.max(36, Math.round(28 * pxScale));
+	const sel = getSelectedStudioLayer();
+	if (sel && !st.cropState && st.pointerMode === "select") { const b = getStudioLayerBounds(ctx, sel);
+	const hw = b.w / 2;
+	const hh = b.h / 2;
+	ctx.save();
+	ctx.translate(sel.x, sel.y);
+	ctx.rotate(((sel.rot || 0) * Math.PI) / 180);
+	ctx.strokeStyle = "#22d3ee";
+	ctx.lineWidth = Math.max(3, Math.round(2 * pxScale));
+	ctx.strokeRect(-hw, -hh, b.w, b.h);
+	// Rotation stem & knob
+	ctx.beginPath(); ctx.moveTo(0, -hh); ctx.lineTo(0, -hh - rotOff); ctx.stroke();
+	ctx.fillStyle = "#facc15";
+	ctx.beginPath(); ctx.arc(0, -hh - rotOff, Math.max(12, hHalf + 2), 0, Math.PI * 2); ctx.fill();
+	ctx.strokeStyle = "#070a12"; ctx.lineWidth = 2; ctx.stroke();
+	// Corner resize handles
+	[[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]].forEach(([cx, cy]) => { ctx.fillStyle = "#22d3ee";
+	ctx.fillRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2);
+	ctx.strokeRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2);
+	});
+	ctx.restore();
+	}
+	// Crop overlay box
+	if (st.cropState) { const cr = st.cropState;
+	ctx.save();
+	ctx.fillStyle = "rgba(0,0,0,0.62)";
+	ctx.fillRect(0, 0, st.canvasW, cr.y);
+	ctx.fillRect(0, cr.y + cr.h, st.canvasW, st.canvasH - (cr.y + cr.h));
+	ctx.fillRect(0, cr.y, cr.x, cr.h);
+	ctx.fillRect(cr.x + cr.w, cr.y, st.canvasW - (cr.x + cr.w), cr.h);
+	ctx.strokeStyle = "#facc15";
+	ctx.lineWidth = 4;
+	ctx.strokeRect(cr.x, cr.y, cr.w, cr.h);
+	[[cr.x, cr.y], [cr.x + cr.w, cr.y], [cr.x, cr.y + cr.h], [cr.x + cr.w, cr.y + cr.h]].forEach(([hx, hy]) => { ctx.fillStyle = "#facc15";
+	ctx.fillRect(hx - 12, hy - 12, 24, 24);
+	});
+	ctx.restore();
+	}
+}
+function getStudioCanvasPt(ev) { const c = document.getElementById("studio-editor-canvas");
+	const r = c.getBoundingClientRect();
+	return { x: ((ev.clientX - r.left) / Math.max(1, r.width)) * studioState.canvasW, y: ((ev.clientY - r.top) / Math.max(1, r.height)) * studioState.canvasH, };
+}
+function worldToLayerLocal(px, py, l) { const rad = (-((l.rot || 0) * Math.PI)) / 180;
+	const dx = px - l.x;
+	const dy = py - l.y;
+	const cos = Math.cos(rad);
+	const sin = Math.sin(rad);
+	return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
+}
+function stampStudioBrushDot(ctx, x, y, eraseMode) { const br = studioState.brush;
+	const r = Math.max(2, br.size);
+	ctx.save();
+	ctx.globalCompositeOperation = eraseMode ? "destination-out" : "source-over";
+	ctx.globalAlpha = br.opacity ?? 1;
+	ctx.fillStyle = eraseMode ? "#000000" : br.color || "#22d3ee";
+	if (br.soft > 0) { ctx.shadowColor = ctx.fillStyle;
+	ctx.shadowBlur = Math.round((br.soft / 100) * r * 0.7);
+	}
+	ctx.beginPath();
+	ctx.arc(x, y, r / 2, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.restore();
+}
+function wireStudioCanvasPointer() { if (studioPointerWired) return;
+	const canvas = document.getElementById("studio-editor-canvas");
+	if (!canvas) return;
+	studioPointerWired = true;
+	if (typeof ResizeObserver !== "undefined") { const vpEl = document.getElementById("se-viewport");
+	if (vpEl) { studioViewportObserver = new ResizeObserver(() => resizeStudioStageElement());
+	studioViewportObserver.observe(vpEl);
+	}
+	}
+	window.addEventListener("resize", () => resizeStudioStageElement());
+	window.addEventListener("orientationchange", () => setTimeout(resizeStudioStageElement, 120));
+	canvas.addEventListener("pointerdown", (ev) => { if (!studioState) return;
+	canvas.setPointerCapture(ev.pointerId);
+	const pt = getStudioCanvasPt(ev);
+	const st = studioState;
+	if (st.eyedropperActive) { const ctx = renderStudioExportCanvas(false).getContext("2d", { willReadFrequently: true });
+	const px = ctx.getImageData(Math.min(st.canvasW - 1, Math.max(0, Math.round(pt.x))), Math.min(st.canvasH - 1, Math.max(0, Math.round(pt.y))), 1, 1).data;
+	const toHex = (n) => n.toString(16).padStart(2, "0");
+	const hex = `#${toHex(px[0])}${toHex(px[1])}${toHex(px[2])}`;
+	setStudioBgRemoveColor(hex);
+	st.eyedropperActive = false;
+	document.getElementById("se-eyedrop-btn")?.classList.remove("bg-cyan-500");
+	showToast(`Picked background color ${hex}. Click "Remove BG" now!`, "info");
+	return;
+	}
+	if (st.cropState) { const cr = st.cropState;
+	const corners = [["tl", cr.x, cr.y], ["tr", cr.x + cr.w, cr.y], ["bl", cr.x, cr.y + cr.h], ["br", cr.x + cr.w, cr.y + cr.h],];
+	const hitCorner = corners.find(([, hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) < 34);
+	if (hitCorner) {
+	studioPointerDrag = { kind: `crop_${hitCorner[0]}`, startPt: pt, origCrop: { ...cr } };
+	return;
+	}
+	if (pt.x >= cr.x && pt.x <= cr.x + cr.w && pt.y >= cr.y && pt.y <= cr.y + cr.h) { studioPointerDrag = { kind: "crop_move", startPt: pt, origCrop: { ...cr } };
+	}
+	return;
+	}
+	if (st.pointerMode === "draw") { const prevC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
+	const paintC = prevC ? cloneStudioCanvas(prevC) : makeStudioBlankCanvas(st.canvasW, st.canvasH);
+	const rid = registerStudioRaster(paintC, 2400);
+	st.paintRasterId = rid;
+	stampStudioBrushDot(paintC.getContext("2d"), pt.x, pt.y, false);
+	studioPointerDrag = { kind: "paint", lastPt: pt, targetCanvas: paintC };
+	renderStudioCanvas();
+	return;
+	}
+	if (st.pointerMode === "erase") { const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "image" && sel.rasterId) { const imgC = cloneStudioCanvas(studioRasterCache.get(sel.rasterId));
+	if (!sel.origRasterId) sel.origRasterId = sel.rasterId;
+	sel.rasterId = registerStudioRaster(imgC, 2400);
+	const loc = worldToLayerLocal(pt.x, pt.y, sel);
+	const lx = ((loc.x + sel.w / 2) / sel.w) * imgC.width;
+	const ly = ((loc.y + sel.h / 2) / sel.h) * imgC.height;
+	stampStudioBrushDot(imgC.getContext("2d"), lx, ly, true);
+	studioPointerDrag = { kind: "eraseLayer", lastPt: pt, targetCanvas: imgC, layer: sel };
+	renderStudioCanvas();
+	return;
+	}
+	if (st.baseRasterId) { const fullC = cloneStudioCanvas(buildBaseFilteredCanvas(false));
+	st.baseRasterId = registerStudioRaster(fullC, 2400);
+	st.rot90 = 0; st.angle = 0; st.flipH = false; st.flipV = false;
+	st.bgMode = "transparent";
+	studioBaseFilteredCache.key = "";
+	stampStudioBrushDot(fullC.getContext("2d"), pt.x, pt.y, true);
+	studioPointerDrag = { kind: "eraseBase", lastPt: pt, targetCanvas: fullC };
+	renderStudioCanvas();
+	return;
+	}
+	}
+	// Check selected layer handles first with device-adaptive touch tolerance
+	const ctx = canvas.getContext("2d");
+	const pxScale = st.canvasW / Math.max(120, canvas.getBoundingClientRect().width || st.canvasW);
+	const hitTol = Math.max(28, Math.round(22 * pxScale));
+	const rotOff = Math.max(36, Math.round(28 * pxScale));
+	const sel = getSelectedStudioLayer();
+	if (sel && !sel.locked) { const b = getStudioLayerBounds(ctx, sel);
+	const loc = worldToLayerLocal(pt.x, pt.y, sel);
+	if (Math.hypot(loc.x, loc.y - (-b.h / 2 - rotOff)) < hitTol) { studioPointerDrag = { kind: "rotate", layer: sel };
+	return;
+	}
+	const corners = [[-b.w / 2, -b.h / 2], [b.w / 2, -b.h / 2], [-b.w / 2, b.h / 2], [b.w / 2, b.h / 2]];
+	if (corners.some(([hx, hy]) => Math.hypot(loc.x - hx, loc.y - hy) < hitTol)) { studioPointerDrag = { kind: "scale", layer: sel, startDist: Math.max(12, Math.hypot(pt.x - sel.x, pt.y - sel.y)), origSize: sel.size || 56, origW: sel.w || 200, origH: sel.h || 200, };
+	return;
+	}
+	}
+	// Hit-test layers top to bottom
+	for (let i = st.layers.length - 1; i >= 0; i--) { const l = st.layers[i];
+	if (!l.visible) continue;
+	const b = getStudioLayerBounds(ctx, l);
+	const loc = worldToLayerLocal(pt.x, pt.y, l);
+	if (Math.abs(loc.x) <= b.w / 2 + 12 && Math.abs(loc.y) <= b.h / 2 + 12) { st.selectedLayerId = l.id;
+	syncStudioControlsFromState();
+	if (!l.locked) { studioPointerDrag = { kind: "move", layer: l, startPt: pt, origX: l.x, origY: l.y, moved: false };
+	}
+	renderStudioCanvas();
+	return;
+	}
+	}
+	st.selectedLayerId = null;
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	});
+	canvas.addEventListener("pointermove", (ev) => { if (!studioState || !studioPointerDrag) return;
+	const pt = getStudioCanvasPt(ev);
+	const st = studioState;
+	const d = studioPointerDrag;
+	if (d.kind === "paint" || d.kind === "eraseBase") { const steps = Math.max(1, Math.ceil(Math.hypot(pt.x - d.lastPt.x, pt.y - d.lastPt.y) / 4));
+	const tCtx = d.targetCanvas.getContext("2d");
+	for (let s = 1; s <= steps; s++) { const ix = d.lastPt.x + ((pt.x - d.lastPt.x) * s) / steps;
+	const iy = d.lastPt.y + ((pt.y - d.lastPt.y) * s) / steps;
+	stampStudioBrushDot(tCtx, ix, iy, d.kind === "eraseBase");
+	}
+	d.lastPt = pt;
+	studioBaseFilteredCache.key = "";
+	renderStudioCanvas();
+	return;
+	}
+	if (d.kind === "eraseLayer") { const loc = worldToLayerLocal(pt.x, pt.y, d.layer);
+	const lx = ((loc.x + d.layer.w / 2) / d.layer.w) * d.targetCanvas.width;
+	const ly = ((loc.y + d.layer.h / 2) / d.layer.h) * d.targetCanvas.height;
+	stampStudioBrushDot(d.targetCanvas.getContext("2d"), lx, ly, true);
+	renderStudioCanvas();
+	return;
+	}
+	if (d.kind === "crop_move") { const cr = st.cropState;
+	cr.x = Math.min(st.canvasW - cr.w, Math.max(0, Math.round(d.origCrop.x + (pt.x - d.startPt.x))));
+	cr.y = Math.min(st.canvasH - cr.h, Math.max(0, Math.round(d.origCrop.y + (pt.y - d.startPt.y))));
+	renderStudioCanvas();
+	return;
+	}
+	if (d.kind.startsWith("crop_")) { const cr = st.cropState;
+	const o = d.origCrop;
+	let nx = o.x; let ny = o.y; let nw = o.w; let nh = o.h;
+	if (d.kind.endsWith("br")) { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); }
+	else if (d.kind.endsWith("tl")) { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); nx = o.x + o.w - nw; ny = o.y + o.h - nh; }
+	else if (d.kind.endsWith("tr")) { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); ny = o.y + o.h - nh; }
+	else if (d.kind.endsWith("bl")) { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); nx = o.x + o.w - nw; }
+	cr.x = Math.max(0, nx); cr.y = Math.max(0, ny);
+	cr.w = Math.min(st.canvasW - cr.x, nw); cr.h = Math.min(st.canvasH - cr.y, nh);
+	renderStudioCanvas();
+	return;
+	}
+	if (d.kind === "move") { let nx = d.origX + (pt.x - d.startPt.x);
+	let ny = d.origY + (pt.y - d.startPt.y);
+	d.snapX = Math.abs(nx - st.canvasW / 2) < 12;
+	d.snapY = Math.abs(ny - st.canvasH / 2) < 12;
+	if (d.snapX) nx = st.canvasW / 2;
+	if (d.snapY) ny = st.canvasH / 2;
+	d.layer.x = Math.round(nx);
+	d.layer.y = Math.round(ny);
+	d.moved = true;
+	renderStudioCanvas();
+	} else if (d.kind === "scale") { const dist = Math.max(12, Math.hypot(pt.x - d.layer.x, pt.y - d.layer.y));
+	const fac = dist / d.startDist;
+	if (d.layer.type === "text") { d.layer.size = Math.min(200, Math.max(16, Math.round(d.origSize * fac)));
+	} else { d.layer.w = Math.max(30, Math.round(d.origW * fac));
+	d.layer.h = Math.max(30, Math.round(d.origH * fac));
+	}
+	d.moved = true;
+	renderStudioCanvas();
+	} else if (d.kind === "rotate") { const ang = (Math.atan2(pt.y - d.layer.y, pt.x - d.layer.x) * 180) / Math.PI + 90;
+	const snap = Math.round(ang / 1) * 1;
+	d.layer.rot = Math.abs(snap % 90) < 4 ? Math.round(snap / 90) * 90 : snap;
+	d.moved = true;
+	renderStudioCanvas();
+	}
+	});
+	const endDrag = () => { if (!studioPointerDrag) return;
+	const d = studioPointerDrag;
+	studioPointerDrag = null;
+	if (d.moved || d.kind === "paint" || d.kind === "eraseBase" || d.kind === "eraseLayer") { commitStudioHistory(d.kind);
+	syncStudioControlsFromState();
+	}
+	renderStudioCanvas();
+	};
+	canvas.addEventListener("pointerup", endDrag);
+	canvas.addEventListener("pointercancel", endDrag);
+	canvas.addEventListener("dblclick", () => { const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "text") { switchStudioTab("text");
+	document.getElementById("se-text-content")?.focus();
+	}
+	});
+}
+async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES) { const fullCanvas = renderStudioExportCanvas(false);
+	let blob = await canvasToBlobAsync(fullCanvas, "image/png");
+	let curCanvas = fullCanvas;
+	const safeLimit = maxBytes - 2048;
+	for (let i = 0; i < 4 && blob.size > safeLimit; i++) { const ratio = Math.min(0.86, Math.sqrt((safeLimit * 0.86) / blob.size));
+	const nw = Math.max(540, Math.floor((curCanvas.width * ratio) / 8) * 8);
+	const nh = Math.max(540, Math.round((curCanvas.height * nw) / curCanvas.width));
+	const scaled = makeStudioBlankCanvas(nw, nh);
+	const sCtx = scaled.getContext("2d");
+	sCtx.imageSmoothingEnabled = true;
+	sCtx.imageSmoothingQuality = "high";
+	sCtx.drawImage(fullCanvas, 0, 0, nw, nh);
+	curCanvas = scaled;
+	blob = await canvasToBlobAsync(scaled, "image/png");
+	}
+	return blob;
+}
+async function downloadStudioCanvasPng() { if (!canUseAdminStudioEditor() || !studioState) return;
+	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES);
+	const base = studioState.mode === "png" ? `OSCA_PNG_${studioState.slotKey}` : "OSCA_Edited_Poster";
+	const fname = ensureUniqueDownloadFilename(`${base}_${studioState.targetDate}`, "png");
+	triggerBlobDownload(blob, fname);
+	showToast(`Downloaded ${(blob.size / (1024 * 1024)).toFixed(2)} MB PNG (${fname})`, "success");
+	} catch (err) { console.error(err);
+	showToast("Failed to export Studio PNG.", "error");
+	}
+}
+async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStudioEditor() || !studioState) return;
+	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES);
+	const nowTs = Date.now();
+	if (studioState.mode === "png") { const leader = appState.leaders.find((l) => l.id === studioState.leaderId);
+	if (!leader) return;
+	const targetSlot = saveAsCopy ? (studioState.slotKey === "png1" ? "png2" : "png1") : studioState.slotKey;
+	const dKey = studioState.targetDate;
+	const newPngId = `${targetSlot}_${leader.id}_${dKey}_${nowTs}`;
+	const pngFile = new File([blob], `studio_${targetSlot}.png`, { type: "image/png" });
+	const dataUrl = await readMediaInputAsset(pngFile, newPngId);
+	const uniquePngName = buildUniqueMediaFilename(`Studio_${targetSlot}`, `L${leader.number}_${targetSlot}_${dKey}`, "png");
+	const oldId = setLeaderPngSlotForDate(leader, targetSlot, dKey, dataUrl, newPngId, uniquePngName);
+	leader.updatedAt = nowTs;
+	renderSingleLeaderCard(leader.id);
+	renderSavedLibrary();
+	if (oldId && oldId !== newPngId) { await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+	} else { await saveStateToDB();
+	}
+	if (appState.gdriveUrl) syncNowToCloud(false);
+	showToast(`Saved ${targetSlot === "png1" ? "PNG Frame 1" : "PNG Frame 2"} for #${leader.number}!`, "success");
+	closeStudioEditor();
+	} else { const dKey = studioState.targetDate;
+	if (!appState.postersByDate[dKey]) appState.postersByDate[dKey] = [];
+	const oldPosterId = !saveAsCopy && studioState.posterId ? studioState.posterId : "";
+	const newPid = `poster_${dKey}_${nowTs}_st_${Math.random().toString(36).slice(2, 6)}`;
+	const pFile = new File([blob], `studio_poster.png`, { type: "image/png" });
+	const dataUrl = await readMediaInputAsset(pFile, newPid);
+	const thumbDataUrl = await createPosterThumbnailDataUrl(dataUrl, 360);
+	assetMemoryCache.set(newPid, dataUrl);
+	if (thumbDataUrl) thumbMemoryCache.set(newPid, thumbDataUrl);
+	const cnt = appState.postersByDate[dKey].length;
+	const uniqueName = buildUniqueMediaFilename("StudioPoster", `${dKey}_P${cnt + 1}`, "png");
+	const posterObj = { id: newPid, dataUrl, thumbDataUrl: thumbDataUrl || undefined, dateKey: dKey, name: uniqueName, uploadedAt: nowTs };
+	const existingIdx = oldPosterId ? appState.postersByDate[dKey].findIndex((p) => p && p.id === oldPosterId) : -1;
+	if (existingIdx !== -1) { appState.postersByDate[dKey][existingIdx] = posterObj;
+	} else { appState.postersByDate[dKey].push(posterObj);
+	}
+	await applyPosterUpdateImmediately(dKey);
+	if (oldPosterId && oldPosterId !== newPid) { await permanentlyDeleteAssetsFromCloudAndLocal([oldPosterId]);
+	}
+	if (appState.gdriveUrl) syncNowToCloud(false);
+	showToast(existingIdx !== -1 ? "Poster updated & synced!" : `New Studio Poster saved for ${formatDisplayDate(dKey)}!`, "success");
+	closeStudioEditor();
+	}
+	} catch (err) { console.error("Studio save error:", err);
+	showToast("Failed to save Studio edit. Please try again.", "error");
+	}
+}
+document.addEventListener("keydown", (e) => { if (!studioState) return;
+	const tag = String(document.activeElement?.tagName || "").toUpperCase();
+	if (e.key === "Escape") { closeStudioEditor();
+	return;
+	}
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+	if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault();
+	if (e.shiftKey) studioRedo(); else studioUndo();
+	} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault();
+	studioRedo();
+	} else if ((e.key === "Delete" || e.key === "Backspace") && studioState.selectedLayerId) { e.preventDefault();
+	deleteSelectedStudioLayer();
+	}
+});
 window.addEventListener("DOMContentLoaded", async () => { if ("serviceWorker" in navigator && window.location.protocol !== "file:") { navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 syncDownloadQualityControlsUI();
@@ -7620,20 +9642,36 @@ if (shareParam) { await enterSelectedPhotosShareView(shareParam.trim());
 return;
 }
 if (sharedLeaderParam) { isPreviewingFromAdmin = false;
-const resolved = resolveLeaderByParam(sharedLeaderParam);
-activeClientLeaderId = resolved?.id || sharedLeaderParam;
-const isDeletedLocal = isLeaderMarkedDeleted(resolved, sharedLeaderParam);
+const decodedTok = decryptEncryptedLeaderToken(sharedLeaderParam);
+if (!decodedTok) { enterInvalidLeaderLinkView();
+return;
+}
+const matchedByNum = appState.leaders.find((l) => l.id === decodedTok.id || String(l.number) === String(decodedTok.number));
+const isDeletedLocal = isLeaderMarkedDeleted(matchedByNum, decodedTok.id);
+const localSecretMatches = Boolean(matchedByNum && matchedByNum.shareSecret && String(matchedByNum.shareSecret) === String(decodedTok.secret));
 const hasCachedTodayFirst = Boolean((appState.postersByDate[liveTodayStr] || []).some((p) => p && p.dataUrl && !p.isAssetRef,),);
-const hasCachedFrames = Boolean(resolved && (isLoadedAssetValue(resolved.png1) || isLoadedAssetValue(resolved.png2)),);
-if (isDeletedLocal || hasCachedTodayFirst || hasCachedFrames || !appState.gdriveUrl) { enterClientSharedView(sharedLeaderParam);
+const hasCachedFrames = Boolean(matchedByNum && (isLoadedAssetValue(matchedByNum.png1) || isLoadedAssetValue(matchedByNum.png2)),);
+if (isDeletedLocal) { activeClientLeaderId = decodedTok.id;
+activeClientLinkToken = sharedLeaderParam;
+enterClientSharedView(sharedLeaderParam);
 startLivePosterSlider();
 startBackgroundCloudPolling();
 if (appState.gdriveUrl) { loadClientFastFromDrive(sharedLeaderParam, { isBackground: true });
 }
-} else { await loadClientFastFromDrive(sharedLeaderParam, { isBackground: false });
+} else if (localSecretMatches && (hasCachedTodayFirst || hasCachedFrames || !appState.gdriveUrl)) { activeClientLeaderId = matchedByNum.id;
+activeClientLinkToken = sharedLeaderParam;
+activeClientVerified = true;
 enterClientSharedView(sharedLeaderParam);
 startLivePosterSlider();
 startBackgroundCloudPolling();
+if (appState.gdriveUrl) { loadClientFastFromDrive(sharedLeaderParam, { isBackground: true });
+}
+} else if (appState.gdriveUrl) { const driveOk = await loadClientFastFromDrive(sharedLeaderParam, { isBackground: false });
+if (driveOk && activeClientLeaderId) { enterClientSharedView(sharedLeaderParam);
+startLivePosterSlider();
+startBackgroundCloudPolling();
+}
+} else { enterInvalidLeaderLinkView();
 }
 } else if (!isAdminUnlocked()) { document.documentElement.classList.add("admin-locked");
 setTimeout(() => { const pwdInput = document.getElementById("admin-password-input");
@@ -7656,9 +9694,9 @@ if (appState.gdriveUrl) { loadFromGoogleDrive(false);
 }
 });
 function triggerVisibilityRefresh() { refreshLiveDateIfChanged();
-if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow && !activeShareState && Date.now() - lastCloudPullAt > 4000 && (activeClientLeaderId || isAdminUnlocked())
-) { if (activeClientLeaderId) { loadClientFastFromDrive(activeClientLeaderId, { isBackground: true });
-} else { loadFromGoogleDrive(false);
+if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow && !activeShareState && Date.now() - lastCloudPullAt > 4000 && ((activeClientLeaderId && activeClientLinkToken) || isAdminUnlocked())
+) { if (activeClientLeaderId && activeClientLinkToken) { loadClientFastFromDrive(activeClientLinkToken, { isBackground: true });
+} else if (isAdminUnlocked()) { loadFromGoogleDrive(false);
 }
 }
 }

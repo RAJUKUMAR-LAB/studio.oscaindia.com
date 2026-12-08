@@ -24,7 +24,16 @@ html.admin-locked:not(.is-client-link) #admin-view,
 html.admin-locked:not(.is-client-link) #admin-header-controls,
 html.admin-locked:not(.is-client-link) #bottom-search-bar,
 html.admin-locked:not(.is-client-link) #mobile-app-nav,
-html.admin-locked:not(.is-client-link) #site-official-footer {
+html.admin-locked:not(.is-client-link) #site-official-footer,
+html.admin-locked #studio-editor-modal,
+html.is-client-link #studio-editor-modal,
+html.is-share-link #studio-editor-modal,
+html.admin-locked #photo-lightbox-edit-btn,
+html.is-client-link #photo-lightbox-edit-btn,
+html.is-share-link #photo-lightbox-edit-btn,
+html.admin-locked .admin-edit-btn,
+html.is-client-link .admin-edit-btn,
+html.is-share-link .admin-edit-btn {
   display: none !important;
 }
 html.admin-locked:not(.is-client-link) #admin-lock-screen {
@@ -254,4 +263,54 @@ textarea:focus-visible {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Admin Poster & PNG Studio Editor */
+.studio-checkerboard {
+  background-color: #0f172a;
+  background-image:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.9);
+  outline: none;
+  cursor: pointer;
+}
+
+.studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #22d3ee;
+  border: 2px solid #070a12;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+  cursor: pointer;
+}
+
+.studio-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #22d3ee;
+  border: 2px solid #070a12;
+  cursor: pointer;
+}
+
+.studio-touch-canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
