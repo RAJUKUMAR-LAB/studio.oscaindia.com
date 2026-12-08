@@ -105,45 +105,78 @@ if (typeof crypto !== "undefined" && crypto.getRandomValues) { crypto.getRandomV
 }
 return bytesToBase64Url(buf);
 }
-function isEncryptedLeaderToken(rawVal) { return /^E2[A-Za-z0-9_-]{30,128}$/.test(String(rawVal || "").trim());
+function isEncryptedLeaderToken(rawVal) { const s = String(rawVal || "").trim();
+return /^3[A-Za-z0-9_-]{22}$/.test(s) || /^E2[A-Za-z0-9_-]{24,128}$/.test(s);
 }
 function ensureLeaderShareSecret(leader) { if (!leader || leader.isDeleted) return "";
-if (!leader.shareSecret || !/^[A-Za-z0-9_-]{12,64}$/.test(String(leader.shareSecret))) { leader.shareSecret = generateRandomBase64UrlToken(16);
+if (!leader.shareSecret || !/^[A-Za-z0-9_-]{10,64}$/.test(String(leader.shareSecret))) { leader.shareSecret = generateRandomBase64UrlToken(7);
 }
-if (!leader.shareSalt || !/^[A-Za-z0-9_-]{8}$/.test(String(leader.shareSalt))) { leader.shareSalt = generateRandomBase64UrlToken(6);
+if (!leader.shareSalt || !/^[A-Za-z0-9_-]{3,12}$/.test(String(leader.shareSalt))) { leader.shareSalt = generateRandomBase64UrlToken(2);
 }
 return leader.shareSecret;
 }
 function ensureAllAdminShareSecrets() { if (!isAdminUnlocked()) return false;
 let updated = false;
 (appState.leaders || []).forEach((l) => { if (!l || l.isDeleted) return;
-if (!l.shareSecret || !l.shareSalt || !/^[A-Za-z0-9_-]{8}$/.test(String(l.shareSalt))) { ensureLeaderShareSecret(l);
+if (!l.shareSecret || !l.shareSalt || !/^[A-Za-z0-9_-]{10,64}$/.test(String(l.shareSecret)) || !/^[A-Za-z0-9_-]{3,12}$/.test(String(l.shareSalt))) { ensureLeaderShareSecret(l);
 updated = true;
 }
 });
 return updated;
 }
+function leaderSecretMatchesDecoded(storedSecret, decodedTok) { if (!storedSecret || !decodedTok || !decodedTok.secret) return false;
+if (String(storedSecret) === String(decodedTok.secret)) return true;
+if (decodedTok.version === 3) { const rawSec = base64UrlToBytes(storedSecret);
+if (!rawSec || rawSec.length < 7) return false;
+return bytesToBase64Url(rawSec.slice(0, 7)) === String(decodedTok.secret);
+}
+return false;
+}
 function encryptLeaderLinkToken(leader) { if (!leader || leader.isDeleted) return "";
 ensureLeaderShareSecret(leader);
-const numStr = String(parseInt(String(leader.number || leader.id || "0"), 10) || 0).padStart(6, "0");
-if (numStr === "000000" || !leader.shareSecret) return "";
-const salt = String(leader.shareSalt);
-const plainStr = `${numStr}|${leader.shareSecret}`;
-const cipherBytes = new Uint8Array(plainStr.length);
-let blockIdx = -1;
-let blockBytes = null;
-for (let i = 0; i < plainStr.length; i++) { const bi = Math.floor(i / 32);
-if (bi !== blockIdx) { blockIdx = bi;
-blockBytes = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|enc|${salt}|${bi}`);
-}
-cipherBytes[i] = (plainStr.charCodeAt(i) ^ blockBytes[i % 32]) & 0xff;
-}
-const cipherB64 = bytesToBase64Url(cipherBytes);
-const macTag = bytesToBase64Url(sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|mac|${salt}|${cipherB64}`).slice(0, 12),);
-return `${LEADER_TOKEN_PREFIX}${salt}${macTag}${cipherB64}`;
+const num = parseInt(String(leader.number || leader.id || "0"), 10) || 0;
+if (!num || num < 1 || !leader.shareSecret) return "";
+const rawSec = base64UrlToBytes(leader.shareSecret);
+const rawSalt = base64UrlToBytes(leader.shareSalt);
+if (!rawSec || rawSec.length < 7 || !rawSalt || rawSalt.length < 2) return "";
+const saltBytes = rawSalt.slice(0, 2);
+const saltB64 = bytesToBase64Url(saltBytes);
+const sec7 = rawSec.slice(0, 7);
+const plain = new Uint8Array(10);
+plain[0] = (num >> 16) & 0xff;
+plain[1] = (num >> 8) & 0xff;
+plain[2] = num & 0xff;
+plain.set(sec7, 3);
+const mask = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v3e|${saltB64}`);
+const cipher = new Uint8Array(10);
+for (let i = 0; i < 10; i++) cipher[i] = (plain[i] ^ mask[i]) & 0xff;
+const macTag = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v3m|${saltB64}|${bytesToBase64Url(cipher)}`).slice(0, 4);
+const pkt = new Uint8Array(16);
+pkt.set(saltBytes, 0);
+pkt.set(macTag, 2);
+pkt.set(cipher, 6);
+return `3${bytesToBase64Url(pkt)}`;
 }
 function decryptEncryptedLeaderToken(rawToken) { const tok = String(rawToken || "").trim();
-if (!isEncryptedLeaderToken(tok)) return null;
+if (/^3[A-Za-z0-9_-]{22}$/.test(tok)) { const pkt = base64UrlToBytes(tok.slice(1));
+if (!pkt || pkt.length !== 16 || bytesToBase64Url(pkt) !== tok.slice(1)) return null;
+const saltBytes = pkt.slice(0, 2);
+const saltB64 = bytesToBase64Url(saltBytes);
+const macGot = pkt.slice(2, 6);
+const cipher = pkt.slice(6, 16);
+const expMac = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v3m|${saltB64}|${bytesToBase64Url(cipher)}`).slice(0, 4);
+let diff3 = 0;
+for (let k = 0; k < 4; k++) diff3 |= macGot[k] ^ expMac[k];
+if (diff3 !== 0) return null;
+const mask = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v3e|${saltB64}`);
+const plain = new Uint8Array(10);
+for (let i = 0; i < 10; i++) plain[i] = (cipher[i] ^ mask[i]) & 0xff;
+const num = (plain[0] << 16) | (plain[1] << 8) | plain[2];
+if (!num || num < 1) return null;
+const sec7 = bytesToBase64Url(plain.slice(3, 10));
+return { version: 3, id: String(num), number: num, secret: sec7, token: tok };
+}
+if (!/^E2[A-Za-z0-9_-]{24,128}$/.test(tok)) return null;
 const salt = tok.slice(2, 10);
 const macGot = tok.slice(10, 26);
 const cipherB64 = tok.slice(26);
@@ -164,11 +197,11 @@ blockBytes = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|enc|${salt}|${bi}`);
 }
 plainStr += String.fromCharCode((cipherBytes[i] ^ blockBytes[i % 32]) & 0xff);
 }
-const parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{12,64})$/);
+const parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{10,64})$/);
 if (!parsed) return null;
 const num = parseInt(parsed[1], 10);
 if (!num || num < 1) return null;
-return { id: String(num), number: num, secret: parsed[2], token: tok };
+return { version: 2, id: String(num), number: num, secret: parsed[2], token: tok };
 }
 function getExpectedAdminPasswordHash() { const custom = String(ADMIN_ACCESS_PASSWORD_CUSTOM || "").trim();
 return custom ? sha256Hex(custom) : ADMIN_ACCESS_PASSWORD_HASH;
@@ -964,6 +997,9 @@ if (Object.keys(outBucket).length > 0) cleanPngDates[dk] = outBucket;
 });
 copy.pngsByDate = cleanPngDates;
 }
+if (copy.namesByDate && typeof copy.namesByDate === "object") { copy.namesByDate = sanitizeNamesByDateMap(copy.namesByDate, true);
+} else { copy.namesByDate = {};
+}
 if (copy.bill && copy.bill.id && delSet.has(copy.bill.id)) { copy.bill = null;
 } else if (copy.bill && copy.bill.isLocalAsset && !copy.bill.dataUrl) { copy.bill = canRecoverFromDrive && copy.bill.id ? { ...copy.bill, isLocalAsset: undefined, isAssetRef: true }
 : null;
@@ -976,12 +1012,15 @@ if (Array.isArray(meta.deletedAssetIds)) { appState.deletedAssetIds = meta.delet
 if (Array.isArray(meta.deletedLeaderIds)) { appState.deletedLeaderIds = meta.deletedLeaderIds.slice(-1000);
 }
 if (Array.isArray(meta.purgedLeaderIds)) { appState.purgedLeaderIds = meta.purgedLeaderIds.slice(-1000);
-const purgedSet = new Set(appState.purgedLeaderIds.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
+}
+const backupPurged = readPurgedLeadersLocalBackup();
+if (backupPurged.length > 0) { appState.purgedLeaderIds = Array.from(new Set([...(appState.purgedLeaderIds || []), ...backupPurged])).slice(-1000);
+}
+const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
 if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
 const delSet = new Set(appState.deletedLeaderIds || []);
 purgedSet.forEach((k) => delSet.add(k));
 appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
-}
 }
 } catch (err) {}
 }
@@ -1098,6 +1137,9 @@ if (Object.keys(outBucket).length > 0) idbPngDates[dk] = outBucket;
 });
 copy.pngsByDate = idbPngDates;
 }
+if (copy.namesByDate && typeof copy.namesByDate === "object") { copy.namesByDate = sanitizeNamesByDateMap(copy.namesByDate, true);
+} else { copy.namesByDate = {};
+}
 return normalizeLeaderDateMaps(copy);
 });
 if (Array.isArray(stateReq.result.deletedAssetIds)) { appState.deletedAssetIds = stateReq.result.deletedAssetIds.slice(-1500);
@@ -1105,12 +1147,15 @@ if (Array.isArray(stateReq.result.deletedAssetIds)) { appState.deletedAssetIds =
 if (Array.isArray(stateReq.result.deletedLeaderIds)) { appState.deletedLeaderIds = stateReq.result.deletedLeaderIds.slice(-1000);
 }
 if (Array.isArray(stateReq.result.purgedLeaderIds)) { appState.purgedLeaderIds = stateReq.result.purgedLeaderIds.slice(-1000);
-const purgedSet = new Set(appState.purgedLeaderIds.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
+}
+const dbBackupPurged = readPurgedLeadersLocalBackup();
+if (dbBackupPurged.length > 0) { appState.purgedLeaderIds = Array.from(new Set([...(appState.purgedLeaderIds || []), ...dbBackupPurged])).slice(-1000);
+}
+const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
 if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
 const delSet = new Set(appState.deletedLeaderIds || []);
 purgedSet.forEach((k) => delSet.add(k));
 appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
-}
 }
 if (recoveredLocalOrphan) { setTimeout(() => { saveStateToDB();
 }, 50);
@@ -1184,10 +1229,13 @@ hasAny = true;
 if (hasAny) compactPngsByDate[dk] = outB;
 });
 }
+const cleanNamesByDate = serializeLeaderNamesForStorage(l);
 const copy = {
 id: l.id,
 number: l.number,
 name: l.name,
+nameDate: l.nameDate || "",
+namesByDate: cleanNamesByDate,
 phone: l.phone,
 address: l.address || "",
 portalPassword: l.portalPassword || "",
@@ -1310,6 +1358,19 @@ if (!options.skipSync) { await syncNowToCloud(true);
 }
 }
 }
+const PURGED_LEADERS_LS_KEY = "osca_purged_leaders_v1";
+function readPurgedLeadersLocalBackup() { try { const raw = localStorage.getItem(PURGED_LEADERS_LS_KEY);
+if (!raw) return [];
+const arr = JSON.parse(raw);
+return Array.isArray(arr) ? arr.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean) : [];
+} catch (_) { return [];
+}
+}
+function writePurgedLeadersLocalBackup(ids) { try { const clean = Array.from(new Set((ids || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean))).slice(-1000);
+if (clean.length > 0) localStorage.setItem(PURGED_LEADERS_LS_KEY, JSON.stringify(clean));
+else localStorage.removeItem(PURGED_LEADERS_LS_KEY);
+} catch (_) {}
+}
 function markLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
 if (!key) return;
 const set = new Set(appState.deletedLeaderIds || []);
@@ -1319,19 +1380,21 @@ appState.deletedLeaderIds = Array.from(set).slice(-1000);
 function markLeaderPurged(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
 if (!key) return;
 markLeaderDeleted(key);
-const set = new Set(appState.purgedLeaderIds || []);
+const set = new Set([...(appState.purgedLeaderIds || []), ...readPurgedLeadersLocalBackup()]);
 set.add(key);
 appState.purgedLeaderIds = Array.from(set).slice(-1000);
+writePurgedLeadersLocalBackup(appState.purgedLeaderIds);
 }
 function unmarkLeaderDeleted(leaderNum) { const key = String(leaderNum || "").replace(/^leader_/i, "").trim();
 if (!key) return;
 appState.deletedLeaderIds = (appState.deletedLeaderIds || []).filter((x) => x !== key,);
 appState.purgedLeaderIds = (appState.purgedLeaderIds || []).filter((x) => x !== key,);
+writePurgedLeadersLocalBackup(appState.purgedLeaderIds);
 }
 function isLeaderMarkedDeleted(leader, rawParam = "") { const key = String((leader && (leader.number || leader.id)) || rawParam || "",).replace(/^leader_/i, "").trim();
 if (leader && leader.isDeleted) return true;
 if (key && (appState.deletedLeaderIds || []).includes(key)) return true;
-if (key && (appState.purgedLeaderIds || []).includes(key)) return true;
+if (key && ((appState.purgedLeaderIds || []).includes(key) || readPurgedLeadersLocalBackup().includes(key))) return true;
 return false;
 }
 /*************************************************************************
@@ -1352,7 +1415,12 @@ function showConfirm(title, message, onConfirm, altOpts = null) { const modal = 
 document.getElementById("confirm-title").textContent = title;
 document.getElementById("confirm-message").textContent = message;
 const okBtn = document.getElementById("confirm-ok-btn");
-const altBtn = document.getElementById("confirm-alt-btn");
+let altBtn = document.getElementById("confirm-alt-btn");
+if (!altBtn && okBtn && okBtn.parentNode) { altBtn = document.createElement("button");
+altBtn.id = "confirm-alt-btn";
+altBtn.className = "hidden px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-700 hover:bg-rose-600 transition shadow-sm";
+okBtn.parentNode.appendChild(altBtn);
+}
 const cancelBtn = document.getElementById("confirm-cancel-btn");
 if (okBtn) okBtn.textContent = (altOpts && altOpts.okLabel) || "Yes, Proceed";
 const close = () => { modal.classList.add("hidden");
@@ -1386,7 +1454,9 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" v
 </svg>`;
 return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
-function ensureLeaderSlots() { const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean),);
+function ensureLeaderSlots() { const mergedPurged = [...(appState.purgedLeaderIds || []), ...readPurgedLeadersLocalBackup()];
+const purgedSet = new Set(mergedPurged.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean),);
+appState.purgedLeaderIds = Array.from(purgedSet).slice(-1000);
 const existingByNum = new Map();
 let maxSeenNum = 0;
 purgedSet.forEach((pk) => { const pn = parseInt(pk, 10);
@@ -1403,6 +1473,8 @@ const nextObj = {
 id: String(num),
 number: num,
 name: deletedFlag ? "" : l.name || `Leader #${num}`,
+nameDate: deletedFlag ? "" : l.nameDate || "",
+namesByDate: deletedFlag ? {} : sanitizeNamesByDateMap(l.namesByDate, false),
 phone: deletedFlag ? "" : l.phone || "",
 address: deletedFlag ? "" : l.address || "",
 portalPassword: deletedFlag ? "" : l.portalPassword || "",
@@ -1429,6 +1501,8 @@ const createdSlot = {
 id: String(num),
 number: num,
 name: slotDeleted ? "" : `Leader #${num}`,
+nameDate: "",
+namesByDate: {},
 phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: slotDeleted, deletedAt: slotDeleted ? Date.now() : 0, };
 if (!slotDeleted && canMintSecrets) { ensureLeaderShareSecret(createdSlot);
 }
@@ -1450,6 +1524,8 @@ const newLeader = {
 id: String(nextNum),
 number: nextNum,
 name: `Leader #${nextNum}`,
+nameDate: "",
+namesByDate: {},
 phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, };
 ensureLeaderShareSecret(newLeader);
 appState.leaders.push(newLeader);
@@ -1489,6 +1565,104 @@ if (slotKey === "png2") { return (normalizeDateKey(leader.png2Date) || extractDa
 }
 return "";
 }
+function isGenericPlaceholderLeaderName(name, leaderNum = 0) { const s = String(name || "").trim();
+if (!s) return true;
+if (/^Leader\s*#?\d*$/i.test(s)) return true;
+if (leaderNum && s.toLowerCase() === `leader #${leaderNum}`) return true;
+return false;
+}
+function sanitizeNamesByDateMap(rawMap, trimValues = false) { const out = {};
+if (!rawMap || typeof rawMap !== "object") return out;
+Object.keys(rawMap).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
+const val = rawMap[rawDk];
+if (!dk || val === undefined || val === null) return;
+const rawNm = typeof val === "object" ? String(val.name ?? "") : String(val);
+const nm = trimValues ? rawNm.trim() : rawNm;
+const ts = typeof val === "object" ? (Number(val.updatedAt) || 0) : 0;
+const existing = out[dk];
+if (!existing || ts >= (Number(existing.updatedAt) || 0)) { out[dk] = { name: nm, updatedAt: ts };
+}
+});
+return out;
+}
+function mergeLeaderNamesMaps(primaryMap, secondaryMap, preferPrimaryOnTie = true) { const a = sanitizeNamesByDateMap(primaryMap, true);
+const b = sanitizeNamesByDateMap(secondaryMap, true);
+const out = { ...a };
+Object.keys(b).forEach((dk) => { const entryB = b[dk];
+const entryA = out[dk];
+if (!entryA) { out[dk] = entryB;
+} else { const tsA = Number(entryA.updatedAt) || 0;
+const tsB = Number(entryB.updatedAt) || 0;
+if (tsB > tsA || (tsB === tsA && !preferPrimaryOnTie)) { out[dk] = entryB;
+}
+}
+});
+return out;
+}
+function inferLegacyLeaderNameDate(leader) { if (!leader || typeof leader !== "object") return liveTodayStr;
+const explicit = normalizeDateKey(leader.nameDate);
+if (explicit) return explicit;
+const byDate = leader.pngsByDate && typeof leader.pngsByDate === "object" ? leader.pngsByDate : {};
+const pngDates = Object.keys(byDate).filter((rawDk) => { const dk = normalizeDateKey(rawDk);
+const b = byDate[rawDk];
+return dk && b && (b.png1 || b.png1Id || b.png2 || b.png2Id);
+}).sort((a, b) => b.localeCompare(a));
+if (pngDates.length > 0) { return pngDates.includes(liveTodayStr) ? liveTodayStr : normalizeDateKey(pngDates[0]);
+}
+const top1Date = normalizeDateKey(leader.png1Date) || (leader.png1Id ? extractDateStrFromAssetOrTs(leader.png1Id, 0) : "");
+const top2Date = normalizeDateKey(leader.png2Date) || (leader.png2Id ? extractDateStrFromAssetOrTs(leader.png2Id, 0) : "");
+const topDates = [top1Date, top2Date].filter(Boolean).sort((a, b) => b.localeCompare(a));
+if (topDates.length > 0) { return topDates.includes(liveTodayStr) ? liveTodayStr : topDates[0];
+}
+const updDate = leader.updatedAt ? extractDateStrFromAssetOrTs("", leader.updatedAt) : "";
+return updDate || liveTodayStr;
+}
+function serializeLeaderNamesForStorage(leader) { const map = sanitizeNamesByDateMap(leader?.namesByDate, true);
+if (leader && !leader.isDeleted && Object.keys(map).length === 0 && !isGenericPlaceholderLeaderName(leader.name, leader.number)) { const dk = inferLegacyLeaderNameDate(leader);
+if (dk) map[dk] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
+}
+return map;
+}
+function refreshLeaderTopLevelName(leader) { if (!leader || typeof leader !== "object") return;
+const map = leader.namesByDate && typeof leader.namesByDate === "object" ? leader.namesByDate : {};
+if (Object.prototype.hasOwnProperty.call(map, liveTodayStr)) { const entry = map[liveTodayStr];
+leader.name = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
+leader.nameDate = liveTodayStr;
+return;
+}
+if (Object.keys(map).length > 0 || normalizeDateKey(leader.nameDate)) { leader.name = "";
+leader.nameDate = "";
+}
+}
+function getLeaderNameForDateStrict(leader, targetDate = null) { if (!leader || isLeaderMarkedDeleted(leader)) return "";
+const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
+const map = leader.namesByDate && typeof leader.namesByDate === "object" ? leader.namesByDate : null;
+if (map && Object.prototype.hasOwnProperty.call(map, dKey)) { const entry = map[dKey];
+const nm = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
+return isGenericPlaceholderLeaderName(nm, leader.number) ? "" : nm.trim();
+}
+const topNm = String(leader.name || "").trim();
+if (!isGenericPlaceholderLeaderName(topNm, leader.number)) { const hasExplicitDates = map && Object.keys(map).length > 0;
+const explicitNameDate = normalizeDateKey(leader.nameDate);
+if (explicitNameDate) { return explicitNameDate === dKey ? topNm : "";
+}
+if (!hasExplicitDates) { const legacyDate = inferLegacyLeaderNameDate(leader);
+return legacyDate === dKey ? topNm : "";
+}
+}
+return "";
+}
+function getLeaderDisplayNameForDate(leader, targetDate = null) { if (!leader) return "Leader";
+const strict = getLeaderNameForDateStrict(leader, targetDate);
+if (strict) return strict;
+return `Leader #${leader.number || leader.id || ""}`;
+}
+function setLeaderNameForDate(leader, targetDate, rawValue, ts = Date.now()) { if (!leader) return;
+const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
+normalizeLeaderDateMaps(leader);
+leader.namesByDate[dKey] = { name: String(rawValue ?? ""), updatedAt: Number(ts) || Date.now() };
+refreshLeaderTopLevelName(leader);
+}
 function getContextTargetDate() { if (activeClientLeaderId || isLeaderDirectoryReadOnly || !isAdminUnlocked()) { return liveTodayStr;
 }
 return normalizeDateKey(appState.selectedDate) || liveTodayStr;
@@ -1515,6 +1689,19 @@ leader[dateProp] = srcBucket[dateProp] || preferred;
 function normalizeLeaderDateMaps(leader) { if (!leader || typeof leader !== "object") return leader;
 if (!leader.pngsByDate || typeof leader.pngsByDate !== "object") { leader.pngsByDate = {};
 }
+leader.namesByDate = sanitizeNamesByDateMap(leader.namesByDate, false);
+if (leader.isDeleted) { leader.namesByDate = {};
+leader.nameDate = "";
+} else if (!isGenericPlaceholderLeaderName(leader.name, leader.number)) { const explicitNameDate = normalizeDateKey(leader.nameDate);
+const existingDatesCount = Object.keys(leader.namesByDate).length;
+if (explicitNameDate && !Object.prototype.hasOwnProperty.call(leader.namesByDate, explicitNameDate)) { leader.namesByDate[explicitNameDate] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
+} else if (existingDatesCount === 0) { const inferredDate = inferLegacyLeaderNameDate(leader);
+if (inferredDate) { leader.namesByDate[inferredDate] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
+leader.nameDate = inferredDate;
+}
+}
+}
+refreshLeaderTopLevelName(leader);
 const delSet = new Set(appState.deletedAssetIds || []);
 // Purge deleted entries from per-date maps
 Object.keys(leader.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
@@ -1697,7 +1884,7 @@ const labelMap = { png1: "PNG Frame 1", png2: "PNG Frame 2" };
 const label = labelMap[slot] || "Asset";
 showConfirm(
 `Delete ${label}?`,
-`Permanently delete ${label} (${formatDisplayDate(targetDate)}) for #${leader.number} (${leader.name || "Leader"}) from this device & Google Drive?`,
+`Permanently delete ${label} (${formatDisplayDate(targetDate)}) for #${leader.number} (${getLeaderDisplayNameForDate(leader, targetDate)}) from this device & Google Drive?`,
 () => { removeLeaderPng(leader.id, slot, targetDate); },);
 }
 function deleteAllLibraryItemsForSelectedDate() { const targetDate = libraryFilterDate || appState.selectedDate || liveTodayStr;
@@ -1794,11 +1981,12 @@ displaySrc
 Poster </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateKey}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateKey}', '${poster.id}')" title="Delete Permanently" class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-500/20 text-white text-[10px] font-bold truncate"><i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)} </span></div>
 `);
 } else { const { leader, slot, slotKey, dateKey, src } = itemWrap.entry;
+const libLeaderName = getLeaderDisplayNameForDate(leader, dateKey || targetDate);
 const dateTag = dateKey ? ` • ${formatDisplayDate(dateKey)}` : "";
 cards.push(`
-<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(leader.name)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${dateKey}')" title="Edit ${slot} in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
+<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(libLeaderName)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${dateKey}')" title="Edit ${slot} in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
 class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-200 text-[10px] font-bold truncate">
-#${leader.number} ${escapeHtml(leader.name || "Leader")}${escapeHtml(dateTag)} </span></div>
+#${leader.number} ${escapeHtml(libLeaderName)}${escapeHtml(dateTag)} </span></div>
 `);
 }
 });
@@ -1833,6 +2021,9 @@ dateGalleryLimit = DATE_GALLERY_PAGE_SIZE;
 libraryRenderedLimit = LIBRARY_PAGE_SIZE;
 selectedDatePosterIds.clear();
 renderCalendar();
+if (isAdminUnlocked() && !activeClientLeaderId) { renderLeadersBatch(true, true);
+updateAllLiveSlides();
+}
 if (appState.gdriveUrl) { loadDateStateFromDrive(dateStr, 0, DATE_GALLERY_PAGE_SIZE);
 }
 document
@@ -2185,24 +2376,39 @@ if (posters.length <= 1) return;
 slideIndex = (slideIndex + dir + posters.length) % posters.length;
 updateAllLiveSlides();
 }
+function getFrameSlideIndex(totalCount, slotKey = "png1", baseIdx = slideIndex) { const n = Math.max(1, Number(totalCount) || 1);
+const fwdIdx = ((Number(baseIdx) || 0) % n + n) % n;
+if (slotKey === "png2") { return (n - 1 - fwdIdx + n) % n;
+}
+return fwdIdx;
+}
 function updateAllLiveSlides() { const targetDate = getContextTargetDate();
 const posters = getStrictlyCurrentDatePosters(targetDate);
-const active = posters[slideIndex % posters.length];
+const n = Math.max(1, posters.length);
+["png1", "png2"].forEach((slotKey) => { const idx = getFrameSlideIndex(n, slotKey, slideIndex);
+const active = posters[idx];
 const renderSrc = getDisplayPosterSrc(active);
-if (renderSrc) { document.querySelectorAll(".live-today-poster-img").forEach((img) => { if (img.getAttribute("src") !== renderSrc) { img.src = renderSrc;
+const imgs = document.querySelectorAll(slotKey === "png1" ? '.live-today-poster-img[data-frame-slot="png1"], .live-today-poster-img:not([data-frame-slot])' : '.live-today-poster-img[data-frame-slot="png2"]',);
+if (renderSrc) { imgs.forEach((img) => { if (img.getAttribute("src") !== renderSrc) { img.src = renderSrc;
 }
 });
 }
-if (active && active.id && !String(active.id).startsWith("sample_") && (!active.dataUrl || active.isAssetRef) && appState.gdriveUrl) { ensurePosterOriginalLoaded(active).then((fullUrl) => { if (fullUrl) { const currentActive = getStrictlyCurrentDatePosters(targetDate)[slideIndex % posters.length];
+if (active && active.id && !String(active.id).startsWith("sample_") && (!active.dataUrl || active.isAssetRef) && appState.gdriveUrl) { ensurePosterOriginalLoaded(active).then((fullUrl) => { if (fullUrl) { const latestPosters = getStrictlyCurrentDatePosters(targetDate);
+const latestIdx = getFrameSlideIndex(Math.max(1, latestPosters.length), slotKey, slideIndex);
+const currentActive = latestPosters[latestIdx];
 if (currentActive && currentActive.id === active.id) { const fullSrc = getRenderSrc(fullUrl);
-document.querySelectorAll(".live-today-poster-img").forEach((img) => { img.src = fullSrc;
+imgs.forEach((img) => { img.src = fullSrc;
 });
 }
 }
 });
 }
-document.querySelectorAll(".slide-counter-badge").forEach((badge) => {
-badge.textContent = `${(slideIndex % posters.length) + 1}/${posters.length}`;
+document.querySelectorAll(
+slotKey === "png1"
+? '.slide-counter-badge[data-frame-slot="png1"], .slide-counter-badge:not([data-frame-slot])'
+: '.slide-counter-badge[data-frame-slot="png2"]',
+).forEach((badge) => { badge.textContent = `${idx + 1}/${n}`;
+});
 });
 const showNav = posters.length > 1;
 document.querySelectorAll(".slide-nav-btn").forEach((btn) => { btn.classList.toggle("hidden", !showNav);
@@ -2263,9 +2469,12 @@ const pngData = pngSlot.data;
 const pngReady = isLoadedAssetValue(pngData);
 const pngPending = pngData === "__ASSET_REF__" || pngData === "__LOCAL_ASSET__";
 const pngSrc = pngReady ? getRenderSrc(pngData) : "";
+const roPosters = getStrictlyCurrentDatePosters(liveTodayStr);
+const frameIdx = getFrameSlideIndex(roPosters.length, slotKey);
+const framePosterSrc = getDisplayPosterSrc(roPosters[frameIdx]) || activePosterSrc;
 const navHiddenClass = totalSlides > 1 ? "" : "hidden";
 return `
-<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${(slideIndex % totalSlides) + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${activePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" /> ${
+<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${frameIdx + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" /> ${
 pngReady
 ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
@@ -2282,7 +2491,7 @@ pngReady
 return `
 <article id="card-${leader.id}" data-leader-number="${leader.number}" class="leader-card glass-card rounded-2xl shadow-lg border border-slate-800 overflow-hidden transition-all"><!-- TOP HEADER: Read-Only Slot Badge + Name Only (NO Phone Number, NO Delete, NO Edit) --><div class="p-3.5 sm:p-5 bg-gradient-to-r from-slate-900/90 to-navy-900/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-2.5 min-w-0"><span class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-display font-extrabold text-xs sm:text-sm flex items-center justify-center shrink-0 shadow-sm">
 #${leader.number} </span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Authorized Leader (View Only)</p><h3 class="font-display font-bold text-sm sm:text-base text-white truncate">
-${escapeHtml(leader.name || `Leader #${leader.number}`)}
+${escapeHtml(getLeaderDisplayNameForDate(leader, liveTodayStr))}
 </h3></div></div><div class="flex flex-wrap items-center gap-1.5 shrink-0"><span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-extrabold uppercase"><i class="fa-solid fa-calendar-day mr-1"></i> ${todayStrDisplay} Only </span><span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold uppercase"><i class="fa-solid fa-eye text-cyan-400 mr-1"></i> Read-Only </span></div></div><!-- OFFICIAL BILL DOWNLOAD BOX (Replaces Upload Bill Box) --><div class="px-4 sm:px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-lg ${billGenerated ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} flex items-center justify-center shrink-0"><i class="fa-solid fa-file-pdf"></i></div><div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-bold text-slate-100">Official Bill / Invoice (PDF)</span> ${
 billGenerated
 ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">PDF READY</span>
@@ -2314,6 +2523,8 @@ class="app-tap px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-
 function buildLeaderCardHtml(leader, activePosterSrc, totalSlides) { if (isLeaderDirectoryReadOnly) { return buildReadOnlyLeaderCardHtml(leader, activePosterSrc, totalSlides);
 }
 const isDeleted = isLeaderMarkedDeleted(leader);
+const activeDate = getContextTargetDate();
+const dateScopedName = isDeleted ? "" : getLeaderNameForDateStrict(leader, activeDate);
 const billReady = Boolean(leader.bill && isLoadedAssetValue(leader.bill.dataUrl),);
 const billIsPdf = Boolean(leader.bill && ((leader.bill.type || "").includes("pdf") || (leader.bill.name || "").toLowerCase().endsWith(".pdf") || (leader.bill.dataUrl || "").startsWith("data:application/pdf")),);
 const billHref = billReady ? getRenderSrc(leader.bill.dataUrl) : "";
@@ -2321,7 +2532,7 @@ const hasPw = Boolean(leader.portalPassword || leader.portalPasswordHash);
 const billGenerated = hasGeneratedBillPdf(leader);
 return `
 <article id="card-${leader.id}" data-leader-number="${leader.number}" class="leader-card glass-card rounded-2xl shadow-lg border ${isDeleted ? "border-red-500/40 bg-red-950/20" : "border-slate-800"} overflow-hidden transition-all"><!-- COMPACT TOP BAR: #Slot + Name + Phone + Compact Bill + Delete --><div class="p-3 sm:px-4 sm:py-3 bg-gradient-to-r ${isDeleted ? "from-red-950/40 to-slate-900/80" : "from-slate-900/90 to-navy-900/80"} border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5"><div class="flex items-center gap-2.5 flex-1 min-w-[200px]"><span class="w-9 h-9 rounded-xl ${isDeleted ? "bg-red-600 text-white" : "bg-cyan-500/15 border border-cyan-500/35 text-cyan-300"} font-display font-extrabold text-xs flex items-center justify-center shrink-0">
-#${leader.number} </span><div class="flex-1 min-w-0"><input type="text" data-leader-sync="${leader.id}:name" value="${escapeHtml(leader.name)}" ${isDeleted ? "disabled" : ""} oninput="updateLeaderPersonalField('${leader.id}', 'name', this.value, this)" onchange="updateLeaderField('${leader.id}', 'name', this.value)" placeholder="Leader Name..." class="w-full font-display font-bold text-sm sm:text-base ${isDeleted ? "text-slate-500 cursor-not-allowed" : "text-white"} bg-transparent border-b border-transparent hover:border-slate-700 focus:border-cyan-400 focus:outline-none py-0.5 truncate" /></div>
+#${leader.number} </span><div class="flex-1 min-w-0"><input type="text" data-leader-sync="${leader.id}:name" value="${escapeHtml(dateScopedName)}" ${isDeleted ? "disabled" : ""} oninput="updateLeaderPersonalField('${leader.id}', 'name', this.value, this)" onchange="updateLeaderField('${leader.id}', 'name', this.value)" placeholder="Leader Name..." class="w-full font-display font-bold text-sm sm:text-base ${isDeleted ? "text-slate-500 cursor-not-allowed" : "text-white"} bg-transparent border-b border-transparent hover:border-slate-700 focus:border-cyan-400 focus:outline-none py-0.5 truncate" /></div>
 ${isDeleted ? `<span class="px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-300 text-[10px] font-bold uppercase shrink-0">Deleted</span>` : ""}
 </div><div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0"><div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-700/80"><i class="fa-solid fa-phone ${isDeleted ? "text-slate-500" : "text-cyan-400"} text-[11px]"></i><input type="tel" data-leader-sync="${leader.id}:phone" value="${escapeHtml(leader.phone)}" ${isDeleted ? "disabled" : ""} oninput="updateLeaderPersonalField('${leader.id}', 'phone', this.value, this)" onchange="updateLeaderField('${leader.id}', 'phone', this.value)" placeholder="Phone No..." class="w-28 sm:w-32 font-mono font-bold text-xs ${isDeleted ? "text-slate-500 cursor-not-allowed" : "text-slate-100"} bg-transparent focus:outline-none" /></div> ${
 !isDeleted
@@ -2348,7 +2559,7 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
           `
               : ""
           }
-          <button onclick="${isDeleted ? `permanentlyRemoveDeletedLeaderSlot('${leader.id}')` : `deleteLeader('${leader.id}')`}"
+          <button onclick="${isDeleted ? `permanentlyRemoveDeletedLeaderSlot('${leader.id}', true)` : `deleteLeader('${leader.id}')`}"
             title="${isDeleted ? `Permanent Delete Slot #${leader.number}` : "Delete Leader"}"
             class="app-tap w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 flex items-center justify-center transition shrink-0">
             <i class="fa-solid fa-trash-can text-xs"></i>
@@ -2359,13 +2570,13 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
         isDeleted
           ? `
         <div class="px-4 py-3 bg-red-950/30 flex flex-wrap items-center justify-between gap-3">
-          <span class="text-xs text-red-200"><i class="fa-solid fa-link-slash text-red-400 mr-1.5"></i>Slot deleted &amp; <code class="font-mono text-cyan-300">?leader=${escapeHtml(leader.id)}</code> link disabled.</span>
+          <span class="text-xs text-red-200"><i class="fa-solid fa-link-slash text-red-400 mr-1.5"></i>Slot #${leader.number} deleted &amp; encrypted link disabled.</span>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
             <button onclick="reactivateLeaderSlot('${leader.id}')"
               class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
               <i class="fa-solid fa-rotate-left mr-1"></i> Reuse #${leader.number}
             </button>
-            <button onclick="permanentlyRemoveDeletedLeaderSlot('${leader.id}')"
+            <button onclick="permanentlyRemoveDeletedLeaderSlot('${leader.id}', true)"
               title="Permanently delete & remove slot #${leader.number}"
               class="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-extrabold border border-rose-500/40 transition shrink-0">
               <i class="fa-solid fa-trash-can mr-1"></i> Permanent Delete
@@ -2403,9 +2614,11 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
             Auto
           </button>
         </div>
-        <span data-leader-lock-badge="${leader.id}" class="px-2 py-1 rounded-md text-[10px] font-bold border ${hasPw ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" : "bg-slate-800 border-slate-700 text-slate-400"} shrink-0">
-          ${hasPw ? "Locked" : "Open"}
-        </span>
+        <button type="button" data-leader-lock-badge="${leader.id}" onclick="toggleLeaderPasswordLock('${leader.id}')"
+          title="${hasPw ? "Click to remove password & make link Direct Open" : "No password set — link opens directly (optional)"}"
+          class="app-tap px-2.5 py-1 rounded-md text-[10px] font-bold border transition shrink-0 ${hasPw ? "bg-emerald-500/15 hover:bg-amber-500/20 border-emerald-500/30 text-emerald-300" : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"}">
+          ${hasPw ? '<i class="fa-solid fa-lock mr-1"></i>Locked (Tap to Unlock)' : '<i class="fa-solid fa-lock-open mr-1 text-amber-300"></i>Open (Direct)'}
+        </button>
         <button type="button" onclick="saveLeaderDetails('${leader.id}')"
           class="app-tap px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
           <i class="fa-solid fa-floppy-disk mr-1"></i> Save
@@ -2554,6 +2767,9 @@ function renderPngFrameCard(
   const pngPending =
     pngData === "__ASSET_REF__" || pngData === "__LOCAL_ASSET__";
   const pngSrc = pngReady ? getRenderSrc(pngData) : "";
+  const framePosters = getStrictlyCurrentDatePosters(activeDate);
+  const framePosterIdx = getFrameSlideIndex(framePosters.length, slotKey);
+  const framePosterSrc = getDisplayPosterSrc(framePosters[framePosterIdx]) || activePosterSrc;
   const navHiddenClass = totalSlides > 1 ? "" : "hidden";
   return `
     <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col">
@@ -2563,8 +2779,8 @@ function renderPngFrameCard(
           ${frameLabel}
         </span>
         <div class="flex items-center gap-1.5">
-          <span class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold">
-            ${(slideIndex % totalSlides) + 1}/${totalSlides}
+          <span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold">
+            ${framePosterIdx + 1}/${totalSlides}
           </span>
           ${
             pngReady || pngPending
@@ -2588,7 +2804,7 @@ function renderPngFrameCard(
           ? "cursor-pointer group/frame hover:ring-2 hover:ring-cyan-400/75 transition"
           : ""
       }">
-        <img src="${activePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
+        <img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
         ${
           pngReady
             ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />${
@@ -2696,31 +2912,59 @@ function scheduleCloudSync(silent = true, delayMs = 450) {
 function updateLeaderField(leaderId, field, value) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
-  leader[field] = value;
+  if (field === "name") {
+    const activeDate = getContextTargetDate();
+    const cleanVal = String(value || "").trim();
+    setLeaderNameForDate(leader, activeDate, cleanVal, Date.now());
+  } else {
+    leader[field] = value;
+  }
   leader.updatedAt = Date.now();
   saveStateToDB();
   scheduleCloudSync(true, 450);
 }
+function updateLeaderLockBadgeDom(leaderId, hasPw) { const badge = document.querySelector(`[data-leader-lock-badge="${leaderId}"]`);
+if (!badge) return;
+badge.className = `app-tap px-2.5 py-1 rounded-md text-[10px] font-bold border transition shrink-0 ${
+hasPw
+? "bg-emerald-500/15 hover:bg-amber-500/20 border-emerald-500/30 text-emerald-300"
+: "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
+}`;
+badge.title = hasPw
+? "Click to remove password & make link Direct Open"
+: "No password set — link opens directly (optional)";
+badge.innerHTML = hasPw
+? '<i class="fa-solid fa-lock mr-1"></i>Locked (Tap to Unlock)'
+: '<i class="fa-solid fa-lock-open mr-1 text-amber-300"></i>Open (Direct)';
+}
+async function toggleLeaderPasswordLock(leaderId) { const leader = appState.leaders.find((l) => l.id === leaderId);
+if (!leader) return;
+const hasPw = Boolean(leader.portalPassword || leader.portalPasswordHash);
+const inp = document.getElementById(`leader-pw-${leaderId}`);
+if (hasPw) { leader.portalPassword = "";
+leader.portalPasswordHash = "";
+leader.updatedAt = Date.now();
+if (inp) inp.value = "";
+try { sessionStorage.removeItem(`osca_client_auth_${leader.id}`); } catch (_) {}
+updateLeaderLockBadgeDom(leaderId, false);
+showToast(`Password removed for #${leader.number} — link now opens directly!`, "info");
+await saveStateToDB();
+if (appState.gdriveUrl) await syncNowToCloud(false);
+} else { if (inp) inp.focus();
+showToast("No password needed! Type one only if you want to lock this leader's link.", "info");
+}
+}
 function updateLeaderPersonalField(leaderId, field, value, sourceEl = null) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
+  const activeDate = getContextTargetDate();
   if (field === "portalPassword") {
     const cleanPw = String(value || "").trim();
     leader.portalPassword = cleanPw;
     leader.portalPasswordHash = cleanPw ? sha256Hex(cleanPw) : "";
-    const badge = document.querySelector(
-      `[data-leader-lock-badge="${leaderId}"]`,
-    );
-    if (badge) {
-      badge.className = `px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-        leader.portalPasswordHash
-          ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
-          : "bg-amber-500/15 border-amber-500/30 text-amber-300"
-      }`;
-      badge.innerHTML = leader.portalPasswordHash
-        ? '<i class="fa-solid fa-shield-halved mr-1"></i>Password Locked'
-        : '<i class="fa-solid fa-unlock mr-1"></i>No Password Set';
-    }
+    updateLeaderLockBadgeDom(leaderId, Boolean(leader.portalPasswordHash));
+  } else if (field === "name") {
+    setLeaderNameForDate(leader, activeDate, String(value || ""), Date.now());
   } else {
     leader[field] = value;
   }
@@ -2734,7 +2978,7 @@ function updateLeaderPersonalField(leaderId, field, value, sourceEl = null) {
   if (activeClientLeaderId === leaderId) {
     if (field === "name") {
       const nEl = document.getElementById("client-leader-name");
-      if (nEl) nEl.textContent = value || `Leader #${leader.number}`;
+      if (nEl) nEl.textContent = getLeaderDisplayNameForDate(leader, liveTodayStr);
     } else if (field === "phone") {
       const pEl = document.getElementById("client-leader-phone");
       if (pEl) {
@@ -2789,6 +3033,7 @@ function generateLeaderPortalPassword(leaderId) {
 async function saveLeaderDetails(leaderId) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
+  const activeDate = getContextTargetDate();
   const card = document.getElementById(`card-${leaderId}`);
   if (card) {
     const nameIn = card.querySelectorAll(
@@ -2804,19 +3049,20 @@ async function saveLeaderDetails(leaderId) {
     );
     const addrVal = String(addrIn?.value || "").trim();
     const pwIn = document.getElementById(`leader-pw-${leaderId}`);
-    let pwVal = String(pwIn?.value || "").trim();
-    if (!pwVal && !leader.portalPasswordHash) {
-      pwVal = String(Math.floor(100000 + Math.random() * 900000));
-      if (pwIn) pwIn.value = pwVal;
-    }
-    leader.name = nameVal || `Leader #${leader.number}`;
+    const pwVal = String(pwIn?.value || "").trim();
+    setLeaderNameForDate(leader, activeDate, nameVal, Date.now());
     leader.phone = phoneVal;
     leader.address = addrVal;
     ensureLeaderShareSecret(leader);
     if (pwVal) {
       leader.portalPassword = pwVal;
       leader.portalPasswordHash = sha256Hex(pwVal);
+    } else {
+      leader.portalPassword = "";
+      leader.portalPasswordHash = "";
+      try { sessionStorage.removeItem(`osca_client_auth_${leader.id}`); } catch (_) {}
     }
+    updateLeaderLockBadgeDom(leader.id, Boolean(leader.portalPasswordHash));
   }
   leader.updatedAt = Date.now();
   await saveStateToDB();
@@ -2824,7 +3070,7 @@ async function saveLeaderDetails(leaderId) {
   renderSavedLibrary();
   if (appState.gdriveUrl) syncNowToCloud(false);
   showToast(
-    `Saved #${leader.number} (${leader.name})${leader.portalPasswordHash ? " • Password Protected" : ""}!`,
+    `Saved #${leader.number} (${getLeaderDisplayNameForDate(leader, activeDate)} • ${formatDisplayDate(activeDate)})${leader.portalPasswordHash ? " • Password Protected" : " • Direct Open"}!`,
     "success",
   );
 }
@@ -2852,8 +3098,14 @@ async function notifyDriveLeaderDeleted(
       removeSlot: Boolean(removeSlot),
     };
     if (remoteApiVersion >= 2) {
-      await postToDriveWithRetry(deleteBody);
-      if (removeSlot) await syncNowToCloud(true);
+      try {
+        await postToDriveWithRetry(deleteBody);
+      } catch (err) {
+        console.error(err);
+      }
+      if (removeSlot) {
+        await syncNowToCloud(true);
+      }
     } else {
       await Promise.all(
         oldIds.map((aid) =>
@@ -2886,7 +3138,7 @@ function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
     if (!target) return;
     const slotNum = parseLeaderSlotNumber(target) || Number(target.number) || Number(target.id);
     const slotKey = String(slotNum || target.id).replace(/^leader_/i, "").trim();
-    const oldName = target.name || `Leader #${slotKey}`;
+    const oldName = getLeaderDisplayNameForDate(target, getContextTargetDate());
     const oldIds = collectAllLeaderAssetIds(target);
     if (oldIds.length) {
       oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
@@ -2905,16 +3157,16 @@ function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
       enterClientSharedView(slotKey);
     }
     await saveStateToDB();
+    showToast(
+      `Leader #${slotKey} permanently deleted & slot removed forever!`,
+      "success",
+    );
     await notifyDriveLeaderDeleted(
       target.id,
       slotNum || Number(slotKey) || 0,
       oldName,
       oldIds,
       true,
-    );
-    showToast(
-      `Leader #${slotKey} permanently deleted & slot removed forever!`,
-      "info",
     );
   };
   if (skipConfirm) {
@@ -2923,7 +3175,7 @@ function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
   }
   showConfirm(
     `Permanent Delete #${leader.number}?`,
-    `Remove slot #${leader.number} (${leader.name || "Deleted Slot"}) completely from Admin list, Local Storage, and Google Drive? Card #${leader.number} will disappear permanently and link (?leader=${leader.id}) will stay closed!`,
+    `Remove slot #${leader.number} (${getLeaderDisplayNameForDate(leader, getContextTargetDate())}) completely from Admin list, Local Storage, and Google Drive? Card #${leader.number} will disappear permanently and link (?leader=${leader.id}) will stay closed!`,
     runPermanentRemoval,
     { okLabel: "Yes, Remove Forever" },
   );
@@ -2937,9 +3189,9 @@ function deleteLeader(leaderId) {
   }
   showConfirm(
     `Delete Leader #${leader.number}?`,
-    `Choose "Disable Slot" to erase data and keep #${leader.number} (${leader.name}) reusable, OR "Permanent Delete" to remove card #${leader.number} forever (link ?leader=${leader.id} stays closed).`,
+    `Choose "Disable Slot" to erase data and keep #${leader.number} (${getLeaderDisplayNameForDate(leader, getContextTargetDate())}) reusable, OR "Permanent Delete" to remove card #${leader.number} forever (link ?leader=${leader.id} stays closed).`,
     async () => {
-      const oldName = leader.name;
+      const oldName = getLeaderDisplayNameForDate(leader, getContextTargetDate());
       const oldIds = collectAllLeaderAssetIds(leader);
       const nowTs = Date.now();
       wipeLeaderSlotAsDeleted(leader, nowTs);
@@ -2971,6 +3223,8 @@ function deleteLeader(leaderId) {
 function reactivateLeaderSlot(leaderId) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
+  leader.namesByDate = {};
+  leader.nameDate = "";
   if (!leader.name) leader.name = `Leader #${leader.number}`;
   leader.isDeleted = false;
   leader.deletedAt = 0;
@@ -4183,10 +4437,12 @@ function openBillCustomizerModal(leaderId) {
   }
   activeBillLeaderId = leaderId;
   const meta = leader.billMeta || {};
+  const activeBillDate = getContextTargetDate();
+  const billStrictName = getLeaderNameForDateStrict(leader, activeBillDate);
+  const billDisplayName = getLeaderDisplayNameForDate(leader, activeBillDate);
   document.getElementById("bill-modal-title").textContent =
-    `Customize PDF Bill — #${leader.number} ${leader.name || ""}`;
-  document.getElementById("bill-cust-name").value =
-    leader.name || `Leader #${leader.number}`;
+    `Customize PDF Bill — #${leader.number} ${billStrictName}`;
+  document.getElementById("bill-cust-name").value = billDisplayName;
   document.getElementById("bill-cust-phone").value = leader.phone || "";
   document.getElementById("bill-cust-address").value = leader.address || "";
   const serviceVal = meta.service || DEFAULT_BILL_PACKAGE;
@@ -4865,7 +5121,7 @@ return res.blob;
 function buildExportFilename(leader, slotKey, posterIdx, exp) { const dKey = getContextTargetDate();
 const eff = getLeaderPngForDateStrict(leader, slotKey, dKey);
 const cleanPngBase = String(eff.name || slotKey).replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 22);
-const safeName = (leader.name || `Leader_${leader.number}`).replace(
+const safeName = getLeaderDisplayNameForDate(leader, dKey).replace(
 /[^a-z0-9]/gi, "_",);
 const modeTag = exp.scale === "hq" ? "HQ" : `${exp.scale}x`;
 const tag = `${modeTag}_${exp.height}p${exp.enhanced ? "_Enhanced" : ""}`;
@@ -4875,7 +5131,7 @@ async function downloadCompositeHD(leaderId, slotKey, specificPosterIdx = null, 
 if (!leader) return;
 const activeDate = getContextTargetDate();
 const posters = getStrictlyCurrentDatePosters(activeDate);
-const idx = specificPosterIdx !== null ? specificPosterIdx : slideIndex % posters.length;
+const idx = specificPosterIdx !== null ? specificPosterIdx : getFrameSlideIndex(posters.length, slotKey);
 const chosenPoster = posters[idx] || posters[0];
 const mode = options.scale !== undefined ? normalizeQualityMode(options.scale)
 : normalizeQualityMode(downloadQualityScale);
@@ -4899,8 +5155,6 @@ async function downloadBothLeaderFramesHD(leaderId, specificPosterIdx = null, op
 if (!leader) return;
 const activeDate = getContextTargetDate();
 const posters = getStrictlyCurrentDatePosters(activeDate);
-const idx = specificPosterIdx !== null ? specificPosterIdx : slideIndex % posters.length;
-const chosenPoster = posters[idx] || posters[0];
 const mode = options.scale !== undefined ? normalizeQualityMode(options.scale)
 : normalizeQualityMode(downloadQualityScale);
 const enhance = options.enhance !== undefined ? Boolean(options.enhance) : mode === "hq";
@@ -4908,13 +5162,15 @@ const slots = [];
 if (getLeaderPngForDateStrict(leader, "png1", activeDate).data) slots.push("png1");
 if (getLeaderPngForDateStrict(leader, "png2", activeDate).data) slots.push("png2");
 if (slots.length === 0) slots.push("png1");
+const slotIndices = slots.map((slot) => specificPosterIdx !== null ? specificPosterIdx : getFrameSlideIndex(posters.length, slot));
+const chosenPosters = slotIndices.map((sIdx) => posters[sIdx] || posters[0]);
 try {
 showToast(
 `Preparing ${slots.length === 2 ? "Frame 1 & 2" : "Frame 1"} in ${mode === "hq" ? "Highest Quality (Max 10 MB PNG)" : "Normal Quality (1080×1350)"}...`,
 "info",);
-const exportsList = await Promise.all(slots.map((slot) => renderCompositeExport(leader, slot, chosenPoster, { scale: mode, enhance, }),),);
+const exportsList = await Promise.all(slots.map((slot, sPos) => renderCompositeExport(leader, slot, chosenPosters[sPos], { scale: mode, enhance, }),),);
 exportsList.forEach((exp, bIdx) => { const slot = slots[bIdx];
-const fname = buildExportFilename(leader, slot, idx, exp);
+const fname = buildExportFilename(leader, slot, slotIndices[bIdx], exp);
 if (bIdx === 0) { triggerBlobDownload(exp.blob, fname);
 } else { setTimeout(() => triggerBlobDownload(exp.blob, fname), 350 * bIdx);
 }
@@ -4929,7 +5185,7 @@ slots.length === 2
 "success",);
 } catch (err) { console.error(err);
 showToast("Cross-origin Drive image prevented canvas merge; opening direct image.", "info",);
-window.open(chosenPoster.dataUrl, "_blank");
+if (chosenPosters[0]) window.open(chosenPosters[0].dataUrl, "_blank");
 }
 }
 function downloadBothClientFramesHD(options = {}) { if (!activeClientLeaderId) return;
@@ -4949,7 +5205,14 @@ return;
 }
 clearBtn.classList.remove("hidden");
 const numQuery = query.replace(/^#/, "");
-searchMatches = appState.leaders.filter((l) => { const nameMatch = (l.name || "").toLowerCase().includes(query);
+const activeSearchDate = getContextTargetDate();
+searchMatches = appState.leaders.filter((l) => { const curDateName = getLeaderNameForDateStrict(l, activeSearchDate).toLowerCase();
+const anyDateNameHit = Object.values((l && l.namesByDate && typeof l.namesByDate === "object") ? l.namesByDate : {}).some((entry) => {
+const nm = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
+return nm.toLowerCase().includes(query);
+});
+const topHit = (l.name || "").toLowerCase().includes(query);
+const nameMatch = curDateName.includes(query) || anyDateNameHit || topHit;
 const phoneMatch = isLeaderDirectoryReadOnly
 ? false
 : (l.phone || "").toLowerCase().includes(query);
@@ -4978,7 +5241,7 @@ dropdown.innerHTML = searchMatches
 .slice(0, 15)
 .map(
 (l) => `
-<button onclick="jumpToLeaderSection('${l.id}')" class="w-full px-4 py-2.5 text-left hover:bg-cyan-500/15 flex items-center justify-between gap-3 transition"><div class="flex items-center gap-2.5 min-w-0"><span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold shrink-0">#${l.number}</span><span class="font-bold text-xs sm:text-sm text-white truncate">${escapeHtml(l.name)}</span></div> ${
+<button onclick="jumpToLeaderSection('${l.id}')" class="w-full px-4 py-2.5 text-left hover:bg-cyan-500/15 flex items-center justify-between gap-3 transition"><div class="flex items-center gap-2.5 min-w-0"><span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold shrink-0">#${l.number}</span><span class="font-bold text-xs sm:text-sm text-white truncate">${escapeHtml(getLeaderDisplayNameForDate(l, activeSearchDate))}</span></div> ${
 isLeaderDirectoryReadOnly
 ? `<span class="text-[11px] font-bold text-cyan-400 shrink-0">View</span>`
 : `<span class="text-xs font-mono text-slate-400 shrink-0">${escapeHtml(l.phone || "No Phone")}</span>`
@@ -5071,7 +5334,7 @@ function slugifyLeaderName(name) { return String(name || "")
 .replace(/^-|-$/g, "");
 }
 function isLegacyPlainLeaderUrl(rawUrl) { try { const u = new URL(String(rawUrl || "").trim(), getBasePortalUrl());
-const lp = u.searchParams.get("leader");
+const lp = u.searchParams.get("l") || u.searchParams.get("leader");
 const legacyId = u.searchParams.get("id");
 if (!lp && !legacyId) return false;
 if (lp && isEncryptedLeaderToken(lp) && !legacyId) return false;
@@ -5084,7 +5347,7 @@ url.search = "";
 url.hash = "";
 const leader = appState.leaders.find((l) => l.id === leaderId);
 const encToken = leader ? encryptLeaderLinkToken(leader) : "";
-if (encToken) { url.searchParams.set("leader", encToken);
+if (encToken) { url.searchParams.set("l", encToken);
 }
 if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) { url.searchParams.set("gdrive", appState.gdriveUrl);
 }
@@ -5102,7 +5365,7 @@ includePassword = false,
 includeBill = null,
 ) {
 const leaderName =
-String((leader && leader.name) || "").trim() ||
+(leader ? getLeaderNameForDateStrict(leader, liveTodayStr) : "") ||
 `नेता #${(leader && leader.number) || ""}`;
 const hindiDate = formatHindiDisplayDate(liveTodayStr);
 const finalLink = String(linkValue || "").trim() || (leader ? getPermanentLeaderLink(leader.id) : getBasePortalUrl());
@@ -5250,7 +5513,7 @@ if (!hadSecretBefore && leader.shareSecret) { saveStateToDB();
 }
 activeShareLastLink = link;
 document.getElementById("share-modal-title").textContent =
-`Permanent Link: ${leader.name} (#${leader.number})`;
+`Permanent Link: ${getLeaderDisplayNameForDate(leader, liveTodayStr)} (#${leader.number})`;
 document.getElementById("share-today-label").textContent = formatDisplayDate(liveTodayStr);
 document.getElementById("share-link-input").value = link;
 const pwPill = document.getElementById("share-password-pill");
@@ -5343,7 +5606,7 @@ return;
 const rawUrl = getRenderSrc(leader.bill.dataUrl);
 const filename =
 leader.bill.name ||
-`OSCA_Bill_${(leader.name || "Leader").replace(/[^a-z0-9]/gi, "_")}.pdf`;
+`OSCA_Bill_${getLeaderDisplayNameForDate(leader, getContextTargetDate()).replace(/[^a-z0-9]/gi, "_")}.pdf`;
 try { let blob = null;
 if (rawUrl.startsWith("data:")) { const bytes = dataUrlToUint8Array(rawUrl);
 blob = new Blob([bytes], { type: leader.bill.type || "application/pdf" });
@@ -5458,8 +5721,8 @@ showToast("Reset to encrypted link!", "info");
 async function rotateLeaderShareLink() { if (!activeShareLeaderId) return;
 const leader = appState.leaders.find((l) => l.id === activeShareLeaderId);
 if (!leader) return;
-leader.shareSecret = generateRandomBase64UrlToken(16);
-leader.shareSalt = generateRandomBase64UrlToken(6);
+leader.shareSecret = generateRandomBase64UrlToken(7);
+leader.shareSalt = generateRandomBase64UrlToken(2);
 leader.customShareLink = "";
 leader.updatedAt = Date.now();
 const newLink = buildDefaultLeaderLink(leader.id);
@@ -5510,7 +5773,7 @@ if (isLeaderMarkedDeleted(byNum, decoded.id)) {
 return { id: decoded.id, number: decoded.number, name: `Leader #${decoded.number}`, isDeleted: true };
 }
 if (!byNum) return null;
-if (!opts.skipSecretCheck) { if (!byNum.shareSecret || String(byNum.shareSecret) !== String(decoded.secret)) { return null;
+if (!opts.skipSecretCheck) { if (!leaderSecretMatchesDecoded(byNum.shareSecret, decoded)) { return null;
 }
 }
 return byNum;
@@ -5539,7 +5802,7 @@ icon.className = "fa-regular fa-eye";
 }
 function submitClientPortalPassword(event) { if (event) event.preventDefault();
 const params = new URLSearchParams(window.location.search);
-const paramLeader = activeClientLinkToken || params.get("leader");
+const paramLeader = activeClientLinkToken || params.get("l") || params.get("leader");
 const leader = resolveLeaderByParam(paramLeader, { internalLeaderId: activeClientVerified ? activeClientLeaderId : null });
 if (!leader) return;
 const scope = `client_${leader.id}`;
@@ -5600,7 +5863,7 @@ sessionStorage.removeItem(`osca_client_auth_${lockedId}`);
 isPreviewingFromAdmin = false;
 scrubLockedClientDomContainers();
 const params = new URLSearchParams(window.location.search);
-const leaderParam = activeClientLinkToken || params.get("leader") || lockedId;
+const leaderParam = activeClientLinkToken || params.get("l") || params.get("leader") || lockedId;
 enterClientSharedView(leaderParam, { internalLeaderId: activeClientVerified ? lockedId : null });
 showToast("लीडर पोर्टल सुरक्षित रूप से लॉक हो गया।", "info");
 }
@@ -5715,8 +5978,9 @@ scrubLockedClientDomContainers();
 if (lockScreen) lockScreen.classList.remove("hidden");
 const lockNameEl = document.getElementById("client-lock-leader-name");
 const lockSubEl = document.getElementById("client-lock-date-subtitle");
+const clientTodayName = getLeaderNameForDateStrict(leader, liveTodayStr) || `लीडर #${leader.number}`;
 if (lockNameEl) {
-lockNameEl.textContent = leader.name || `लीडर #${leader.number}`;
+lockNameEl.textContent = clientTodayName;
 }
 if (lockSubEl) {
 lockSubEl.textContent = `आज (${formatDisplayDate(liveTodayStr)}) के पोस्टर खोलने के लिए पासवर्ड दर्ज करें।`;
@@ -5747,7 +6011,7 @@ const pkgPillEl = document.getElementById("client-leader-package-pill");
 if (pkgPillEl) { const pkgTitle = (leader.billMeta && leader.billMeta.service) || DEFAULT_BILL_PACKAGE;
 pkgPillEl.innerHTML = `<i class="fa-solid fa-crown text-amber-400"></i> <span>${escapeHtml(pkgTitle)}</span>`;
 }
-document.getElementById("client-leader-name").textContent = leader.name;
+document.getElementById("client-leader-name").textContent = getLeaderDisplayNameForDate(leader, liveTodayStr);
 const clientPhoneEl = document.getElementById("client-leader-phone");
 if (clientPhoneEl) { clientPhoneEl.textContent = "";
 clientPhoneEl.classList.add("hidden");
@@ -5772,8 +6036,6 @@ if (clientQualityBar) { clientQualityBar.classList.toggle("hidden", !showPosterF
 if (framesEl) { framesEl.classList.toggle("hidden", !showPosterFramesArea);
 }
 const todaysPosters = getStrictlyCurrentDatePosters(liveTodayStr);
-const activePoster = todaysPosters[slideIndex % todaysPosters.length];
-const activePosterSrc = getDisplayPosterSrc(activePoster);
 const navHiddenClass = todaysPosters.length > 1 ? "" : "hidden";
 if (showPosterFramesArea) { document.getElementById("client-frames-container").innerHTML = ["png1", "png2",] .map((slotKey, idx) => { const pStrictSlot = idx === 0 ? p1StrictClient : p2StrictClient;
 const pngData = pStrictSlot.data;
@@ -5781,9 +6043,12 @@ const pngId = pStrictSlot.id;
 const pngReady = isLoadedAssetValue(pngData);
 const pngPending = !pngReady && (pngData === "__ASSET_REF__" || pngData === "__LOCAL_ASSET__" || Boolean(pngId && !(appState.deletedAssetIds || []).includes(pngId)));
 const pngSrc = pngReady ? getRenderSrc(pngData) : "";
+const cFrameIdx = getFrameSlideIndex(todaysPosters.length, slotKey);
+const cPoster = todaysPosters[cFrameIdx] || todaysPosters[0];
+const cPosterSrc = getDisplayPosterSrc(cPoster);
 return `
 <div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col"><div class="flex items-center justify-between mb-3 gap-2"><span class="font-display font-bold text-sm text-white flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
-PNG फ्रेम ${idx + 1} </span><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"} </span><span class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"> ${(slideIndex % todaysPosters.length) + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${activePosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" /> ${
+PNG फ्रेम ${idx + 1} </span><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" /> ${
 pngReady
 ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
@@ -5904,6 +6169,7 @@ activeClientLinkToken = "";
 activeClientVerified = false;
 document.documentElement.classList.remove("is-client-link", "client-ready");
 const url = new URL(window.location.href);
+url.searchParams.delete("l");
 url.searchParams.delete("leader");
 url.searchParams.delete("view");
 window.history.replaceState({}, "", url.toString());
@@ -6139,10 +6405,13 @@ hasAny = true;
 if (hasAny) compactPngsByDate[dk] = outB;
 });
 }
+const cleanNamesByDate = serializeLeaderNamesForStorage(l);
 const copy = {
 id: l.id,
 number: l.number,
 name: l.name,
+nameDate: l.nameDate || "",
+namesByDate: cleanNamesByDate,
 phone: l.phone,
 address: l.address || "",
 portalPassword: l.portalPassword || "",
@@ -6202,6 +6471,12 @@ await loadFromGoogleDrive(false);
 await syncNowToCloud(false);
 }
 function mergeLeaderDateMapsForSync(targetLeader, fallbackLeader, deletedSet) { let rescued = false;
+const mergedNames = mergeLeaderNamesMaps(serializeLeaderNamesForStorage(targetLeader), serializeLeaderNamesForStorage(fallbackLeader), true);
+if (Object.keys(mergedNames).length > 0) { const prevNamesJson = JSON.stringify(targetLeader.namesByDate || {});
+targetLeader.namesByDate = mergedNames;
+refreshLeaderTopLevelName(targetLeader);
+if (JSON.stringify(mergedNames) !== prevNamesJson) rescued = true;
+}
 const pngDates = new Set([...Object.keys(targetLeader?.pngsByDate || {}), ...Object.keys(fallbackLeader?.pngsByDate || {}),]);
 if (pngDates.size > 0) { targetLeader.pngsByDate = targetLeader.pngsByDate && typeof targetLeader.pngsByDate === "object" ? { ...targetLeader.pngsByDate }
 : {};
@@ -6368,7 +6643,7 @@ if (localL[`${pk}Date`])
 merged[`${pk}Date`] = localL[`${pk}Date`];
 }
 });
-if ((!merged.name || /^Leader #\d+$/i.test(String(merged.name).trim())) && localL.name && !/^Leader #\d+$/i.test(String(localL.name).trim())
+if ((!merged.name || isGenericPlaceholderLeaderName(merged.name, merged.number)) && localL.name && !isGenericPlaceholderLeaderName(localL.name, merged.number) && !Object.prototype.hasOwnProperty.call(merged.namesByDate || {}, liveTodayStr)
 ) { merged.name = localL.name;
 }
 if (!merged.phone && localL.phone) merged.phone = localL.phone;
@@ -6706,7 +6981,7 @@ const oldIds = collectAllLeaderAssetIds(prev);
 if (oldIds.length) { oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
 markAssetsDeleted(oldIds);
 }
-appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
+appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", nameDate: "", namesByDate: {}, phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
 return appState.leaders[idx];
 }
 return null;
@@ -6778,10 +7053,16 @@ outB[`${pk}Date`] = dk;
 });
 if (Object.keys(outB).length > 0) mergedPngsByDate[dk] = outB;
 });
+const mergedNamesClient = mergeLeaderNamesMaps(serializeLeaderNamesForStorage(remoteLeader), serializeLeaderNamesForStorage(prev), true);
+const clientTodayResolved = Object.prototype.hasOwnProperty.call(mergedNamesClient, liveTodayStr)
+? mergedNamesClient[liveTodayStr].name
+: (Object.keys(mergedNamesClient).length > 0 ? "" : (remoteLeader.name || prev.name || `Leader #${remoteLeader.number}`));
 const merged = normalizeLeaderDateMaps({
 id: remoteLeader.id || prev.id || String(remoteLeader.number),
 number: remoteLeader.number || prev.number,
-name: remoteLeader.name || prev.name || `Leader #${remoteLeader.number}`,
+name: clientTodayResolved,
+nameDate: remoteLeader.nameDate || (clientTodayResolved ? liveTodayStr : ""),
+namesByDate: mergedNamesClient,
 phone:
 remoteLeader.phone !== undefined ? remoteLeader.phone : prev.phone || "",
 address: remoteLeader.address !== undefined ? remoteLeader.address : prev.address || "", portalPassword: remoteLeader.portalPassword !== undefined ? remoteLeader.portalPassword : prev.portalPassword || "", portalPasswordHash: remoteLeader.portalPasswordHash !== undefined ? remoteLeader.portalPasswordHash : prev.portalPasswordHash || (remoteLeader.portalPassword ? sha256Hex(remoteLeader.portalPassword)
@@ -6858,7 +7139,7 @@ const existingLocalLeader = matchedLocal;
 const existingToday = appState.postersByDate[liveTodayStr] || [];
 const existingById = new Map(existingToday.filter((p) => p && p.id).map((p) => [p.id, p]),);
 let extraPosterRefs = [];
-if (data.fastBundle) { if (data.lockedByServer && data.leader) { if (data.leader.shareSecret && String(data.leader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+if (data.fastBundle) { if (data.lockedByServer && data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
 return false;
 }
 unmarkLeaderDeleted(data.leader.number || data.leader.id);
@@ -6880,7 +7161,7 @@ saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (data.leader) { if (data.leader.shareSecret && String(data.leader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+if (data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
 return false;
 }
 const localDeletedAt = existingLocalLeader?.isDeleted ? Math.max(Number(existingLocalLeader.deletedAt) || 0, Number(existingLocalLeader.updatedAt) || 0,)
@@ -6976,7 +7257,7 @@ saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (!remoteLeader || !remoteLeader.shareSecret || String(remoteLeader.shareSecret) !== String(decodedToken.secret)) { enterInvalidLeaderLinkView();
+if (!remoteLeader || !leaderSecretMatchesDecoded(remoteLeader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
 return false;
 }
 activeClientLeaderId = remoteLeader.id;
@@ -7241,9 +7522,15 @@ if (leaderMissingAssets.length > 0) { const bundle = { leaderId: item.id, number
 : backgroundLeaderBundles
 ).push(bundle);
 }
-const chosenName = localIsNewer
-? prev.name || item.name
-: item.name || prev.name;
+const mergedCloudNamesByDate = mergeLeaderNamesMaps(
+localIsNewer ? serializeLeaderNamesForStorage(prev) : serializeLeaderNamesForStorage(item),
+localIsNewer ? serializeLeaderNamesForStorage(item) : serializeLeaderNamesForStorage(prev),
+true,
+);
+const hasMergedCloudNameDates = Object.keys(mergedCloudNamesByDate).length > 0;
+const chosenName = hasMergedCloudNameDates
+? (Object.prototype.hasOwnProperty.call(mergedCloudNamesByDate, liveTodayStr) ? mergedCloudNamesByDate[liveTodayStr].name : "")
+: (localIsNewer ? prev.name || item.name : item.name || prev.name);
 const chosenPhone = localIsNewer
 ? prev.phone || item.phone
 : item.phone || prev.phone;
@@ -7275,7 +7562,7 @@ const chosenShareSecret = localIsNewer
 const chosenShareSalt = localIsNewer
 ? prev.shareSalt || item.shareSalt || ""
 : item.shareSalt || prev.shareSalt || "";
-if (Boolean(prev.isDeleted) || chosenName !== prev.name || chosenPhone !== prev.phone || chosenAddress !== (prev.address || "") || chosenPasswordHash !== (prev.portalPasswordHash || "") || chosenLink !== prev.customShareLink || (png1 || null) !== (prev.png1 || null) || (png2 || null) !== (prev.png2 || null) || (bill ? bill.id : null) !== (prev.bill ? prev.bill.id : null)
+if (Boolean(prev.isDeleted) || chosenName !== prev.name || JSON.stringify(mergedCloudNamesByDate) !== JSON.stringify(prev.namesByDate || {}) || chosenPhone !== prev.phone || chosenAddress !== (prev.address || "") || chosenPasswordHash !== (prev.portalPasswordHash || "") || chosenLink !== prev.customShareLink || (png1 || null) !== (prev.png1 || null) || (png2 || null) !== (prev.png2 || null) || (bill ? bill.id : null) !== (prev.bill ? prev.bill.id : null)
 ) { changed = true;
 }
 const mergedCloudPngsByDate = {};
@@ -7335,6 +7622,8 @@ hydratedLeaders.push(normalizeLeaderDateMaps({
 id: item.id,
 number: item.number,
 name: chosenName,
+nameDate: Object.prototype.hasOwnProperty.call(mergedCloudNamesByDate, liveTodayStr) ? liveTodayStr : (item.nameDate || prev.nameDate || ""),
+namesByDate: mergedCloudNamesByDate,
 phone: chosenPhone,
 address: chosenAddress,
 portalPassword: chosenPassword,
@@ -7422,7 +7711,11 @@ showToast("All posters & PNG frames refreshed from Google Drive!", "success",);
 if (hasPendingLocalUploads && !isSyncingNow) { setTimeout(() => syncNowToCloud(true), 120);
 } else if (!options.scanFolders && isAdminUnlocked() && !activeClientLeaderId) { const hasCustomizedLeaderMissingPng = (appState.leaders || []).some((l) => { if (!l || l.isDeleted) return false;
 const customName = (l.name || "").trim();
-const isCustomized = (customName && !/^Leader #\d+$/i.test(customName)) || Boolean(l.phone) || Boolean(l.address) || Boolean(l.bill);
+const hasCustomDateName = Object.values((l && l.namesByDate && typeof l.namesByDate === "object") ? l.namesByDate : {}).some((entry) => {
+const nm = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
+return !isGenericPlaceholderLeaderName(nm, l.number);
+});
+const isCustomized = hasCustomDateName || !isGenericPlaceholderLeaderName(customName, l.number) || Boolean(l.phone) || Boolean(l.address) || Boolean(l.bill);
 return (isCustomized && !isLoadedAssetValue(l.png1) && !isLoadedAssetValue(l.png2) && !l.png1Id && !l.png2Id);
 },);
 if (hasCustomizedLeaderMissingPng) { let alreadyScanned = false;
@@ -8075,7 +8368,7 @@ function retryFailedSharedZip() { return downloadAllSharedPhotosZip(true);
 /*************************************************************************
  * 16. ADMIN-ONLY POSTER & TRANSPARENT PNG STUDIO EDITOR
  *************************************************************************/
-const STUDIO_CANVAS_SIZES = { "1080x1350": [1080, 1350], "1080x1080": [1080, 1080], "1080x1920": [1080, 1920], "1920x1080": [1920, 1080], };
+const STUDIO_CANVAS_SIZES = { "1080x1350": [1080, 1350], "1080x1080": [1080, 1080], "1080x1920": [1080, 1920], "1920x1080": [1920, 1080], "1080x1440": [1080, 1440], };
 const studioRasterCache = new Map();
 let studioRasterSeq = 0;
 let studioLayerSeq = 0;
@@ -8087,6 +8380,9 @@ let studioPointerDrag = null;
 let studioPointerWired = false;
 let studioViewportObserver = null;
 let studioCompareHold = false;
+let studioRenderRaf = 0;
+function makeDefaultStudioAdj() { return { brightness: 0, contrast: 0, saturation: 0, vibrance: 0, warmth: 0, hue: 0, highlights: 0, shadows: 0, fade: 0, sharpness: 0, vignette: 0, blur: 0, opacity: 100 };
+}
 function canUseAdminStudioEditor() { const htmlEl = document.documentElement;
 	if (htmlEl.classList.contains("is-client-link") || htmlEl.classList.contains("is-share-link") || htmlEl.classList.contains("admin-locked")
 	) { return false;
@@ -8122,36 +8418,33 @@ function registerStudioRaster(imgOrCanvas, maxDim = 2400) { if (!imgOrCanvas) re
 	studioRasterCache.set(rid, c);
 	return rid;
 }
-function cloneStudioSnapshot(st) { return JSON.parse(JSON.stringify({ canvasW: st.canvasW, canvasH: st.canvasH, bgMode: st.bgMode, bgValue: st.bgValue, baseRasterId: st.baseRasterId, baseOrigRasterId: st.baseOrigRasterId, baseFit: st.baseFit, rot90: st.rot90, angle: st.angle, flipH: st.flipH, flipV: st.flipV, adj: st.adj, paintRasterId: st.paintRasterId, layers: st.layers, }),);
+function scheduleStudioRender() { if (studioRenderRaf) return;
+	studioRenderRaf = requestAnimationFrame(() => { studioRenderRaf = 0; renderStudioCanvas(); });
+}
+function cloneStudioSnapshot(st) { return JSON.parse(JSON.stringify({ canvasW: st.canvasW, canvasH: st.canvasH, bgMode: st.bgMode, bgValue: st.bgValue, bgEnd: st.bgEnd || "", baseRasterId: st.baseRasterId, baseOrigRasterId: st.baseOrigRasterId, baseFit: st.baseFit, baseLocked: Boolean(st.baseLocked), baseVisible: st.baseVisible !== false, baseScale: st.baseScale || 100, rot90: st.rot90, angle: st.angle, flipH: st.flipH, flipV: st.flipV, adj: st.adj, paintRasterId: st.paintRasterId, paintLocked: Boolean(st.paintLocked), paintVisible: st.paintVisible !== false, layers: st.layers, }),);
 }
 function commitStudioHistory(label = "") { if (!studioState) return;
 	const snap = cloneStudioSnapshot(studioState);
+	const curEntry = studioState.history[studioState.historyIdx];
+	if (curEntry && JSON.stringify(curEntry.snap) === JSON.stringify(snap)) { syncStudioToolbarStates();
+	return;
+	}
 	studioState.history = studioState.history.slice(0, studioState.historyIdx + 1);
-	studioState.history.push(snap);
-	if (studioState.history.length > 25) { studioState.history.shift();
+	studioState.history.push({ label: String(label || "edit"), snap });
+	if (studioState.history.length > 50) { studioState.history.shift();
 	}
 	studioState.historyIdx = studioState.history.length - 1;
 	syncStudioToolbarStates();
 }
-function restoreStudioSnapshot(snap) { if (!studioState || !snap) return;
-	studioState.canvasW = snap.canvasW;
-	studioState.canvasH = snap.canvasH;
-	studioState.bgMode = snap.bgMode;
-	studioState.bgValue = snap.bgValue;
-	studioState.baseRasterId = snap.baseRasterId;
-	studioState.baseOrigRasterId = snap.baseOrigRasterId;
-	studioState.baseFit = snap.baseFit;
-	studioState.rot90 = snap.rot90;
-	studioState.angle = snap.angle;
-	studioState.flipH = snap.flipH;
-	studioState.flipV = snap.flipV;
-	studioState.adj = { ...snap.adj };
-	studioState.paintRasterId = snap.paintRasterId;
-	studioState.layers = JSON.parse(JSON.stringify(snap.layers || []));
+function restoreStudioSnapshot(entryOrSnap) { if (!studioState || !entryOrSnap) return;
+	const snap = entryOrSnap.snap || entryOrSnap;
+	Object.assign(studioState, { canvasW: snap.canvasW, canvasH: snap.canvasH, bgMode: snap.bgMode, bgValue: snap.bgValue, bgEnd: snap.bgEnd || "", baseRasterId: snap.baseRasterId, baseOrigRasterId: snap.baseOrigRasterId, baseFit: snap.baseFit, baseLocked: Boolean(snap.baseLocked), baseVisible: snap.baseVisible !== false, baseScale: snap.baseScale || 100, rot90: snap.rot90, angle: snap.angle, flipH: snap.flipH, flipV: snap.flipV, adj: { ...makeDefaultStudioAdj(), ...(snap.adj || {}) }, paintRasterId: snap.paintRasterId, paintLocked: Boolean(snap.paintLocked), paintVisible: snap.paintVisible !== false, layers: JSON.parse(JSON.stringify(snap.layers || [])), });
 	if (studioState.selectedLayerId && !studioState.layers.some((l) => l.id === studioState.selectedLayerId)
 	) { studioState.selectedLayerId = null;
+	studioState.targetRef = "__BASE__";
 	}
 	studioBaseFilteredCache.key = "";
+	studioLayerFilteredCache.clear();
 	const szSel = document.getElementById("se-canvas-size");
 	const curKey = `${studioState.canvasW}x${studioState.canvasH}`;
 	if (szSel && STUDIO_CANVAS_SIZES[curKey]) szSel.value = curKey;
@@ -8161,16 +8454,37 @@ function restoreStudioSnapshot(snap) { if (!studioState || !snap) return;
 }
 function studioUndo() { if (!studioState || studioState.historyIdx <= 0) return;
 	studioState.historyIdx -= 1;
-	restoreStudioSnapshot(studioState.history[studioState.historyIdx]);
+	const item = studioState.history[studioState.historyIdx];
+	restoreStudioSnapshot(item);
 	syncStudioToolbarStates();
 }
 function studioRedo() { if (!studioState || studioState.historyIdx >= studioState.history.length - 1) return;
 	studioState.historyIdx += 1;
-	restoreStudioSnapshot(studioState.history[studioState.historyIdx]);
+	const item = studioState.history[studioState.historyIdx];
+	restoreStudioSnapshot(item);
 	syncStudioToolbarStates();
+}
+function jumpStudioHistoryTo(idx) { if (!studioState || idx < 0 || idx >= studioState.history.length) return;
+	studioState.historyIdx = idx;
+	restoreStudioSnapshot(studioState.history[idx]);
+	syncStudioToolbarStates();
+	document.getElementById("se-history-popover")?.classList.add("hidden");
+}
+function toggleStudioHistoryPopover() { if (!studioState) return;
+	const pop = document.getElementById("se-history-popover");
+	if (!pop) return;
+	const openNow = pop.classList.contains("hidden");
+	pop.classList.toggle("hidden", !openNow);
+	if (openNow) {
+	pop.innerHTML = `<div class="flex items-center justify-between px-1 pb-1 border-b border-slate-800"><span class="text-[10px] font-extrabold text-indigo-300 uppercase">History (${studioState.historyIdx + 1}/${studioState.history.length})</span><button type="button" onclick="document.getElementById('se-history-popover')?.classList.add('hidden')" class="text-slate-400 hover:text-white text-[10px]">✕</button></div>` + studioState.history.map((h, i) => {
+	const active = i === studioState.historyIdx;
+	return `<button type="button" onclick="jumpStudioHistoryTo(${i})" class="w-full text-left px-2 py-1 rounded-lg flex items-center justify-between text-[11px] ${active ? "bg-indigo-600/40 text-white font-extrabold border border-indigo-400/50" : i > studioState.historyIdx ? "text-slate-500 hover:bg-slate-800/70" : "text-slate-200 hover:bg-slate-800"}"><span>#${i + 1} • ${escapeHtml(h.label || "edit")}</span>${active ? '<span class="text-[9px] text-cyan-300">NOW</span>' : ""}</button>`;
+	}).reverse().join("");
+	}
 }
 function resetStudioEdits() { if (!studioState || !studioState.history.length) return;
 	studioState.selectedLayerId = null;
+	studioState.targetRef = "__BASE__";
 	studioState.cropState = null;
 	restoreStudioSnapshot(studioState.history[0]);
 	commitStudioHistory("reset");
@@ -8180,6 +8494,8 @@ function closeStudioEditor(force = false) { const modal = document.getElementByI
 	if (modal) { modal.classList.add("hidden");
 	modal.classList.remove("flex");
 	}
+	if (studioRenderRaf) { cancelAnimationFrame(studioRenderRaf); studioRenderRaf = 0; }
+	document.getElementById("se-history-popover")?.classList.add("hidden");
 	if (!force && !studioState) return;
 	studioState = null;
 	studioBaseFilteredCache = { key: "", canvas: null };
@@ -8223,6 +8539,38 @@ async function loadStudioUntaintedImage(rawSrc, assetId = "") { if (!rawSrc || r
 	}
 	return null;
 }
+function populateStudioManageDropdown() { const sel = document.getElementById("se-manage-select");
+	if (!sel || !studioState) return;
+	const dKey = studioState.targetDate || liveTodayStr;
+	if (studioState.mode === "png") {
+	const activeLeaders = (appState.leaders || []).filter((l) => l && !isLeaderMarkedDeleted(l) && (!isGenericPlaceholderLeaderName(l.name, l.number) || Boolean(getLeaderNameForDateStrict(l, dKey)) || Boolean(getLeaderPngForDateStrict(l, "png1", dKey).data) || Boolean(getLeaderPngForDateStrict(l, "png2", dKey).data) || l.id === studioState.leaderId || l.number <= 10)).slice(0, 60);
+	sel.innerHTML = activeLeaders.map((l) => `<option value="leader:${l.id}" ${l.id === studioState.leaderId ? "selected" : ""}>#${l.number} ${escapeHtml(getLeaderDisplayNameForDate(l, dKey).slice(0, 18))}</option>`).join("");
+	} else {
+	const posters = getStrictPostersForDate(dKey, false);
+	sel.innerHTML = `<option value="new_poster">+ New Poster (${formatDisplayDate(dKey)})</option>` + posters.map((p, idx) => `<option value="poster:${p.id}" ${p.id === studioState.posterId ? "selected" : ""}>Poster #${idx + 1} (${escapeHtml((p.name || p.id).slice(0, 16))})</option>`).join("");
+	if (studioState.posterId) sel.value = `poster:${studioState.posterId}`;
+	else sel.value = "new_poster";
+	}
+}
+async function switchStudioWorkspaceMode(targetMode) { if (!studioState || studioState.mode === targetMode) return;
+	const dKey = studioState.targetDate || getContextTargetDate();
+	if (targetMode === "png") {
+	const targetLeader = appState.leaders.find((l) => l && !isLeaderMarkedDeleted(l) && (l.id === studioState.leaderId || !isGenericPlaceholderLeaderName(l.name, l.number) || Boolean(getLeaderPngForDateStrict(l, "png1", dKey).data))) || appState.leaders.find((l) => l && !isLeaderMarkedDeleted(l));
+	if (!targetLeader) { showToast("No active leader slot available.", "error"); return; }
+	await openLeaderPngStudioEditor(targetLeader.id, studioState.slotKey || "png1", dKey);
+	} else {
+	const posters = getStrictPostersForDate(dKey, false);
+	if (posters.length > 0) await openPosterStudioEditor(dKey, posters[0].id);
+	else await openNewPosterStudio();
+	}
+}
+async function switchStudioManagedTarget(val) { if (!studioState || !val) return;
+	const dKey = studioState.targetDate || getContextTargetDate();
+	if (val === "new_poster") { await openStudioWithConfig({ mode: "poster", dateKey: dKey, size: [1080, 1350] });
+	} else if (val.startsWith("poster:")) { await openPosterStudioEditor(dKey, val.slice(7));
+	} else if (val.startsWith("leader:")) { await openLeaderPngStudioEditor(val.slice(7), studioState.slotKey || "png1", dKey);
+	}
+}
 async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { showToast("Admin access required for Studio Editor.", "error");
 	return;
 	}
@@ -8245,7 +8593,7 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	const sc = Math.min(cw / sw, ch / sh);
 	initialLayers.push({
 	id: `sl_${++studioLayerSeq}`,
-	type: "image", name: cfg.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1", visible: true, locked: false, x: Math.round(cw / 2), y: Math.round(ch / 2), w: Math.round(sw * sc), h: Math.round(sh * sc), rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: baseRid, origRasterId: baseRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", });
+	type: "image", name: cfg.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1", visible: true, locked: false, x: Math.round(cw / 2), y: Math.round(ch / 2), w: Math.round(sw * sc), h: Math.round(sh * sc), rot: 0, flipH: false, flipV: false, opacity: 1, blendMode: "source-over", shadowEnabled: false, adj: makeDefaultStudioAdj(), rasterId: baseRid, origRasterId: baseRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", });
 	}
 	studioState = {
 	mode: cfg.mode || "poster",
@@ -8257,16 +8605,41 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	canvasH: ch,
 	bgMode: isPngMode ? "transparent" : baseRid ? "transparent" : "grad",
 	bgValue: isPngMode ? "" : "#070a12,#0e2954",
+	bgEnd: "#0e2954",
 	baseRasterId: isPngMode ? "" : baseRid,
 	baseOrigRasterId: baseRid,
 	baseFit: isPngMode ? "contain" : "cover",
+	baseLocked: false,
+	baseVisible: true,
+	baseScale: 100,
 	rot90: 0,
 	angle: 0,
 	flipH: false,
 	flipV: false,
-	adj: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, sharpness: 0, vignette: 0, blur: 0 },
+	adj: makeDefaultStudioAdj(),
 	paintRasterId: "",
-	layers: initialLayers, selectedLayerId: initialLayers[0]?.id || null, activeTab: isPngMode ? (initialLayers.length ? "elements" : "text") : baseRid ? "adjust" : "elements", pointerMode: "select", brush: { color: "#22d3ee", size: 24, soft: 30, opacity: 1 }, showGrid: false, toolsCollapsed: false, zoomScale: 0, showUnderlay: isPngMode, underlayIdx: slideIndex || 0, cropState: null, eyedropperActive: false, history: [], historyIdx: -1, };
+	paintLocked: false,
+	paintVisible: true,
+	layers: initialLayers,
+	selectedLayerId: initialLayers[0]?.id || null,
+	targetRef: initialLayers[0]?.id || "__BASE__",
+	layersDrawerOpen: false,
+	activeTab: isPngMode ? (initialLayers.length ? "elements" : "text") : baseRid ? "adjust" : "elements",
+	pointerMode: "select",
+	brush: { color: "#22d3ee", size: 24, soft: 30, opacity: 1, smooth: true },
+	showGrid: false,
+	toolsCollapsed: false,
+	zoomScale: 0,
+	showUnderlay: isPngMode,
+	underlayIdx: cfg.underlayIdx !== undefined ? cfg.underlayIdx : (slideIndex || 0),
+	cropState: null,
+	cropShape: "rect",
+	eyedropperActive: false,
+	detectedPalette: [],
+	recommendedThemes: [],
+	history: [],
+	historyIdx: -1,
+	};
 	wireStudioCanvasPointer();
 	modal.classList.remove("hidden");
 	modal.classList.add("flex");
@@ -8280,12 +8653,16 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	const primLbl = document.getElementById("se-save-primary-label");
 	const underlayWrap = document.getElementById("se-underlay-wrap");
 	const slotSwitch = document.getElementById("se-slot-switch");
+	document.getElementById("se-mode-tab-poster")?.classList.toggle("bg-cyan-500", !isPngMode);
+	document.getElementById("se-mode-tab-poster")?.classList.toggle("text-slate-950", !isPngMode);
+	document.getElementById("se-mode-tab-png")?.classList.toggle("bg-cyan-500", isPngMode);
+	document.getElementById("se-mode-tab-png")?.classList.toggle("text-slate-950", isPngMode);
 	if (isPngMode) { const lObj = appState.leaders.find((l) => l.id === studioState.leaderId);
-	const lName = lObj ? `#${lObj.number} ${lObj.name || "Leader"}` : "Leader";
+	const lName = lObj ? `#${lObj.number} ${getLeaderDisplayNameForDate(lObj, studioState.targetDate)}` : "Leader";
 	const sLabel = studioState.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1";
 	const altSlot = studioState.slotKey === "png2" ? "Frame 1" : "Frame 2";
 	if (titleEl) titleEl.textContent = `${sLabel} Studio`;
-	if (subEl) subEl.textContent = `${lName} • ${formatDisplayDate(studioState.targetDate)} • PNG Overlay`;
+	if (subEl) subEl.textContent = `${lName} • ${formatDisplayDate(studioState.targetDate)}`;
 	if (copyLbl) copyLbl.textContent = `Copy to ${altSlot}`;
 	if (primLbl) primLbl.textContent = `Save ${studioState.slotKey === "png2" ? "Frame 2" : "Frame 1"}`;
 	if (underlayWrap) underlayWrap.classList.remove("hidden");
@@ -8296,18 +8673,20 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	document.getElementById("se-slot-btn-png2")?.classList.toggle("text-slate-950", studioState.slotKey === "png2");
 	} else { const isUpdate = Boolean(studioState.posterId);
 	if (titleEl) titleEl.textContent = isUpdate ? "Edit 4:5 Poster" : "Create 4:5 Poster";
-	if (subEl) subEl.textContent = `Date: ${formatDisplayDate(studioState.targetDate)} • Admin Studio`;
+	if (subEl) subEl.textContent = `${formatDisplayDate(studioState.targetDate)} • Poster Studio`;
 	if (copyLbl) copyLbl.textContent = "Save New Poster";
 	if (primLbl) primLbl.textContent = isUpdate ? "Update Poster" : "Save Poster";
 	if (underlayWrap) underlayWrap.classList.add("hidden");
 	if (slotSwitch) slotSwitch.classList.add("hidden");
 	}
-	commitStudioHistory("init");
+	populateStudioManageDropdown();
+	commitStudioHistory("Init");
 	switchStudioTab(studioState.activeTab);
 	setStudioPointerMode("select");
 	setTimeout(resizeStudioStageElement, 30);
-	syncStudioControlsFromState();
 	if (isPngMode) await loadStudioUnderlayPoster();
+	refreshStudioSmartRecommendations(false);
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function switchStudioLeaderSlot(targetSlot) { if (!studioState || studioState.mode !== "png" || !studioState.leaderId) return;
@@ -8349,7 +8728,9 @@ async function openLeaderPngStudioEditor(leaderId, slotKey = "png1", dateOverrid
 	if (src === "__ASSET_REF__" && slot.id && appState.gdriveUrl) { src = await fetchDriveAsset(slot.id);
 	}
 	const hasExisting = isLoadedAssetValue(src);
-	await openStudioWithConfig({ mode: "png", leaderId: leader.id, slotKey, dateKey: dKey, assetId: slot.id || "", baseSrc: hasExisting ? src : "", requireBase: false, size: [1080, 1350], });
+	const framePosters = getStrictlyCurrentDatePosters(dKey);
+	const initialUnderlayIdx = getFrameSlideIndex(framePosters.length, slotKey);
+	await openStudioWithConfig({ mode: "png", leaderId: leader.id, slotKey, dateKey: dKey, assetId: slot.id || "", baseSrc: hasExisting ? src : "", requireBase: false, size: [1080, 1350], underlayIdx: initialUnderlayIdx, });
 }
 function editCurrentLightboxPoster() { if (!canUseAdminStudioEditor() || !activeLightboxAsset || activeLightboxAsset.sourceType !== "date") return;
 	const { dateOrShareKey, item } = activeLightboxAsset;
@@ -8388,7 +8769,7 @@ function changeStudioCanvasSize(val) { if (!studioState || !STUDIO_CANVAS_SIZES[
 	studioState.cropState = null;
 	studioBaseFilteredCache.key = "";
 	resizeStudioStageElement();
-	commitStudioHistory("size");
+	commitStudioHistory("Canvas Size");
 	renderStudioCanvas();
 }
 async function loadStudioUnderlayPoster() { if (!studioState) return;
@@ -8406,6 +8787,7 @@ async function loadStudioUnderlayPoster() { if (!studioState) return;
 	if (tog) {
 	tog.textContent = studioState.showUnderlay ? `Poster (${idx + 1}/${posters.length})` : "Checkerboard";
 	}
+	refreshStudioSmartRecommendations(false);
 }
 async function toggleStudioPosterUnderlay() { if (!studioState) return;
 	studioState.showUnderlay = !studioState.showUnderlay;
@@ -8440,128 +8822,298 @@ function switchStudioTab(tabKey) { if (!studioState) return;
 	if (activeBtn) { activeBtn.classList.remove("border-transparent", "text-slate-400");
 	activeBtn.classList.add("border-cyan-400", "text-cyan-300", "bg-slate-900/80");
 	}
+	if (tabKey === "text" || tabKey === "elements") refreshStudioSmartRecommendations(false);
 }
-function onStudioAdjustInput() { if (!studioState) return;
-	const getVal = (id) => Number(document.getElementById(id)?.value || 0);
-	studioState.adj = { brightness: getVal("se-adj-brightness"), contrast: getVal("se-adj-contrast"), saturation: getVal("se-adj-saturation"), warmth: getVal("se-adj-warmth"), sharpness: getVal("se-adj-sharpness"), vignette: getVal("se-adj-vignette"), blur: getVal("se-adj-blur"), };
-	studioBaseFilteredCache.key = "";
-	syncStudioAdjustLabels();
+function selectStudioUniversalTarget(ref) { if (!studioState) return;
+	if (ref === "__BASE__" || ref === "__PAINT__") { studioState.selectedLayerId = null; studioState.targetRef = ref; }
+	else if (studioState.layers.some((l) => l.id === ref)) { studioState.selectedLayerId = ref; studioState.targetRef = ref; }
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
-function applyStudioPreset(presetKey) { if (!studioState) return;
-	const presets = {
-	original: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, sharpness: 0, vignette: 0, blur: 0 },
-	auto: { brightness: 6, contrast: 14, saturation: 18, warmth: 4, sharpness: 38, vignette: 10, blur: 0 },
-	vivid: { brightness: 8, contrast: 18, saturation: 42, warmth: 6, sharpness: 30, vignette: 0, blur: 0 },
-	saffron: { brightness: 6, contrast: 16, saturation: 24, warmth: 42, sharpness: 24, vignette: 15, blur: 0 },
-	royal: { brightness: 4, contrast: 16, saturation: 12, warmth: -28, sharpness: 32, vignette: 20, blur: 0 }, pop: { brightness: 5, contrast: 26, saturation: 30, warmth: 0, sharpness: 52, vignette: 24, blur: 0 }, punch: { brightness: 2, contrast: 32, saturation: 10, warmth: 0, sharpness: 70, vignette: 12, blur: 0 }, bw: { brightness: 4, contrast: 28, saturation: -100, warmth: 0, sharpness: 35, vignette: 22, blur: 0 }, };
-	studioState.adj = { ...(presets[presetKey] || presets.original) };
-	studioBaseFilteredCache.key = "";
+function toggleStudioLayersDrawer() { if (!studioState) return;
+	studioState.layersDrawerOpen = !studioState.layersDrawerOpen;
 	syncStudioControlsFromState();
-	commitStudioHistory("preset");
+}
+function isStudioTargetLocked(targetOverride = null) { if (!studioState) return false;
+	const sel = targetOverride || getSelectedStudioLayer();
+	if (sel) return Boolean(sel.locked);
+	if (studioState.targetRef === "__PAINT__") return Boolean(studioState.paintLocked);
+	return Boolean(studioState.baseLocked);
+}
+function guardStudioTargetUnlocked() { if (!isStudioTargetLocked()) return true;
+	showToast("Target is locked — click Unlock first to edit.", "info");
+	return false;
+}
+function toggleStudioTargetLock() { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (sel) { sel.locked = !sel.locked;
+	commitStudioHistory(sel.locked ? `Lock ${sel.name}` : `Unlock ${sel.name}`);
+	} else if (studioState.targetRef === "__PAINT__") { studioState.paintLocked = !studioState.paintLocked;
+	commitStudioHistory(studioState.paintLocked ? "Lock Paint" : "Unlock Paint");
+	} else { studioState.baseLocked = !studioState.baseLocked;
+	commitStudioHistory(studioState.baseLocked ? "Lock Base" : "Unlock Base");
+	}
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function toggleStudioPaintLock() { if (!studioState) return;
+	studioState.paintLocked = !studioState.paintLocked;
+	commitStudioHistory(studioState.paintLocked ? "Lock Paint" : "Unlock Paint");
+	syncStudioControlsFromState();
+}
+function toggleStudioTargetVisibility() { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (sel) { sel.visible = !sel.visible;
+	} else if (studioState.targetRef === "__PAINT__") { studioState.paintVisible = !studioState.paintVisible;
+	} else { studioState.baseVisible = !studioState.baseVisible;
+	}
+	commitStudioHistory("Toggle Visibility");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function toggleStudioLockAll() { if (!studioState) return;
+	const anyUnlocked = !studioState.baseLocked || !studioState.paintLocked || studioState.layers.some((l) => !l.locked);
+	const nextLock = anyUnlocked;
+	studioState.baseLocked = nextLock;
+	studioState.paintLocked = nextLock;
+	studioState.layers.forEach((l) => { l.locked = nextLock; });
+	commitStudioHistory(nextLock ? "Lock All" : "Unlock All");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast(nextLock ? "All layers & base locked!" : "All layers & base unlocked!", "info");
+}
+function removeStudioTargetMedia() { if (!studioState || !guardStudioTargetUnlocked()) return;
+	const sel = getSelectedStudioLayer();
+	if (sel) { deleteStudioLayerById(sel.id);
+	return;
+	}
+	if (studioState.targetRef === "__PAINT__") { clearStudioPaintLayer();
+	return;
+	}
+	if (!studioState.baseRasterId && studioState.bgMode === "transparent") { showToast("Base is already empty.", "info"); return;
+	}
+	studioState.baseRasterId = "";
+	studioState.bgMode = "transparent";
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("Remove Base Image");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("Base PNG/JPG removed!", "info");
+}
+function getActiveAdjustTargetObj() { if (!studioState) return null;
+	const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "image") { if (!sel.adj) sel.adj = makeDefaultStudioAdj();
+	return { isLayer: true, layer: sel, adj: sel.adj, label: sel.name || "Image Layer" };
+	}
+	return { isLayer: false, layer: null, adj: studioState.adj, label: studioState.baseRasterId ? "Base Image" : "Canvas" };
+}
+function onStudioAdjustInput() { if (!studioState) return;
+	const tgt = getActiveAdjustTargetObj();
+	if (!tgt) return;
+	if (tgt.isLayer && tgt.layer.locked) return;
+	if (!tgt.isLayer && studioState.baseLocked) return;
+	const getVal = (id, def = 0) => Number(document.getElementById(id)?.value ?? def);
+	const nextAdj = {
+	brightness: getVal("se-adj-brightness"), contrast: getVal("se-adj-contrast"), highlights: getVal("se-adj-highlights"), shadows: getVal("se-adj-shadows"),
+	saturation: getVal("se-adj-saturation"), vibrance: getVal("se-adj-vibrance"), warmth: getVal("se-adj-warmth"), hue: getVal("se-adj-hue"),
+	sharpness: getVal("se-adj-sharpness"), fade: getVal("se-adj-fade"), vignette: getVal("se-adj-vignette"), blur: getVal("se-adj-blur"), opacity: getVal("se-adj-opacity", 100),
+	};
+	if (tgt.isLayer) { tgt.layer.adj = nextAdj;
+	tgt.layer.opacity = Math.max(0.1, Math.min(1, nextAdj.opacity / 100));
+	studioLayerFilteredCache.clear();
+	} else { studioState.adj = nextAdj;
+	studioBaseFilteredCache.key = "";
+	}
+	syncStudioAdjustLabels();
+	scheduleStudioRender();
+}
+function applyStudioPreset(presetKey) { if (!studioState) return;
+	const tgt = getActiveAdjustTargetObj();
+	if (!tgt) return;
+	if ((tgt.isLayer && tgt.layer.locked) || (!tgt.isLayer && studioState.baseLocked)) { guardStudioTargetUnlocked(); return; }
+	const base = makeDefaultStudioAdj();
+	const presets = {
+	original: base,
+	auto: { ...base, brightness: 6, contrast: 14, highlights: -8, shadows: 12, saturation: 14, vibrance: 22, sharpness: 38, vignette: 10 },
+	vivid: { ...base, brightness: 8, contrast: 18, saturation: 36, vibrance: 28, warmth: 6, sharpness: 32 },
+	saffron: { ...base, brightness: 6, contrast: 16, saturation: 22, warmth: 44, sharpness: 24, vignette: 15 },
+	royal: { ...base, brightness: 4, contrast: 18, saturation: 14, warmth: -28, sharpness: 32, vignette: 20 },
+	pop: { ...base, brightness: 5, contrast: 24, highlights: -10, shadows: 16, saturation: 28, sharpness: 52, vignette: 22 },
+	punch: { ...base, brightness: 2, contrast: 32, saturation: 12, sharpness: 72, vignette: 14 },
+	bw: { ...base, brightness: 4, contrast: 28, saturation: -100, sharpness: 36, vignette: 22 },
+	};
+	const chosen = { ...(presets[presetKey] || base) };
+	if (tgt.isLayer) { tgt.layer.adj = chosen; studioLayerFilteredCache.clear(); }
+	else { studioState.adj = chosen; studioBaseFilteredCache.key = ""; }
+	syncStudioControlsFromState();
+	commitStudioHistory(`Preset: ${presetKey}`);
 	renderStudioCanvas();
 }
 function setStudioCanvasBg(mode, val = "") { if (!studioState) return;
+	if (studioState.baseLocked) { guardStudioTargetUnlocked(); return; }
 	studioState.bgMode = mode;
 	if (val) studioState.bgValue = val;
 	studioBaseFilteredCache.key = "";
-	commitStudioHistory("bg");
+	commitStudioHistory("Background");
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
-function setStudioBaseFit(fit) { if (!studioState) return;
+function setStudioCanvasBgGradientCustom() { if (!studioState) return;
+	const c1 = document.getElementById("se-bg-color-input")?.value || "#0a0f1c";
+	const c2 = document.getElementById("se-bg-color-end")?.value || "#0e2954";
+	studioState.bgEnd = c2;
+	setStudioCanvasBg("grad", `${c1},${c2}`);
+}
+function setStudioBaseFit(fit) { if (!studioState || studioState.baseLocked) { guardStudioTargetUnlocked(); return; }
 	studioState.baseFit = fit === "contain" ? "contain" : "cover";
 	studioBaseFilteredCache.key = "";
-	commitStudioHistory("fit");
+	commitStudioHistory("Fit");
 	renderStudioCanvas();
 }
 async function replaceStudioBaseImage(event) { const file = event?.target?.files?.[0];
 	if (!file || !studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (!guardStudioTargetUnlocked()) { event.target.value = ""; return; }
 	try { const dataUrl = await blobToDataUrl(file);
 	const img = await loadImageElement(dataUrl);
 	const rid = registerStudioRaster(img, 2400);
-	studioState.baseRasterId = rid;
+	if (sel && sel.type === "image") { sel.rasterId = rid;
+	sel.origRasterId = rid;
+	const sc = Math.min((studioState.canvasW * 0.8) / Math.max(1, img.naturalWidth), (studioState.canvasH * 0.8) / Math.max(1, img.naturalHeight), 1);
+	sel.w = Math.max(60, Math.round((img.naturalWidth || 400) * sc));
+	sel.h = Math.max(60, Math.round((img.naturalHeight || 400) * sc));
+	studioLayerFilteredCache.clear();
+	} else { studioState.baseRasterId = rid;
 	studioState.baseOrigRasterId = rid;
+	studioState.baseRestoreRasterId = "";
 	if (studioState.mode !== "png") studioState.bgMode = "transparent";
 	studioBaseFilteredCache.key = "";
+	}
 	event.target.value = "";
-	commitStudioHistory("replaceBase");
+	commitStudioHistory("Replace Image");
+	refreshStudioSmartRecommendations(false);
+	syncStudioControlsFromState();
 	renderStudioCanvas();
-	showToast("Base image updated in Studio!", "success");
-	} catch (_) { showToast("Failed to load base image.", "error");
+	showToast("Image replaced in Studio!", "success");
+	} catch (_) { showToast("Failed to load image.", "error");
 	}
 }
-function transformStudioBase(op) { if (!studioState) return;
+function transformStudioBase(op) { if (!studioState || !guardStudioTargetUnlocked()) return;
 	const sel = getSelectedStudioLayer();
 	if (sel && sel.type === "image") { if (op === "rotLeft") sel.rot = (sel.rot - 90 + 360) % 360;
 	else if (op === "rotRight") sel.rot = (sel.rot + 90) % 360;
 	else if (op === "flipH") sel.flipH = !sel.flipH;
 	else if (op === "flipV") sel.flipV = !sel.flipV;
+	} else if (sel) { if (op === "rotLeft") sel.rot = (sel.rot - 90 + 360) % 360;
+	else if (op === "rotRight") sel.rot = (sel.rot + 90) % 360;
 	} else { if (op === "rotLeft") studioState.rot90 = (studioState.rot90 + 270) % 360;
 	else if (op === "rotRight") studioState.rot90 = (studioState.rot90 + 90) % 360;
 	else if (op === "flipH") studioState.flipH = !studioState.flipH;
 	else if (op === "flipV") studioState.flipV = !studioState.flipV;
 	studioBaseFilteredCache.key = "";
 	}
-	commitStudioHistory(op);
+	commitStudioHistory(`Transform ${op}`);
 	renderStudioCanvas();
 }
-function setStudioBaseAngle(deg) { if (!studioState) return;
-	studioState.angle = Number(deg || 0);
+function setStudioBaseAngle(deg) { if (!studioState || !guardStudioTargetUnlocked()) return;
+	const sel = getSelectedStudioLayer();
+	if (sel) { sel.rot = Number(deg || 0);
+	} else { studioState.angle = Number(deg || 0);
 	studioBaseFilteredCache.key = "";
+	}
 	const lbl = document.getElementById("se-val-angle");
-	if (lbl) lbl.textContent = `${studioState.angle}°`;
-	renderStudioCanvas();
+	if (lbl) lbl.textContent = `${deg}°`;
+	scheduleStudioRender();
 }
-function startStudioCrop(ratioKey) { if (!studioState) return;
-	const ratios = { "4:5": 0.8, "1:1": 1, "9:16": 9 / 16, "16:9": 16 / 9, free: null };
+function setStudioTargetScale(pctVal) { if (!studioState || !guardStudioTargetUnlocked()) return;
+	const pct = Math.min(250, Math.max(30, Number(pctVal) || 100));
+	const lbl = document.getElementById("se-val-base-scale");
+	if (lbl) lbl.textContent = `${pct}%`;
+	const sel = getSelectedStudioLayer();
+	if (sel) { if (!sel._baseW) { sel._baseW = sel.w || 250; sel._baseH = sel.h || 250; sel._baseSz = sel.size || 56; }
+	const fac = pct / 100;
+	if (sel.type === "text") sel.size = Math.max(14, Math.min(220, Math.round(sel._baseSz * fac)));
+	else { sel.w = Math.max(30, Math.round(sel._baseW * fac)); sel.h = Math.max(30, Math.round(sel._baseH * fac)); }
+	} else { studioState.baseScale = pct;
+	studioBaseFilteredCache.key = "";
+	}
+	scheduleStudioRender();
+}
+function startStudioCrop(ratioKey) { if (!studioState || !guardStudioTargetUnlocked()) return;
+	const ratios = { "4:5": 0.8, "1:1": 1, "3:4": 0.75, "9:16": 9 / 16, "16:9": 16 / 9, free: null };
 	const ratio = ratios[ratioKey] ?? null;
-	let cw = studioState.canvasW * 0.84;
-	let ch = studioState.canvasH * 0.84;
+	let cw = studioState.canvasW * 0.82;
+	let ch = studioState.canvasH * 0.82;
 	if (ratio) { if (cw / ch > ratio) cw = ch * ratio;
 	else ch = cw / ratio;
 	}
 	studioState.cropState = { ratioKey, ratio, x: Math.round((studioState.canvasW - cw) / 2), y: Math.round((studioState.canvasH - ch) / 2), w: Math.round(cw), h: Math.round(ch), };
 	setStudioPointerMode("select");
 	document.getElementById("se-crop-bar")?.classList.remove("hidden");
+	syncStudioCropDimsLabel();
 	renderStudioCanvas();
+}
+function toggleStudioCropShape() { if (!studioState) return;
+	studioState.cropShape = studioState.cropShape === "circle" ? "rect" : "circle";
+	const btn = document.getElementById("se-crop-shape-btn");
+	if (btn) btn.textContent = studioState.cropShape === "circle" ? "Circle" : "Rect";
+	syncStudioCropDimsLabel();
+	renderStudioCanvas();
+}
+function syncStudioCropDimsLabel() { const lbl = document.getElementById("se-crop-dims");
+	if (!lbl || !studioState?.cropState) return;
+	const cr = studioState.cropState;
+	lbl.innerHTML = `<i class="fa-solid fa-crop-simple mr-1"></i>${Math.round(cr.w)}×${Math.round(cr.h)} (${studioState.cropShape === "circle" ? "Circle" : cr.ratioKey})`;
 }
 function cancelStudioCrop() { if (!studioState) return;
 	studioState.cropState = null;
 	document.getElementById("se-crop-bar")?.classList.add("hidden");
 	renderStudioCanvas();
 }
+function makeCircularCutoutCanvas(srcC) { const out = makeStudioBlankCanvas(srcC.width, srcC.height);
+	const ctx = out.getContext("2d");
+	ctx.beginPath();
+	ctx.ellipse(srcC.width / 2, srcC.height / 2, srcC.width / 2, srcC.height / 2, 0, 0, Math.PI * 2);
+	ctx.clip();
+	ctx.drawImage(srcC, 0, 0);
+	return out;
+}
 function applyStudioCrop() { if (!studioState || !studioState.cropState) return;
+	if (!guardStudioTargetUnlocked()) return;
 	const cr = studioState.cropState;
 	if (cr.w < 20 || cr.h < 20) return;
+	const isCirc = studioState.cropShape === "circle";
 	if (studioState.baseRasterId) { const fullC = buildBaseFilteredCanvas(true);
-	const out = makeStudioBlankCanvas(cr.w, cr.h);
+	let out = makeStudioBlankCanvas(cr.w, cr.h);
 	out.getContext("2d").drawImage(fullC, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h);
+	if (isCirc) out = makeCircularCutoutCanvas(out);
 	const newRid = registerStudioRaster(out, 2400);
 	studioState.baseRasterId = newRid;
-	studioState.rot90 = 0;
-	studioState.angle = 0;
-	studioState.flipH = false;
-	studioState.flipV = false;
+	studioState.baseOrigRasterId = newRid;
+	studioState.baseRestoreRasterId = "";
+	studioState.rot90 = 0; studioState.angle = 0; studioState.flipH = false; studioState.flipV = false; studioState.baseScale = 100;
 	studioState.baseFit = "contain";
-	studioState.layers.forEach((l) => { l.x -= cr.x;
-	l.y -= cr.y;
-	});
+	if (isCirc) studioState.bgMode = "transparent";
+	studioState.layers.forEach((l) => { l.x -= cr.x; l.y -= cr.y; });
 	} else { const compC = renderStudioExportCanvas(false);
-	const out = makeStudioBlankCanvas(cr.w, cr.h);
+	let out = makeStudioBlankCanvas(cr.w, cr.h);
 	out.getContext("2d").drawImage(compC, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h);
+	if (isCirc) out = makeCircularCutoutCanvas(out);
 	const newRid = registerStudioRaster(out, 2400);
 	const sc = Math.min(studioState.canvasW / cr.w, studioState.canvasH / cr.h);
 	const dw = Math.round(cr.w * sc);
 	const dh = Math.round(cr.h * sc);
 	studioState.layers = [{
 	id: `sl_${++studioLayerSeq}`,
-	type: "image", name: "Cropped Frame PNG", visible: true, locked: false, x: Math.round(studioState.canvasW / 2), y: Math.round(studioState.canvasH / 2), w: dw, h: dh, rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: newRid, origRasterId: newRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", }];
+	type: "image", name: "Cropped Frame PNG", visible: true, locked: false, x: Math.round(studioState.canvasW / 2), y: Math.round(studioState.canvasH / 2), w: dw, h: dh, rot: 0, flipH: false, flipV: false, opacity: 1, blendMode: "source-over", shadowEnabled: false, adj: makeDefaultStudioAdj(), rasterId: newRid, origRasterId: newRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", }];
 	studioState.selectedLayerId = studioState.layers[0].id;
+	studioState.targetRef = studioState.layers[0].id;
 	}
 	studioState.cropState = null;
 	studioBaseFilteredCache.key = "";
+	studioLayerFilteredCache.clear();
 	document.getElementById("se-crop-bar")?.classList.add("hidden");
-	commitStudioHistory("crop");
+	commitStudioHistory("Crop");
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 	showToast("Crop applied!", "success");
@@ -8576,12 +9128,32 @@ function toggleStudioEyedropper() { if (!studioState) return;
 function setStudioBgRemoveColor(hex) { const inp = document.getElementById("se-bgrm-color");
 	if (inp) inp.value = hex;
 }
+function rgbToHexStr(r, g, b) { const h = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+	return `#${h(r)}${h(g)}${h(b)}`;
+}
 function hexToRgbTuple(hex) { const clean = String(hex || "#ffffff").replace("#", "");
 	const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean.padEnd(6, "0");
 	const n = parseInt(full, 16) || 0;
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
-function applyStudioMagicBgRemove() { if (!studioState) return;
+function autoDetectStudioBgColor() { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	const rid = sel && sel.type === "image" && sel.rasterId ? sel.rasterId : studioState.baseRasterId;
+	const srcC = studioRasterCache.get(rid);
+	if (!srcC) { showToast("No image loaded to sample background color.", "info"); return; }
+	const ctx = srcC.getContext("2d", { willReadFrequently: true });
+	const w = srcC.width; const h = srcC.height;
+	const pts = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2], [Math.floor(w / 2), 1], [1, Math.floor(h / 2)], [w - 2, Math.floor(h / 2)]];
+	let sr = 0, sg = 0, sb = 0, cnt = 0;
+	pts.forEach(([x, y]) => { const p = ctx.getImageData(Math.max(0, x), Math.max(0, y), 1, 1).data;
+	if (p[3] > 20) { sr += p[0]; sg += p[1]; sb += p[2]; cnt++; }
+	});
+	if (!cnt) { showToast("Edges are already transparent!", "info"); return; }
+	const hex = rgbToHexStr(sr / cnt, sg / cnt, sb / cnt);
+	setStudioBgRemoveColor(hex);
+	showToast(`Auto-detected border color ${hex}. Click "Remove BG" to erase!`, "success");
+}
+function applyStudioMagicBgRemove() { if (!studioState || !guardStudioTargetUnlocked()) return;
 	const sel = getSelectedStudioLayer();
 	const isImgLayer = Boolean(sel && sel.type === "image" && sel.rasterId);
 	const rid = isImgLayer ? sel.rasterId : studioState.baseRasterId;
@@ -8590,157 +9162,287 @@ function applyStudioMagicBgRemove() { if (!studioState) return;
 	return;
 	}
 	const c = cloneStudioCanvas(srcCanvas);
-	const w = c.width;
-	const h = c.height;
+	const w = c.width; const h = c.height;
 	const ctx = c.getContext("2d", { willReadFrequently: true });
 	const imgData = ctx.getImageData(0, 0, w, h);
 	const d = imgData.data;
 	const [tr, tg, tb] = hexToRgbTuple(document.getElementById("se-bgrm-color")?.value || "#ffffff");
 	const tol = Number(document.getElementById("se-bgrm-tol")?.value || 36);
+	const feather = Number(document.getElementById("se-bgrm-feather")?.value || 18);
 	const edgeOnly = Boolean(document.getElementById("se-bgrm-edge-only")?.checked);
+	const defringe = document.getElementById("se-bgrm-defringe") ? Boolean(document.getElementById("se-bgrm-defringe").checked) : true;
 	const tolSq = tol * tol * 3;
-	const softSq = (tol + 14) * (tol + 14) * 3;
+	const softSq = (tol + Math.max(8, feather)) * (tol + Math.max(8, feather)) * 3;
 	const matches = (pi) => { const p = pi << 2;
 	if (d[p + 3] === 0) return true;
-	const dr = d[p] - tr;
-	const dg = d[p + 1] - tg;
-	const db = d[p + 2] - tb;
+	const dr = d[p] - tr; const dg = d[p + 1] - tg; const db = d[p + 2] - tb;
 	return dr * dr + dg * dg + db * db <= tolSq;
 	};
 	let removed = 0;
 	if (edgeOnly) { const total = w * h;
 	const seen = new Uint8Array(total);
 	const queue = new Int32Array(total);
-	let head = 0;
-	let tail = 0;
-	const pushIf = (pi) => { if (!seen[pi] && matches(pi)) { seen[pi] = 1;
-	queue[tail++] = pi;
-	}
-	};
-	for (let x = 0; x < w; x++) { pushIf(x);
-	pushIf((h - 1) * w + x);
-	}
-	for (let y = 1; y < h - 1; y++) { pushIf(y * w);
-	pushIf(y * w + (w - 1));
-	}
+	let head = 0, tail = 0;
+	const pushIf = (pi) => { if (!seen[pi] && matches(pi)) { seen[pi] = 1; queue[tail++] = pi; } };
+	for (let x = 0; x < w; x++) { pushIf(x); pushIf((h - 1) * w + x); }
+	for (let y = 1; y < h - 1; y++) { pushIf(y * w); pushIf(y * w + (w - 1)); }
 	while (head < tail) { const idx = queue[head++];
 	const p = idx << 2;
-	if (d[p + 3] > 0) { d[p + 3] = 0;
-	removed++;
-	}
-	const x = idx % w;
-	const y = (idx / w) | 0;
+	if (d[p + 3] > 0) { d[p + 3] = 0; removed++; }
+	const x = idx % w; const y = (idx / w) | 0;
 	if (x > 0) pushIf(idx - 1);
 	if (x + 1 < w) pushIf(idx + 1);
 	if (y > 0) pushIf(idx - w);
 	if (y + 1 < h) pushIf(idx + w);
 	}
-	// 1px soft edge feather next to erased pixels
 	for (let i = 0; i < total; i++) { if (seen[i]) continue;
-	const x = i % w;
-	const y = (i / w) | 0;
-	if ((x > 0 && seen[i - 1]) || (x + 1 < w && seen[i + 1]) || (y > 0 && seen[i - w]) || (y + 1 < h && seen[i + w])) { const p = i << 2;
-	const dr = d[p] - tr;
-	const dg = d[p + 1] - tg;
-	const db = d[p + 2] - tb;
-	if (dr * dr + dg * dg + db * db <= softSq) { d[p + 3] = Math.round(d[p + 3] * 0.4);
+	const x = i % w; const y = (i / w) | 0;
+	const nearErased = (x > 0 && seen[i - 1]) || (x + 1 < w && seen[i + 1]) || (y > 0 && seen[i - w]) || (y + 1 < h && seen[i + w]);
+	if (nearErased) { const p = i << 2;
+	const dr = d[p] - tr; const dg = d[p + 1] - tg; const db = d[p + 2] - tb;
+	const distSq = dr * dr + dg * dg + db * db;
+	if (distSq <= softSq) { const t = Math.max(0, Math.min(1, (Math.sqrt(distSq) - Math.sqrt(tolSq)) / Math.max(1, Math.sqrt(softSq) - Math.sqrt(tolSq))));
+	d[p + 3] = Math.round(d[p + 3] * (0.18 + 0.82 * t));
+	}
+	if (defringe && d[p + 3] > 0 && d[p + 3] < 235) { d[p] = Math.round(d[p] * 0.72 + (d[p] - tr * 0.25) * 0.28);
+	d[p + 1] = Math.round(d[p + 1] * 0.72 + (d[p + 1] - tg * 0.25) * 0.28);
+	d[p + 2] = Math.round(d[p + 2] * 0.72 + (d[p + 2] - tb * 0.25) * 0.28);
 	}
 	}
 	}
 	} else { for (let i = 0; i < w * h; i++) { const p = i << 2;
 	if (d[p + 3] === 0) continue;
-	const dr = d[p] - tr;
-	const dg = d[p + 1] - tg;
-	const db = d[p + 2] - tb;
+	const dr = d[p] - tr; const dg = d[p + 1] - tg; const db = d[p + 2] - tb;
 	const distSq = dr * dr + dg * dg + db * db;
-	if (distSq <= tolSq) { d[p + 3] = 0;
-	removed++;
-	} else if (distSq <= softSq) { d[p + 3] = Math.round(d[p + 3] * ((distSq - tolSq) / Math.max(1, softSq - tolSq)));
-	}
+	if (distSq <= tolSq) { d[p + 3] = 0; removed++; }
+	else if (distSq <= softSq) { d[p + 3] = Math.round(d[p + 3] * ((distSq - tolSq) / Math.max(1, softSq - tolSq))); }
 	}
 	}
 	ctx.putImageData(imgData, 0, 0);
 	const newRid = registerStudioRaster(c, 2400);
 	if (isImgLayer) { if (!sel.origRasterId) sel.origRasterId = sel.rasterId;
 	sel.rasterId = newRid;
+	studioLayerFilteredCache.clear();
 	} else { studioState.baseRasterId = newRid;
 	studioState.bgMode = "transparent";
 	studioBaseFilteredCache.key = "";
 	}
-	commitStudioHistory("bgRemove");
+	commitStudioHistory("Magic BG Remove");
 	renderStudioCanvas();
-	showToast(removed > 0 ? "Background removed to transparent PNG!" : "Try raising Tolerance or Pick Canvas color.", removed > 0 ? "success" : "info");
+	showToast(removed > 0 ? "Background removed to transparent PNG!" : "Try 'Auto Edge' or raise Tolerance.", removed > 0 ? "success" : "info");
 }
-function restoreStudioBaseCutout() { if (!studioState) return;
+function restoreStudioBaseCutout() { if (!studioState || !guardStudioTargetUnlocked()) return;
 	const sel = getSelectedStudioLayer();
 	if (sel && sel.type === "image" && sel.origRasterId) { sel.rasterId = sel.origRasterId;
+	studioLayerFilteredCache.clear();
 	} else if (studioState.baseOrigRasterId) { studioState.baseRasterId = studioState.baseOrigRasterId;
+	studioState.baseRestoreRasterId = "";
 	studioBaseFilteredCache.key = "";
 	}
-	commitStudioHistory("restoreCutout");
+	commitStudioHistory("Restore Cutout");
 	renderStudioCanvas();
 	showToast("Original pixels restored.", "info");
+}
+function analyzeStudioPaletteAndRecommend() { if (!studioState) return { swatches: [], themes: [] };
+	const sampleC = makeStudioBlankCanvas(72, 90);
+	const sCtx = sampleC.getContext("2d", { willReadFrequently: true });
+	const uImg = studioState.mode === "png" && studioUnderlayCache.img ? studioUnderlayCache.img : null;
+	const baseC = studioState.baseRasterId ? studioRasterCache.get(studioState.baseRasterId) : null;
+	const firstImgL = studioState.layers.find((l) => l.type === "image" && l.rasterId);
+	const imgLayerC = firstImgL ? studioRasterCache.get(firstImgL.rasterId) : null;
+	const refSource = uImg || baseC || imgLayerC;
+	if (refSource) { sCtx.drawImage(refSource, 0, 0, 72, 90);
+	} else if (studioState.bgMode === "solid" && studioState.bgValue) { sCtx.fillStyle = studioState.bgValue; sCtx.fillRect(0, 0, 72, 90);
+	} else { const g = sCtx.createLinearGradient(0, 0, 72, 90); const pts = String(studioState.bgValue || "#070a12,#0e2954").split(","); g.addColorStop(0, pts[0] || "#070a12"); g.addColorStop(1, pts[1] || "#0e2954"); sCtx.fillStyle = g; sCtx.fillRect(0, 0, 72, 90); }
+	const data = sCtx.getImageData(0, 0, 72, 90).data;
+	const buckets = new Map();
+	let botLumSum = 0, botCnt = 0;
+	for (let y = 0; y < 90; y++) {
+	for (let x = 0; x < 72; x++) {
+	const p = (y * 72 + x) << 2;
+	if (data[p + 3] < 60) continue;
+	const r = data[p], g = data[p + 1], b = data[p + 2];
+	const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+	if (y >= 62) { botLumSum += lum; botCnt++; }
+	const qKey = `${(r >> 5) << 5},${(g >> 5) << 5},${(b >> 5) << 5}`;
+	const sat = Math.max(r, g, b) - Math.min(r, g, b);
+	const cur = buckets.get(qKey) || { score: 0, rSum: 0, gSum: 0, bSum: 0, n: 0 };
+	cur.score += 1 + sat / 90;
+	cur.rSum += r; cur.gSum += g; cur.bSum += b; cur.n += 1;
+	buckets.set(qKey, cur);
+	}
+	}
+	const sorted = [...buckets.values()].sort((a, b) => b.score - a.score);
+	const swatches = [];
+	const rgbDist = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+	for (const bk of sorted) {
+	const col = { r: Math.round(bk.rSum / bk.n), g: Math.round(bk.gSum / bk.n), b: Math.round(bk.bSum / bk.n) };
+	col.hex = rgbToHexStr(col.r, col.g, col.b);
+	col.lum = (0.299 * col.r + 0.587 * col.g + 0.114 * col.b) / 255;
+	col.sat = Math.max(col.r, col.g, col.b) - Math.min(col.r, col.g, col.b);
+	if (swatches.every((s) => rgbDist(s, col) > 48)) { swatches.push(col);
+	if (swatches.length >= 5) break;
+	}
+	}
+	const avgBotLum = botCnt ? botLumSum / botCnt : 0.45;
+	const bestSat = [...swatches].sort((a, b) => b.sat - a.sat)[0] || { r: 14, g: 41, b: 84, hex: "#0e2954", lum: 0.2 };
+	const darkTone = swatches.find((s) => s.lum < 0.36) || { r: Math.max(8, Math.round(bestSat.r * 0.35)), g: Math.max(12, Math.round(bestSat.g * 0.35)), b: Math.max(24, Math.round(bestSat.b * 0.35)), hex: "" };
+	darkTone.hex = darkTone.hex || rgbToHexStr(darkTone.r, darkTone.g, darkTone.b);
+	const accentHex = bestSat.lum > 0.72 ? "#facc15" : bestSat.lum < 0.2 ? "#22d3ee" : bestSat.hex;
+	const themes = [
+	{ id: "match_contrast", label: avgBotLum > 0.5 ? "Poster Dark Fit" : "Poster Light Fit", boxColor: avgBotLum > 0.5 ? darkTone.hex : "#ffffff", boxColor2: avgBotLum > 0.5 ? accentHex : "#f1f5f9", textColor: avgBotLum > 0.5 ? "#ffffff" : "#070a12", strokeColor: avgBotLum > 0.5 ? "#000000" : "#ffffff", boxStyle: "grad" },
+	{ id: "match_accent", label: "Poster Accent", boxColor: accentHex, boxColor2: darkTone.hex, textColor: bestSat.lum > 0.62 ? "#070a12" : "#ffffff", strokeColor: bestSat.lum > 0.62 ? "#ffffff" : "#070a12", boxStyle: "accent" },
+	{ id: "navy_gold", label: "Royal Gold", boxColor: "#0a1938", boxColor2: "#1d4ed8", textColor: "#facc15", strokeColor: "#070a12", boxStyle: "grad" },
+	{ id: "saffron_white", label: "Saffron Bold", boxColor: "#c2410c", boxColor2: "#ea580c", textColor: "#ffffff", strokeColor: "#431407", boxStyle: "grad" },
+	];
+	return { swatches: swatches.map((s) => s.hex), themes };
+}
+function refreshStudioSmartRecommendations(showNotice = false) { if (!studioState) return;
+	const res = analyzeStudioPaletteAndRecommend();
+	studioState.detectedPalette = res.swatches;
+	studioState.recommendedThemes = res.themes;
+	const swWrap = document.getElementById("se-detected-swatches");
+	if (swWrap) {
+	swWrap.innerHTML = `<span class="text-[10px] text-slate-400 mr-1">Poster Colors:</span>` + (res.swatches.length ? res.swatches.map((hex) => `<button type="button" onclick="applyStudioDetectedSwatch('${hex}')" title="Use ${hex} on active Text/Brush" class="se-swatch" style="background:${hex}"></button>`).join("") : `<span class="text-[10px] text-slate-500">Default OSCA</span>`);
+	}
+	const thWrap = document.getElementById("se-recommended-themes");
+	if (thWrap) {
+	thWrap.innerHTML = res.themes.map((t) => `<button type="button" onclick="applyStudioRecommendedTheme('${t.id}')" class="px-2 py-1.5 rounded-lg border border-white/20 text-[10px] font-extrabold truncate shadow-sm flex items-center justify-between gap-1" style="background:linear-gradient(135deg, ${t.boxColor}, ${t.boxColor2}); color:${t.textColor}"><span>${escapeHtml(t.label)}</span><span class="text-[9px] opacity-85">Apply</span></button>`).join("");
+	}
+	if (showNotice) showToast("Detected poster colors & updated banner themes!", "success");
+}
+function applyStudioDetectedSwatch(hex) { if (!studioState) return;
+	const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "text" && !sel.locked) { updateSelectedStudioText({ color: hex }, true); return; }
+	if (sel && sel.type === "shape" && !sel.locked) { updateSelectedStudioShape({ fill: hex }, true); return; }
+	studioState.brush.color = hex;
+	const bc = document.getElementById("se-brush-color");
+	if (bc) bc.value = hex;
+	showToast(`Selected swatch ${hex}`, "info");
+}
+function applyStudioRecommendedTheme(themeId) { if (!studioState) return;
+	const t = (studioState.recommendedThemes || []).find((x) => x.id === themeId);
+	if (!t) return;
+	const sel = getSelectedStudioLayer();
+	if (sel && sel.type === "text") {
+	if (!guardStudioTargetUnlocked()) return;
+	updateSelectedStudioText({ color: t.textColor, strokeColor: t.strokeColor, boxEnabled: true, boxStyle: t.boxStyle, boxColor: t.boxColor, boxColor2: t.boxColor2 }, true);
+	syncStudioControlsFromState();
+	return;
+	}
+	if (sel && sel.type === "shape") {
+	if (!guardStudioTargetUnlocked()) return;
+	updateSelectedStudioShape({ fill: t.boxColor, fill2: t.boxColor2, gradEnabled: true, stroke: t.textColor }, true);
+	syncStudioControlsFromState();
+	return;
+	}
+	const targetDt = studioState.targetDate || getContextTargetDate();
+	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId);
+	const nm = (lObj && getLeaderNameForDateStrict(lObj, targetDt)) || "नेता जी का नाम • OSCA INDIA";
+	addStudioTextLayer("pill", { name: t.label, text: nm, color: t.textColor, strokeColor: t.strokeColor, boxEnabled: true, boxStyle: t.boxStyle, boxColor: t.boxColor, boxColor2: t.boxColor2, y: studioState.canvasH - 125 });
+	showToast(`Applied ${t.label} banner!`, "success");
+}
+function addStudioSmartRecommendedBanner() { if (!studioState) return;
+	refreshStudioSmartRecommendations(false);
+	const first = (studioState.recommendedThemes || [])[0];
+	if (first) applyStudioRecommendedTheme(first.id);
 }
 function getSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return null;
 	return studioState.layers.find((l) => l.id === studioState.selectedLayerId) || null;
 }
 function selectStudioLayerById(id) { if (!studioState) return;
 	studioState.selectedLayerId = id || null;
+	studioState.targetRef = id || "__BASE__";
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function addStudioTextLayer(preset = "heading", customOpts = {}) { if (!studioState) return;
-	const isPill = preset === "pill";
+	const isPill = preset === "pill" || preset === "badge";
+	const defaultsMap = {
+	heading: { name: "Heading", text: "मुख्य शीर्षक / Headline", size: 64, y: Math.round(studioState.canvasH * 0.2), color: "#ffffff", boxEnabled: false, boxColor: "#0a0f1c" },
+	subtitle: { name: "Subtitle", text: "जनसंपर्क अभियान • शुभकामनाएं", size: 40, y: Math.round(studioState.canvasH * 0.31), color: "#e2e8f0", boxEnabled: false, boxColor: "#0a0f1c" },
+	pill: { name: "Nameplate", text: "आपका नाम यहाँ लिखें", size: 46, y: studioState.canvasH - 135, color: "#facc15", boxEnabled: true, boxColor: "#0a0f1c" },
+	date: { name: "Date Badge", text: formatDisplayDate(studioState.targetDate), size: 30, y: 85, color: "#ffffff", boxEnabled: true, boxColor: "#0e2954" },
+	quote: { name: "Quote", text: "सेवा, समर्पण एवं विकास", size: 44, y: Math.round(studioState.canvasH * 0.45), color: "#fef08a", boxEnabled: true, boxColor: "#431407" },
+	badge: { name: "Verified Pill", text: "★ OSCA INDIA VERIFIED ★", size: 30, y: 120, color: "#020617", boxEnabled: true, boxColor: "#22d3ee" },
+	};
+	const d = defaultsMap[preset] || defaultsMap.heading;
 	const l = {
 	id: `sl_${++studioLayerSeq}`,
 	type: "text",
-	name: customOpts.name || (isPill ? "Nameplate" : "Text"),
+	name: customOpts.name || d.name,
 	visible: true,
 	locked: false,
 	x: customOpts.x ?? studioState.canvasW / 2,
-	y: customOpts.y ?? (isPill ? studioState.canvasH - 135 : Math.round(studioState.canvasH * 0.22)),
-	rot: 0,
-	opacity: 1,
-	text: customOpts.text || (isPill ? "आपका नाम यहाँ लिखें" : "मुख्य शीर्षक / Headline"),
+	y: customOpts.y ?? d.y,
+	rot: customOpts.rot ?? 0,
+	opacity: customOpts.opacity ?? 1,
+	text: customOpts.text || d.text,
 	font: customOpts.font || "'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif",
-	size: customOpts.size || (isPill ? 46 : 64),
+	size: customOpts.size || d.size,
 	bold: customOpts.bold !== undefined ? customOpts.bold : true,
-	italic: false,
+	italic: Boolean(customOpts.italic),
+	uppercase: Boolean(customOpts.uppercase),
+	letterSpacing: customOpts.letterSpacing ?? 0,
+	lineHeight: customOpts.lineHeight ?? 1.24,
 	align: customOpts.align || "center",
-	color: customOpts.color || (isPill ? "#facc15" : "#ffffff"),
-	strokeColor: customOpts.strokeColor || "#070a12", strokeWidth: customOpts.strokeWidth ?? (isPill ? 2 : 5), shadowColor: customOpts.shadowColor || "#000000", shadowBlur: customOpts.shadowBlur ?? 10, boxEnabled: customOpts.boxEnabled !== undefined ? customOpts.boxEnabled : isPill, boxColor: customOpts.boxColor || "#0a0f1c", boxRadius: customOpts.boxRadius ?? 18, boxPadX: customOpts.boxPadX ?? 34, boxPadY: customOpts.boxPadY ?? 18, };
+	color: customOpts.color || d.color,
+	gradEnabled: Boolean(customOpts.gradEnabled),
+	gradColor: customOpts.gradColor || "#facc15",
+	strokeColor: customOpts.strokeColor || "#070a12",
+	strokeWidth: customOpts.strokeWidth ?? (isPill ? 2 : 5),
+	shadowColor: customOpts.shadowColor || "#000000",
+	shadowBlur: customOpts.shadowBlur ?? 10,
+	boxEnabled: customOpts.boxEnabled !== undefined ? customOpts.boxEnabled : d.boxEnabled,
+	boxStyle: customOpts.boxStyle || "solid",
+	boxColor: customOpts.boxColor || d.boxColor,
+	boxColor2: customOpts.boxColor2 || "#1e3a8a",
+	boxRadius: customOpts.boxRadius ?? 18,
+	boxPadX: customOpts.boxPadX ?? 34,
+	boxPadY: customOpts.boxPadY ?? 18,
+	};
 	studioState.layers.push(l);
 	studioState.selectedLayerId = l.id;
+	studioState.targetRef = l.id;
 	setStudioPointerMode("select");
 	switchStudioTab("text");
-	commitStudioHistory("addText");
+	commitStudioHistory(`Add ${l.name}`);
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 	return l;
 }
 function insertStudioLeaderInfo() { if (!studioState) return;
-	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId) || appState.leaders.find((l) => l && l.name && !isLeaderMarkedDeleted(l)) || appState.leaders[0];
-	const nm = (lObj && lObj.name) || "नेता जी का नाम";
+	const targetDt = studioState.targetDate || getContextTargetDate();
+	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId) || appState.leaders.find((l) => l && getLeaderNameForDateStrict(l, targetDt) && !isLeaderMarkedDeleted(l)) || appState.leaders[0];
+	const nm = (lObj && getLeaderNameForDateStrict(lObj, targetDt)) || "नेता जी का नाम";
 	const ph = (lObj && lObj.phone) || "";
 	const addr = (lObj && lObj.address) || "";
 	const txt = [nm, [ph ? `📞 ${ph}` : "", addr].filter(Boolean).join(" • ")].filter(Boolean).join("\n");
+	const rec = (studioState.recommendedThemes || [])[0];
 	addStudioTextLayer("pill", {
 	name: `Leader: ${nm.slice(0, 14)}`,
-	text: txt, size: 42, y: studioState.canvasH - 125, boxColor: "#0a0f1c", color: "#ffffff", });
+	text: txt, size: 42, y: studioState.canvasH - 125, boxStyle: rec?.boxStyle || "solid", boxColor: rec?.boxColor || "#0a0f1c", boxColor2: rec?.boxColor2 || "#1e3a8a", color: rec?.textColor || "#ffffff", });
 }
 function updateSelectedStudioText(patch, commit = false) { const l = getSelectedStudioLayer();
 	if (!l || l.type !== "text") return;
+	if (!guardStudioTargetUnlocked()) return;
 	Object.assign(l, patch);
 	const szLbl = document.getElementById("se-val-text-size");
 	if (szLbl) szLbl.textContent = String(l.size || 56);
-	renderStudioCanvas();
-	if (commit) commitStudioHistory("textEdit");
+	const spLbl = document.getElementById("se-val-text-spacing");
+	if (spLbl) spLbl.textContent = String(l.letterSpacing || 0);
+	const lhLbl = document.getElementById("se-val-text-lh");
+	if (lhLbl) lhLbl.textContent = Number(l.lineHeight || 1.24).toFixed(2);
+	const rtLbl = document.getElementById("se-val-text-rot");
+	if (rtLbl) rtLbl.textContent = `${Math.round(l.rot || 0)}°`;
+	scheduleStudioRender();
+	if (commit) commitStudioHistory("Text Edit");
 }
 function toggleSelectedStudioTextProp(prop) { const l = getSelectedStudioLayer();
-	if (!l || l.type !== "text") return;
+	if (!l || l.type !== "text" || !guardStudioTargetUnlocked()) return;
 	l[prop] = !l[prop];
 	syncStudioControlsFromState();
-	commitStudioHistory("textStyle");
+	commitStudioHistory(`Text ${prop}`);
 	renderStudioCanvas();
 }
 async function addStudioImageLayer(event) { const files = Array.from(event?.target?.files || []);
@@ -8754,54 +9456,66 @@ async function addStudioImageLayer(event) { const files = Array.from(event?.targ
 	const h = Math.max(80, Math.round((img.naturalHeight || 400) * sc));
 	const l = {
 	id: `sl_${++studioLayerSeq}`,
-	type: "image", name: String(f.name || "Image").slice(0, 18), visible: true, locked: false, x: studioState.canvasW / 2, y: studioState.canvasH / 2, w, h, rot: 0, flipH: false, flipV: false, opacity: 1, rasterId: rid, origRasterId: rid, clip: "rect", borderWidth: 0, borderColor: "#facc15", };
+	type: "image", name: String(f.name || "Image").slice(0, 18), visible: true, locked: false, x: studioState.canvasW / 2, y: studioState.canvasH / 2, w, h, rot: 0, flipH: false, flipV: false, opacity: 1, blendMode: "source-over", shadowEnabled: false, adj: makeDefaultStudioAdj(), rasterId: rid, origRasterId: rid, clip: "rect", borderWidth: 0, borderColor: "#facc15", };
 	studioState.layers.push(l);
 	studioState.selectedLayerId = l.id;
+	studioState.targetRef = l.id;
 	} catch (_) { showToast("Could not add image layer.", "error");
 	}
 	}
 	event.target.value = "";
 	setStudioPointerMode("select");
-	commitStudioHistory("addImage");
+	commitStudioHistory("Add Image");
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function updateSelectedStudioImage(patch, commit = false) { const l = getSelectedStudioLayer();
-	if (!l || l.type !== "image") return;
+	if (!l || l.type !== "image" || !guardStudioTargetUnlocked()) return;
 	Object.assign(l, patch);
+	scheduleStudioRender();
+	if (commit) commitStudioHistory("Image Style");
+}
+function toggleSelectedStudioImageShadow() { const l = getSelectedStudioLayer();
+	if (!l || l.type !== "image" || !guardStudioTargetUnlocked()) return;
+	l.shadowEnabled = !l.shadowEnabled;
+	commitStudioHistory("Image Shadow");
 	renderStudioCanvas();
-	if (commit) commitStudioHistory("imgEdit");
+	showToast(l.shadowEnabled ? "Drop shadow enabled!" : "Drop shadow removed.", "info");
 }
 function addStudioShapeLayer(shapeKind = "rect", customOpts = {}) { if (!studioState) return;
 	const cw = studioState.canvasW;
 	const ch = studioState.canvasH;
 	const defaults = {
-	rect: { w: Math.round(cw * 0.92), h: 190, x: cw / 2, y: ch - 115, fill: "#0a0f1c", stroke: "#facc15", strokeWidth: 4, radius: 22, name: "Banner Bar" },
-	tricolor: { w: cw, h: 24, x: cw / 2, y: ch - 210, fill: "#ff9933", stroke: "#ffffff", strokeWidth: 0, radius: 0, name: "Tricolor Strip" },
-	frame: { w: cw - 32, h: ch - 32, x: cw / 2, y: ch / 2, fill: "transparent", stroke: "#facc15", strokeWidth: 16, radius: 28, name: "Gold Frame" }, circle: { w: 280, h: 280, x: cw - 190, y: ch - 190, fill: "#0f172a", stroke: "#22d3ee", strokeWidth: 8, radius: 999, name: "Circle Badge" }, ribbon: { w: 340, h: 66, x: 200, y: 80, fill: "#dc2626", stroke: "#facc15", strokeWidth: 3, radius: 14, name: "Corner Ribbon" }, };
+	rect: { w: Math.round(cw * 0.92), h: 190, x: cw / 2, y: ch - 115, fill: "#0a0f1c", fill2: "#1e3a8a", stroke: "#facc15", strokeWidth: 4, radius: 22, name: "Banner Bar" },
+	tricolor: { w: cw, h: 24, x: cw / 2, y: ch - 210, fill: "#ff9933", fill2: "#138808", stroke: "#ffffff", strokeWidth: 0, radius: 0, name: "Tricolor Strip" },
+	frame: { w: cw - 32, h: ch - 32, x: cw / 2, y: ch / 2, fill: "transparent", fill2: "transparent", stroke: "#facc15", strokeWidth: 16, radius: 28, name: "Gold Frame" },
+	circle: { w: 280, h: 280, x: cw - 190, y: ch - 190, fill: "#0f172a", fill2: "#1e3a8a", stroke: "#22d3ee", strokeWidth: 8, radius: 999, name: "Circle Badge" },
+	ribbon: { w: 340, h: 66, x: 200, y: 80, fill: "#dc2626", fill2: "#991b1b", stroke: "#facc15", strokeWidth: 3, radius: 14, name: "Corner Ribbon" },
+	};
 	const d = defaults[shapeKind] || defaults.rect;
 	const l = {
 	id: `sl_${++studioLayerSeq}`,
-	type: "shape", shapeKind, name: customOpts.name || d.name, visible: true, locked: false, x: customOpts.x ?? d.x, y: customOpts.y ?? d.y, w: customOpts.w ?? d.w, h: customOpts.h ?? d.h, rot: customOpts.rot ?? 0, opacity: customOpts.opacity ?? 1, fill: customOpts.fill ?? d.fill, stroke: customOpts.stroke ?? d.stroke, strokeWidth: customOpts.strokeWidth ?? d.strokeWidth, radius: customOpts.radius ?? d.radius, };
+	type: "shape", shapeKind, name: customOpts.name || d.name, visible: true, locked: false, x: customOpts.x ?? d.x, y: customOpts.y ?? d.y, w: customOpts.w ?? d.w, h: customOpts.h ?? d.h, rot: customOpts.rot ?? 0, opacity: customOpts.opacity ?? 1, fill: customOpts.fill ?? d.fill, fill2: customOpts.fill2 ?? d.fill2, gradEnabled: Boolean(customOpts.gradEnabled), stroke: customOpts.stroke ?? d.stroke, strokeWidth: customOpts.strokeWidth ?? d.strokeWidth, radius: customOpts.radius ?? d.radius, };
 	studioState.layers.push(l);
 	studioState.selectedLayerId = l.id;
+	studioState.targetRef = l.id;
 	setStudioPointerMode("select");
-	commitStudioHistory("addShape");
+	commitStudioHistory(`Add ${l.name}`);
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 	return l;
 }
 function updateSelectedStudioShape(patch, commit = false) { const l = getSelectedStudioLayer();
-	if (!l || l.type !== "shape") return;
+	if (!l || l.type !== "shape" || !guardStudioTargetUnlocked()) return;
 	Object.assign(l, patch);
-	renderStudioCanvas();
-	if (commit) commitStudioHistory("shapeEdit");
+	scheduleStudioRender();
+	if (commit) commitStudioHistory("Shape Edit");
 }
 function applyStudioTemplate(tplKey) { if (!studioState) return;
 	const cw = studioState.canvasW;
 	const ch = studioState.canvasH;
 	const lObj = appState.leaders.find((l) => l.id === studioState.leaderId);
-	const leaderName = (lObj && lObj.name) || "आपका नाम यहाँ लिखें";
+	const leaderName = (lObj && getLeaderNameForDateStrict(lObj, studioState.targetDate || getContextTargetDate())) || "आपका नाम यहाँ लिखें";
 	const leaderMeta = [lObj?.phone ? `📞 ${lObj.phone}` : "", lObj?.address || "OSCA INDIA • जनसंपर्क"].filter(Boolean).join(" • ");
 	if (tplKey === "poster-saffron") { studioState.bgMode = "grad";
 	studioState.bgValue = "#ea580c,#431407";
@@ -8809,7 +9523,7 @@ function applyStudioTemplate(tplKey) { if (!studioState) return;
 	studioState.bgValue = "#070a12,#0c2d48";
 	}
 	if (tplKey === "png-footer" || tplKey === "png-tricolor") { const strokeCol = tplKey === "png-tricolor" ? "#ff9933" : "#22d3ee";
-	addStudioShapeLayer("rect", { name: "Footer Plate", x: cw / 2, y: ch - 115, w: cw - 36, h: 190, fill: "#070a12", stroke: strokeCol, strokeWidth: 6, radius: 24, opacity: 0.94, });
+	addStudioShapeLayer("rect", { name: "Footer Plate", x: cw / 2, y: ch - 115, w: cw - 36, h: 190, fill: "#070a12", fill2: "#0e2954", gradEnabled: true, stroke: strokeCol, strokeWidth: 6, radius: 24, opacity: 0.94, });
 	if (tplKey === "png-tricolor") { addStudioShapeLayer("tricolor", { x: cw / 2, y: ch - 216, w: cw - 60, h: 18 });
 	}
 	addStudioTextLayer("pill", {
@@ -8824,7 +9538,8 @@ function applyStudioTemplate(tplKey) { if (!studioState) return;
 	x: cw / 2, y: ch - 120, size: 38, color: "#ffffff", boxColor: "#0a0f1c", });
 	}
 	studioBaseFilteredCache.key = "";
-	commitStudioHistory(`tpl_${tplKey}`);
+	commitStudioHistory(`Tpl: ${tplKey}`);
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 	showToast("Template added! Click any element to customize.", "success");
 }
@@ -8838,14 +9553,21 @@ function reorderStudioLayerById(id, dir) { if (!studioState) return;
 	if (next < 0 || next >= studioState.layers.length) return;
 	const [item] = studioState.layers.splice(idx, 1);
 	studioState.layers.splice(next, 0, item);
-	commitStudioHistory("reorder");
+	commitStudioHistory("Reorder Layer");
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
+function nudgeSelectedStudioLayer(dx, dy) { const l = getSelectedStudioLayer();
+	if (!l || !studioState || !guardStudioTargetUnlocked()) return;
+	l.x = Math.round((l.x || 0) + dx);
+	l.y = Math.round((l.y || 0) + dy);
+	commitStudioHistory("Nudge");
+	renderStudioCanvas();
+}
 function centerSelectedStudioLayer() { const l = getSelectedStudioLayer();
-	if (!l || !studioState) return;
+	if (!l || !studioState || !guardStudioTargetUnlocked()) return;
 	l.x = studioState.canvasW / 2;
-	commitStudioHistory("center");
+	commitStudioHistory("Center Layer");
 	renderStudioCanvas();
 }
 function duplicateSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return;
@@ -8857,11 +9579,13 @@ function duplicateStudioLayerById(id) { if (!studioState) return;
 	const copy = JSON.parse(JSON.stringify(src));
 	copy.id = `sl_${++studioLayerSeq}`;
 	copy.name = `${src.name || src.type} Copy`;
+	copy.locked = false;
 	copy.x += 28;
 	copy.y += 28;
 	studioState.layers.push(copy);
 	studioState.selectedLayerId = copy.id;
-	commitStudioHistory("duplicate");
+	studioState.targetRef = copy.id;
+	commitStudioHistory("Duplicate");
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
@@ -8869,23 +9593,29 @@ function toggleStudioLayerProp(id, prop) { if (!studioState) return;
 	const l = studioState.layers.find((x) => x.id === id);
 	if (!l) return;
 	l[prop] = !l[prop];
-	commitStudioHistory(`layer_${prop}`);
+	commitStudioHistory(`Layer ${prop}`);
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function deleteSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return;
+	const l = getSelectedStudioLayer();
+	if (l && l.locked) { guardStudioTargetUnlocked(); return; }
 	deleteStudioLayerById(studioState.selectedLayerId);
 }
 function deleteStudioLayerById(id) { if (!studioState) return;
-	studioState.layers = studioState.layers.filter((l) => l.id !== id);
-	if (studioState.selectedLayerId === id) studioState.selectedLayerId = null;
-	commitStudioHistory("deleteLayer");
+	const l = studioState.layers.find((x) => x.id === id);
+	if (l && l.locked) { guardStudioTargetUnlocked(); return; }
+	studioState.layers = studioState.layers.filter((x) => x.id !== id);
+	if (studioState.selectedLayerId === id) { studioState.selectedLayerId = studioState.layers[studioState.layers.length - 1]?.id || null;
+	studioState.targetRef = studioState.selectedLayerId || "__BASE__";
+	}
+	commitStudioHistory("Delete Layer");
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function setStudioPointerMode(mode) { if (!studioState) return;
 	studioState.pointerMode = mode;
-	["select", "draw", "erase"].forEach((m) => {
+	["select", "draw", "erase", "line", "glow", "restore"].forEach((m) => {
 	const b = document.getElementById(`se-mode-${m}-btn`);
 	if (!b) return;
 	b.classList.remove("bg-cyan-500", "text-slate-950", "font-extrabold");
@@ -8894,6 +9624,11 @@ function setStudioPointerMode(mode) { if (!studioState) return;
 	b.classList.add("bg-cyan-500", "text-slate-950", "font-extrabold");
 	}
 	});
+	const btLbl = document.getElementById("se-brush-target-lbl");
+	if (btLbl) { const sel = getSelectedStudioLayer();
+	if (mode === "erase" || mode === "restore") { btLbl.textContent = sel && sel.type === "image" ? `Target: ${sel.name}` : studioState.baseRasterId ? "Target: Base Image" : "Target: Paint Layer"; }
+	else { btLbl.textContent = "Target: Paint Overlay"; }
+	}
 }
 function setStudioBrushProp(key, val) { if (!studioState) return;
 	studioState.brush[key] = val;
@@ -8905,48 +9640,117 @@ function setStudioBrushProp(key, val) { if (!studioState) return;
 	if (el) el.textContent = `${Math.round(val * 100)}%`;
 	}
 }
-function clearStudioPaintLayer() { if (!studioState || !studioState.paintRasterId) return;
+function clearStudioPaintLayer() { if (!studioState || studioState.paintLocked) { guardStudioTargetUnlocked(); return; }
+	if (!studioState.paintRasterId) return;
 	studioState.paintRasterId = "";
-	commitStudioHistory("clearPaint");
+	commitStudioHistory("Clear Paint");
 	renderStudioCanvas();
 }
 function syncStudioAdjustLabels() { if (!studioState) return;
-	const a = studioState.adj;
-	["brightness", "contrast", "saturation", "warmth", "sharpness", "vignette", "blur"].forEach((k) => {
+	const tgt = getActiveAdjustTargetObj();
+	const a = tgt?.adj || studioState.adj;
+	const badge = document.getElementById("se-adj-target-badge");
+	if (badge && tgt) badge.textContent = `Target: ${tgt.label}`;
+	["brightness", "contrast", "highlights", "shadows", "saturation", "vibrance", "warmth", "hue", "sharpness", "fade", "vignette", "blur"].forEach((k) => {
 	const inp = document.getElementById(`se-adj-${k}`);
 	const lbl = document.getElementById(`se-val-${k}`);
-	if (inp && Number(inp.value) !== a[k]) inp.value = String(a[k]);
-	if (lbl) lbl.textContent = String(a[k]);
+	const v = a[k] ?? 0;
+	if (inp && Number(inp.value) !== v) inp.value = String(v);
+	if (lbl) lbl.textContent = k === "hue" ? `${v}°` : String(v);
 	});
+	const opInp = document.getElementById("se-adj-opacity");
+	const opLbl = document.getElementById("se-val-adj-opacity");
+	const opV = tgt?.isLayer ? Math.round((tgt.layer.opacity ?? 1) * 100) : (a.opacity ?? 100);
+	if (opInp) opInp.value = String(opV);
+	if (opLbl) opLbl.textContent = `${opV}%`;
+	const sel = getSelectedStudioLayer();
 	const rotEl = document.getElementById("se-tr-rotate");
 	const rotLbl = document.getElementById("se-val-angle");
-	if (rotEl) rotEl.value = String(studioState.angle || 0);
-	if (rotLbl) rotLbl.textContent = `${studioState.angle || 0}°`;
+	const rotVal = sel ? Math.round(sel.rot || 0) : (studioState.angle || 0);
+	if (rotEl) rotEl.value = String(Math.max(-45, Math.min(45, rotVal)));
+	if (rotLbl) rotLbl.textContent = `${rotVal}°`;
+	const scEl = document.getElementById("se-tr-scale");
+	const scLbl = document.getElementById("se-val-base-scale");
+	const scVal = sel ? 100 : (studioState.baseScale || 100);
+	if (scEl) scEl.value = String(scVal);
+	if (scLbl) scLbl.textContent = `${scVal}%`;
 }
 function syncStudioToolbarStates() { if (!studioState) return;
 	const uBtn = document.getElementById("se-undo-btn");
 	const rBtn = document.getElementById("se-redo-btn");
-	if (uBtn) uBtn.disabled = studioState.historyIdx <= 0;
-	if (rBtn) rBtn.disabled = studioState.historyIdx >= studioState.history.length - 1;
+	const undoAvail = Math.max(0, studioState.historyIdx);
+	const redoAvail = Math.max(0, studioState.history.length - 1 - studioState.historyIdx);
+	if (uBtn) { uBtn.disabled = undoAvail <= 0; uBtn.title = undoAvail > 0 ? `Undo: ${studioState.history[studioState.historyIdx]?.label || "step"}` : "Nothing to Undo"; }
+	if (rBtn) { rBtn.disabled = redoAvail <= 0; rBtn.title = redoAvail > 0 ? `Redo: ${studioState.history[studioState.historyIdx + 1]?.label || "step"}` : "Nothing to Redo"; }
+	const uc = document.getElementById("se-undo-count");
+	const rc = document.getElementById("se-redo-count");
+	if (uc) uc.textContent = String(undoAvail);
+	if (rc) rc.textContent = String(redoAvail);
+	const allLocked = studioState.baseLocked && studioState.paintLocked && studioState.layers.every((l) => l.locked);
+	const lAllBtn = document.getElementById("se-lock-all-btn");
+	if (lAllBtn) { lAllBtn.innerHTML = allLocked ? `<i class="fa-solid fa-lock mr-1"></i>Unlock All` : `<i class="fa-solid fa-lock-open mr-1"></i>Lock All`; lAllBtn.classList.toggle("border-amber-400", allLocked); }
+	const pLockBtn = document.getElementById("se-paint-lock-btn");
+	if (pLockBtn) pLockBtn.innerHTML = studioState.paintLocked ? `<i class="fa-solid fa-lock mr-1"></i>Unlock Paint` : `<i class="fa-solid fa-lock-open mr-1"></i>Lock Paint`;
 	const info = document.getElementById("se-canvas-info");
 	if (info) {
 	info.textContent = `${studioState.canvasW} × ${studioState.canvasH} px • ${studioState.layers.length} Layer(s) • ${studioState.bgMode === "transparent" ? "Transparent PNG" : "Poster BG"}`;
 	}
 }
+function buildStudioLayersRowsHtml() { if (!studioState) return "";
+	const rows = [];
+	const pActive = !studioState.selectedLayerId && studioState.targetRef === "__PAINT__";
+	rows.push(`<div onclick="selectStudioUniversalTarget('__PAINT__')" class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${pActive ? "bg-slate-800 border-cyan-400" : "bg-slate-900/70 border-slate-800 hover:border-slate-700"}"><div class="flex items-center gap-1.5 min-w-0"><i class="fa-solid fa-paintbrush text-purple-400 text-[10px]"></i><span class="truncate text-[11px] font-bold ${studioState.paintVisible ? "text-slate-100" : "text-slate-500 line-through"}">Paint Overlay</span></div><div class="flex items-center gap-1 shrink-0 text-[10px]"><button type="button" onclick="event.stopPropagation(); selectStudioUniversalTarget('__PAINT__'); toggleStudioTargetVisibility();" class="px-1.5 py-0.5 rounded bg-slate-950 text-slate-300"><i class="fa-solid ${studioState.paintVisible ? "fa-eye" : "fa-eye-slash"}"></i></button><button type="button" onclick="event.stopPropagation(); selectStudioUniversalTarget('__PAINT__'); toggleStudioTargetLock();" class="px-1.5 py-0.5 rounded bg-slate-950 ${studioState.paintLocked ? "text-amber-400" : "text-slate-400"}"><i class="fa-solid ${studioState.paintLocked ? "fa-lock" : "fa-lock-open"}"></i></button></div></div>`);
+	[...studioState.layers].reverse().forEach((l) => {
+	const active = l.id === studioState.selectedLayerId;
+	const icon = l.type === "text" ? "fa-font text-cyan-400" : l.type === "image" ? "fa-image text-emerald-400" : "fa-shapes text-amber-400";
+	rows.push(`<div onclick="selectStudioLayerById('${l.id}')" class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${active ? "bg-slate-800 border-cyan-400" : "bg-slate-900/80 border-slate-800 hover:border-slate-700"}"><div class="flex items-center gap-1.5 min-w-0"><i class="fa-solid ${icon} text-[10px]"></i><span class="truncate text-[11px] font-bold ${l.visible ? "text-slate-100" : "text-slate-500 line-through"}">${escapeHtml(l.name || l.type)}</span></div><div class="flex items-center gap-1 shrink-0 text-[10px]"><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'visible')" title="Show/Hide" class="px-1.5 py-0.5 rounded bg-slate-950 text-slate-300"><i class="fa-solid ${l.visible ? "fa-eye" : "fa-eye-slash"}"></i></button><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'locked')" title="Lock/Unlock" class="px-1.5 py-0.5 rounded bg-slate-950 ${l.locked ? "text-amber-400" : "text-slate-400"}"><i class="fa-solid ${l.locked ? "fa-lock" : "fa-lock-open"}"></i></button><button type="button" onclick="event.stopPropagation(); deleteStudioLayerById('${l.id}')" title="Delete" class="px-1.5 py-0.5 rounded bg-red-600/80 text-white"><i class="fa-solid fa-trash-can"></i></button></div></div>`);
+	});
+	const bActive = !studioState.selectedLayerId && studioState.targetRef !== "__PAINT__";
+	rows.push(`<div onclick="selectStudioUniversalTarget('__BASE__')" class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${bActive ? "bg-slate-800 border-cyan-400" : "bg-slate-900/70 border-slate-800 hover:border-slate-700"}"><div class="flex items-center gap-1.5 min-w-0"><i class="fa-solid fa-panorama text-sky-400 text-[10px]"></i><span class="truncate text-[11px] font-bold ${studioState.baseVisible ? "text-slate-100" : "text-slate-500 line-through"}">${studioState.baseRasterId ? "Base Poster / Image" : "Canvas Background"}</span></div><div class="flex items-center gap-1 shrink-0 text-[10px]"><button type="button" onclick="event.stopPropagation(); selectStudioUniversalTarget('__BASE__'); toggleStudioTargetVisibility();" class="px-1.5 py-0.5 rounded bg-slate-950 text-slate-300"><i class="fa-solid ${studioState.baseVisible ? "fa-eye" : "fa-eye-slash"}"></i></button><button type="button" onclick="event.stopPropagation(); selectStudioUniversalTarget('__BASE__'); toggleStudioTargetLock();" class="px-1.5 py-0.5 rounded bg-slate-950 ${studioState.baseLocked ? "text-amber-400" : "text-slate-400"}"><i class="fa-solid ${studioState.baseLocked ? "fa-lock" : "fa-lock-open"}"></i></button></div></div>`);
+	return rows.join("");
+}
 function syncStudioControlsFromState() { if (!studioState) return;
 	syncStudioAdjustLabels();
 	syncStudioToolbarStates();
 	const sel = getSelectedStudioLayer();
+	const tLocked = isStudioTargetLocked();
+	const tVisible = sel ? sel.visible : studioState.targetRef === "__PAINT__" ? studioState.paintVisible : studioState.baseVisible;
+	const tgtSelEl = document.getElementById("se-target-select");
+	if (tgtSelEl) {
+	const opts = [`<option value="__BASE__">Base (${studioState.baseRasterId ? "Image/BG" : "Transparent/BG"}${studioState.baseLocked ? " • Locked" : ""})</option>`];
+	studioState.layers.forEach((l) => opts.push(`<option value="${l.id}">${escapeHtml(l.name || l.type)} (${l.type}${l.locked ? " • Locked" : ""})</option>`));
+	opts.push(`<option value="__PAINT__">Paint Overlay${studioState.paintLocked ? " • Locked" : ""}</option>`);
+	tgtSelEl.innerHTML = opts.join("");
+	tgtSelEl.value = sel ? sel.id : (studioState.targetRef === "__PAINT__" ? "__PAINT__" : "__BASE__");
+	}
+	const uLockBtn = document.getElementById("se-target-lock-btn");
+	const fLockBtn = document.getElementById("se-float-lock-btn");
+	[uLockBtn, fLockBtn].forEach((b) => { if (!b) return;
+	b.innerHTML = `<i class="fa-solid ${tLocked ? "fa-lock" : "fa-lock-open"}"></i>`;
+	b.classList.toggle("bg-amber-500/25", tLocked);
+	b.title = tLocked ? "Locked (Tap to Unlock)" : "Unlocked (Tap to Lock)";
+	});
+	const uVisBtn = document.getElementById("se-target-vis-btn");
+	const fVisBtn = document.getElementById("se-float-vis-btn");
+	[uVisBtn, fVisBtn].forEach((b) => { if (b) b.innerHTML = `<i class="fa-solid ${tVisible ? "fa-eye" : "fa-eye-slash"}"></i>`; });
+	const lDrwBtn = document.getElementById("se-layers-drawer-btn");
+	if (lDrwBtn) lDrwBtn.innerHTML = `<i class="fa-solid fa-layer-group mr-1"></i>Layers (${studioState.layers.length})`;
+	const lDrw = document.getElementById("se-layers-drawer");
+	const rowsHtml = buildStudioLayersRowsHtml();
+	if (lDrw) { lDrw.classList.toggle("hidden", !studioState.layersDrawerOpen); lDrw.innerHTML = rowsHtml; }
+	const listEl = document.getElementById("se-layers-list");
+	if (listEl) listEl.innerHTML = rowsHtml;
 	const floatBar = document.getElementById("se-floating-bar");
 	const selBadge = document.getElementById("se-sel-badge");
+	if (floatBar) floatBar.classList.toggle("hidden", !sel);
+	if (selBadge && sel) selBadge.textContent = `${sel.locked ? "🔒 " : ""}${sel.name || sel.type}`;
+	const bgTarget = document.getElementById("se-bgrm-target-badge");
+	const cropTarget = document.getElementById("se-crop-target-lbl");
+	const targetLblStr = sel && sel.type === "image" ? `Layer: ${sel.name}` : "Base Image";
+	if (bgTarget) bgTarget.textContent = targetLblStr;
+	if (cropTarget) cropTarget.textContent = targetLblStr;
 	const txtEmpty = document.getElementById("se-text-empty");
 	const txtCtrl = document.getElementById("se-text-controls");
-	const imgCtrl = document.getElementById("se-img-controls");
-	const shpCtrl = document.getElementById("se-shape-controls");
-	const bgTarget = document.getElementById("se-bgrm-target-badge");
-	if (floatBar) floatBar.classList.toggle("hidden", !sel);
-	if (selBadge && sel) selBadge.textContent = `${sel.name || sel.type}`;
-	if (bgTarget) bgTarget.textContent = sel && sel.type === "image" ? `Layer: ${sel.name}` : "Base Image";
 	if (txtEmpty && txtCtrl) { const isTxt = Boolean(sel && sel.type === "text");
 	txtEmpty.classList.toggle("hidden", isTxt);
 	txtCtrl.classList.toggle("hidden", !isTxt);
@@ -8954,132 +9758,158 @@ function syncStudioControlsFromState() { if (!studioState) return;
 	document.getElementById("se-text-font").value = sel.font;
 	document.getElementById("se-text-size").value = sel.size;
 	document.getElementById("se-val-text-size").textContent = String(sel.size);
+	document.getElementById("se-text-spacing").value = sel.letterSpacing ?? 0;
+	document.getElementById("se-val-text-spacing").textContent = String(sel.letterSpacing ?? 0);
+	document.getElementById("se-text-lh").value = Math.round((sel.lineHeight ?? 1.24) * 100);
+	document.getElementById("se-val-text-lh").textContent = Number(sel.lineHeight ?? 1.24).toFixed(2);
+	document.getElementById("se-text-rot").value = Math.round(sel.rot || 0);
+	document.getElementById("se-val-text-rot").textContent = `${Math.round(sel.rot || 0)}°`;
 	document.getElementById("se-text-color").value = sel.color || "#ffffff";
+	document.getElementById("se-text-grad-on").checked = Boolean(sel.gradEnabled);
+	document.getElementById("se-text-grad-color").value = sel.gradColor || "#facc15";
 	document.getElementById("se-text-stroke-color").value = sel.strokeColor || "#000000";
 	document.getElementById("se-text-stroke-width").value = sel.strokeWidth || 0;
 	document.getElementById("se-text-shadow-color").value = sel.shadowColor || "#000000";
 	document.getElementById("se-text-shadow-blur").value = sel.shadowBlur || 0;
 	document.getElementById("se-text-box-on").checked = Boolean(sel.boxEnabled);
+	document.getElementById("se-text-box-style").value = sel.boxStyle || "solid";
 	document.getElementById("se-text-box-color").value = sel.boxColor || "#0a0f1c";
+	document.getElementById("se-text-box-color2").value = sel.boxColor2 || "#1e3a8a";
 	document.getElementById("se-text-box-radius").value = sel.boxRadius ?? 16;
+	document.getElementById("se-text-box-padx").value = sel.boxPadX ?? 34;
 	document.getElementById("se-text-opacity").value = Math.round((sel.opacity ?? 1) * 100);
 	document.getElementById("se-txt-bold-btn")?.classList.toggle("bg-cyan-500", Boolean(sel.bold));
 	document.getElementById("se-txt-italic-btn")?.classList.toggle("bg-cyan-500", Boolean(sel.italic));
+	document.getElementById("se-txt-upper-btn")?.classList.toggle("bg-cyan-500", Boolean(sel.uppercase));
 	}
 	}
+	const imgCtrl = document.getElementById("se-img-controls");
 	if (imgCtrl) { const isImg = Boolean(sel && sel.type === "image");
 	imgCtrl.classList.toggle("hidden", !isImg);
 	if (isImg) { document.getElementById("se-img-border-color").value = sel.borderColor || "#facc15";
 	document.getElementById("se-img-border-width").value = sel.borderWidth || 0;
 	document.getElementById("se-img-opacity").value = Math.round((sel.opacity ?? 1) * 100);
+	const blSel = document.getElementById("se-img-blend");
+	if (blSel) blSel.value = sel.blendMode || "source-over";
 	}
 	}
+	const shpCtrl = document.getElementById("se-shape-controls");
 	if (shpCtrl) { const isShp = Boolean(sel && sel.type === "shape");
 	shpCtrl.classList.toggle("hidden", !isShp);
 	if (isShp) { document.getElementById("se-shape-fill").value = sel.fill === "transparent" ? "#0f172a" : sel.fill || "#0f172a";
+	const shGr = document.getElementById("se-shape-grad-on"); if (shGr) shGr.checked = Boolean(sel.gradEnabled);
+	const shF2 = document.getElementById("se-shape-fill2"); if (shF2) shF2.value = sel.fill2 || "#1e3a8a";
 	document.getElementById("se-shape-stroke").value = sel.stroke || "#facc15";
 	document.getElementById("se-shape-stroke-w").value = sel.strokeWidth || 0;
 	document.getElementById("se-shape-radius").value = sel.radius || 0;
 	document.getElementById("se-shape-opacity").value = Math.round((sel.opacity ?? 1) * 100);
 	}
 	}
-	const listEl = document.getElementById("se-layers-list");
-	if (listEl) {
-	if (!studioState.layers.length) {
-	listEl.innerHTML = `<p class="text-[11px] text-slate-500 italic">No overlay layers yet. Add Text, Photo, or Shape above.</p>`;
-	} else { listEl.innerHTML = [...studioState.layers] .reverse()
-	.map((l) => { const active = l.id === studioState.selectedLayerId;
-	const icon = l.type === "text" ? "fa-font text-cyan-400" : l.type === "image" ? "fa-image text-emerald-400" : "fa-shapes text-amber-400";
-	return `
-<div onclick="selectStudioLayerById('${l.id}')" class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${active ? "bg-slate-800 border-cyan-400" : "bg-slate-900/80 border-slate-800 hover:border-slate-700"}"><div class="flex items-center gap-2 min-w-0"><i class="fa-solid ${icon} text-[11px]"></i><span class="truncate text-[11px] font-bold ${l.visible ? "text-slate-100" : "text-slate-500 line-through"}">${escapeHtml(l.name || l.type)}</span></div><div class="flex items-center gap-1 shrink-0 text-[10px]"><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'visible')" title="Show/Hide" class="px-1.5 py-0.5 rounded bg-slate-950 text-slate-300 hover:text-cyan-300"><i class="fa-solid ${l.visible ? "fa-eye" : "fa-eye-slash"}"></i></button><button type="button" onclick="event.stopPropagation(); toggleStudioLayerProp('${l.id}', 'locked')" title="Lock/Unlock" class="px-1.5 py-0.5 rounded bg-slate-950 ${l.locked ? "text-amber-400" : "text-slate-400"}"><i class="fa-solid ${l.locked ? "fa-lock" : "fa-lock-open"}"></i></button><button type="button" onclick="event.stopPropagation(); deleteStudioLayerById('${l.id}')" title="Delete" class="px-1.5 py-0.5 rounded bg-red-600/80 text-white"><i class="fa-solid fa-trash-can"></i></button></div>
-</div>`;
-	})
-	.join("");
+}
+function applyColorFilterPipelineToCanvas(srcCanvas, adj, outW, outH, transformOpts = null) { const c = makeStudioBlankCanvas(outW, outH);
+	const ctx = c.getContext("2d", { willReadFrequently: true });
+	ctx.save();
+	if (transformOpts) { ctx.translate(outW / 2, outH / 2);
+	ctx.rotate(((transformOpts.rotDeg || 0) * Math.PI) / 180);
+	ctx.scale(transformOpts.flipH ? -1 : 1, transformOpts.flipV ? -1 : 1);
 	}
+	const fp = [];
+	if (adj.brightness) fp.push(`brightness(${Math.max(10, 100 + adj.brightness)}%)`);
+	if (adj.contrast) fp.push(`contrast(${Math.max(10, 100 + adj.contrast * 1.1)}%)`);
+	if (adj.saturation) fp.push(`saturate(${Math.max(0, 100 + adj.saturation)}%)`);
+	if (adj.hue) fp.push(`hue-rotate(${adj.hue}deg)`);
+	if (adj.warmth > 0) fp.push(`sepia(${Math.min(60, Math.round(adj.warmth * 0.45))}%)`);
+	if (adj.blur > 0) fp.push(`blur(${adj.blur}px)`);
+	if (fp.length && typeof ctx.filter === "string") ctx.filter = fp.join(" ");
+	if (transformOpts) ctx.drawImage(srcCanvas, -transformOpts.dw / 2, -transformOpts.dh / 2, transformOpts.dw, transformOpts.dh);
+	else ctx.drawImage(srcCanvas, 0, 0, outW, outH);
+	ctx.filter = "none";
+	ctx.restore();
+	const needPixelPass = adj.highlights || adj.shadows || adj.vibrance || adj.fade || adj.warmth;
+	if (needPixelPass) { const imgData = ctx.getImageData(0, 0, outW, outH);
+	const d = imgData.data;
+	const hi = (adj.highlights || 0) * 0.45;
+	const sh = (adj.shadows || 0) * 0.55;
+	const vib = (adj.vibrance || 0) / 100;
+	const fadeLift = (adj.fade || 0) * 0.45;
+	const wAmt = (adj.warmth || 0) * 0.32;
+	for (let i = 0; i < d.length; i += 4) { if (d[i + 3] === 0) continue;
+	let r = d[i], g = d[i + 1], b = d[i + 2];
+	const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+	if (sh) { const sw = (1 - lum) * (1 - lum) * sh; r += sw; g += sw; b += sw; }
+	if (hi) { const hw = lum * lum * hi; r += hw; g += hw; b += hw; }
+	if (wAmt) { r += wAmt; b -= wAmt * 0.9; }
+	if (vib) { const mx = Math.max(r, g, b); const avg = (r + g + b) / 3; const amt = ((1 - (mx - avg) / 255) * vib); r += (r - avg) * amt; g += (g - avg) * amt; b += (b - avg) * amt; }
+	if (fadeLift) { r = r * (1 - fadeLift / 220) + fadeLift; g = g * (1 - fadeLift / 220) + fadeLift; b = b * (1 - fadeLift / 220) + fadeLift; }
+	d[i] = r < 0 ? 0 : r > 255 ? 255 : r; d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g; d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
 	}
+	if (adj.sharpness > 0) enhancePixelBufferRGBA(d, outW, outH, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1, threshold: 3, radius: 2, preserveAlpha: true });
+	ctx.putImageData(imgData, 0, 0);
+	} else if (adj.sharpness > 0) { const imgData = ctx.getImageData(0, 0, outW, outH);
+	enhancePixelBufferRGBA(imgData.data, outW, outH, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1 + (adj.sharpness / 100) * 0.05, threshold: 3, radius: 2, preserveAlpha: true });
+	ctx.putImageData(imgData, 0, 0);
+	}
+	return c;
 }
 function buildBaseFilteredCanvas(rawCompare = false) { const st = studioState;
-	const cw = st.canvasW;
-	const ch = st.canvasH;
-	const adj = st.adj;
+	const cw = st.canvasW; const ch = st.canvasH; const adj = st.adj;
 	const key = rawCompare
 	? `RAW_${cw}_${ch}_${st.baseOrigRasterId}_${st.bgMode}_${st.bgValue}_${st.baseFit}`
-	: JSON.stringify([cw, ch, st.baseRasterId, st.bgMode, st.bgValue, st.baseFit, st.rot90, st.angle, st.flipH, st.flipV, adj]);
+	: JSON.stringify([cw, ch, st.baseRasterId, st.bgMode, st.bgValue, st.baseFit, st.baseVisible, st.baseScale, st.rot90, st.angle, st.flipH, st.flipV, adj]);
 	if (!rawCompare && studioBaseFilteredCache.key === key && studioBaseFilteredCache.canvas) { return studioBaseFilteredCache.canvas;
 	}
 	const c = makeStudioBlankCanvas(cw, ch);
 	const ctx = c.getContext("2d", { willReadFrequently: true });
-	// Draw optional Poster Solid / Gradient Background
-	if (st.bgMode === "solid" && st.bgValue) { ctx.fillStyle = st.bgValue;
-	ctx.fillRect(0, 0, cw, ch);
-	} else if (st.bgMode === "grad" && st.bgValue) { const parts = st.bgValue.split(",");
+	if (st.bgMode === "solid" && st.bgValue) { ctx.fillStyle = st.bgValue; ctx.fillRect(0, 0, cw, ch); }
+	else if (st.bgMode === "grad" && st.bgValue) { const parts = st.bgValue.split(",");
 	const g = ctx.createLinearGradient(0, 0, cw, ch);
-	g.addColorStop(0, parts[0] || "#070a12");
-	g.addColorStop(1, parts[1] || "#0e2954");
-	ctx.fillStyle = g;
-	ctx.fillRect(0, 0, cw, ch);
+	g.addColorStop(0, parts[0] || "#070a12"); g.addColorStop(1, parts[1] || "#0e2954");
+	ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
 	}
 	const rid = rawCompare ? st.baseOrigRasterId : st.baseRasterId;
-	const baseSrc = studioRasterCache.get(rid);
-	if (baseSrc) { ctx.save();
-	ctx.translate(cw / 2, ch / 2);
-	if (!rawCompare) { ctx.rotate(((st.rot90 + (st.angle || 0)) * Math.PI) / 180);
-	ctx.scale(st.flipH ? -1 : 1, st.flipV ? -1 : 1);
-	}
-	const sw = baseSrc.width;
-	const sh = baseSrc.height;
+	const baseSrc = (rawCompare || st.baseVisible !== false) ? studioRasterCache.get(rid) : null;
+	if (baseSrc) { const sw = baseSrc.width; const sh = baseSrc.height;
 	const swapDims = !rawCompare && (st.rot90 === 90 || st.rot90 === 270);
-	const rw = swapDims ? ch : cw;
-	const rh = swapDims ? cw : ch;
-	const scale = st.baseFit === "contain" ? Math.min(rw / sw, rh / sh) : Math.max(rw / sw, rh / sh);
-	const dw = sw * scale;
-	const dh = sh * scale;
-	if (!rawCompare) { const fParts = [];
-	if (adj.brightness) fParts.push(`brightness(${Math.max(10, 100 + adj.brightness)}%)`);
-	if (adj.contrast) fParts.push(`contrast(${Math.max(10, 100 + adj.contrast * 1.1)}%)`);
-	if (adj.saturation) fParts.push(`saturate(${Math.max(0, 100 + adj.saturation)}%)`);
-	if (adj.warmth > 0) fParts.push(`sepia(${Math.min(60, Math.round(adj.warmth * 0.45))}%)`);
-	if (adj.blur > 0) fParts.push(`blur(${adj.blur}px)`);
-	if (fParts.length && typeof ctx.filter === "string") ctx.filter = fParts.join(" ");
-	}
-	ctx.drawImage(baseSrc, -dw / 2, -dh / 2, dw, dh);
-	ctx.filter = "none";
+	const rw = swapDims ? ch : cw; const rh = swapDims ? cw : ch;
+	const baseScFac = rawCompare ? 1 : ((st.baseScale || 100) / 100);
+	const scale = (st.baseFit === "contain" ? Math.min(rw / sw, rh / sh) : Math.max(rw / sw, rh / sh)) * baseScFac;
+	const dw = sw * scale; const dh = sh * scale;
+	const filtered = rawCompare
+	? (() => { const rc = makeStudioBlankCanvas(cw, ch); const rcx = rc.getContext("2d"); rcx.drawImage(baseSrc, (cw - dw) / 2, (ch - dh) / 2, dw, dh); return rc; })()
+	: applyColorFilterPipelineToCanvas(baseSrc, adj, cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw, dh });
+	ctx.save();
+	if (!rawCompare && (adj.opacity ?? 100) < 100) ctx.globalAlpha = Math.max(0.1, (adj.opacity ?? 100) / 100);
+	ctx.drawImage(filtered, 0, 0);
 	ctx.restore();
-	if (!rawCompare && adj.warmth !== 0) { ctx.save();
-	ctx.globalCompositeOperation = "source-atop";
-	ctx.fillStyle = adj.warmth > 0 ? `rgba(255,145,20,${Math.abs(adj.warmth) * 0.0025})` : `rgba(34,211,238,${Math.abs(adj.warmth) * 0.0028})`;
-	ctx.fillRect(0, 0, cw, ch);
-	ctx.restore();
-	}
-	if (!rawCompare && adj.sharpness > 0) { const imgData = ctx.getImageData(0, 0, cw, ch);
-	enhancePixelBufferRGBA(imgData.data, cw, ch, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1 + (adj.sharpness / 100) * 0.05, threshold: 3, radius: 2, preserveAlpha: true, });
-	ctx.putImageData(imgData, 0, 0);
-	}
 	}
 	if (!rawCompare && adj.vignette > 0) { ctx.save();
 	if (st.bgMode === "transparent") ctx.globalCompositeOperation = "source-atop";
 	const rad = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.25, cw / 2, ch / 2, Math.max(cw, ch) * 0.72);
-	rad.addColorStop(0, "rgba(0,0,0,0)");
-	rad.addColorStop(1, `rgba(0,0,0,${Math.min(0.88, (adj.vignette / 100) * 0.88)})`);
-	ctx.fillStyle = rad;
-	ctx.fillRect(0, 0, cw, ch);
+	rad.addColorStop(0, "rgba(0,0,0,0)"); rad.addColorStop(1, `rgba(0,0,0,${Math.min(0.88, (adj.vignette / 100) * 0.88)})`);
+	ctx.fillStyle = rad; ctx.fillRect(0, 0, cw, ch);
 	ctx.restore();
 	}
 	if (!rawCompare) studioBaseFilteredCache = { key, canvas: c };
 	return c;
 }
 function measureStudioTextBox(ctx, l) { const size = Math.max(12, Number(l.size || 56));
+	const lhRatio = Number(l.lineHeight || 1.24);
 	ctx.font = `${l.italic ? "italic " : ""}${l.bold ? "800 " : "500 "}${size}px ${l.font || "sans-serif"}`;
-	const lines = String(l.text || " ").split("\n");
+	const rawText = String(l.text || " ");
+	const textVal = l.uppercase ? rawText.toUpperCase() : rawText;
+	const lines = textVal.split("\n");
+	const sp = Number(l.letterSpacing || 0);
+	const measureSpacedLine = (str) => { if (!sp) return ctx.measureText(str || " ").width;
+	const chars = Array.from(str || " ");
+	return chars.reduce((acc, ch) => acc + ctx.measureText(ch).width + sp, Math.max(0, -sp));
+	};
 	let maxW = 60;
-	lines.forEach((ln) => { const m = ctx.measureText(ln || " ");
-	if (m.width > maxW) maxW = m.width;
-	});
-	const lh = size * 1.24;
+	lines.forEach((ln) => { const w = measureSpacedLine(ln); if (w > maxW) maxW = w; });
+	const lh = size * lhRatio;
 	const totalH = lines.length * lh;
-	const px = l.boxEnabled ? l.boxPadX || 30 : 12;
-	const py = l.boxEnabled ? l.boxPadY || 16 : 8;
-	return { lines, lh, maxW, totalH, boxW: maxW + px * 2, boxH: totalH + py * 2 };
+	const px = l.boxEnabled ? (l.boxPadX ?? 34) : 12;
+	const py = l.boxEnabled ? (l.boxPadY ?? 18) : 8;
+	return { lines, lh, maxW, totalH, boxW: maxW + px * 2, boxH: totalH + py * 2, sp, measureSpacedLine };
 }
 function drawRoundedStudioRect(ctx, x, y, w, h, r) { const rr = Math.min(r || 0, Math.abs(w) / 2, Math.abs(h) / 2);
 	ctx.beginPath();
@@ -9091,8 +9921,7 @@ function drawRoundedStudioRect(ctx, x, y, w, h, r) { const rr = Math.min(r || 0,
 	ctx.closePath();
 }
 function getStudioLayerBounds(ctx, l) { if (l.type === "text") { const m = measureStudioTextBox(ctx, l);
-	l._lastW = m.boxW;
-	l._lastH = m.boxH;
+	l._lastW = m.boxW; l._lastH = m.boxH;
 	return { w: m.boxW, h: m.boxH };
 	}
 	return { w: l.w || 200, h: l.h || 200 };
@@ -9102,136 +9931,91 @@ function drawStudioLayersToCtx(ctx, st) { st.layers.forEach((l) => { if (!l.visi
 	ctx.globalAlpha = l.opacity ?? 1;
 	ctx.translate(l.x, l.y);
 	ctx.rotate(((l.rot || 0) * Math.PI) / 180);
-	if (l.type === "shape") { const w = l.w || 300;
-	const h = l.h || 120;
+	if (l.type === "shape") { const w = l.w || 300; const h = l.h || 120;
 	if (l.shapeKind === "tricolor") { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.radius || 0);
 	ctx.clip();
-	ctx.fillStyle = "#FF9933";
-	ctx.fillRect(-w / 2, -h / 2, w, h / 3);
-	ctx.fillStyle = "#FFFFFF";
-	ctx.fillRect(-w / 2, -h / 2 + h / 3, w, h / 3);
-	ctx.fillStyle = "#138808";
-	ctx.fillRect(-w / 2, -h / 2 + (2 * h) / 3, w, h / 3);
-	} else if (l.shapeKind === "circle") { ctx.beginPath();
-	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
-	if (l.fill && l.fill !== "transparent") { ctx.fillStyle = l.fill;
+	ctx.fillStyle = "#FF9933"; ctx.fillRect(-w / 2, -h / 2, w, h / 3);
+	ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-w / 2, -h / 2 + h / 3, w, h / 3);
+	ctx.fillStyle = "#138808"; ctx.fillRect(-w / 2, -h / 2 + (2 * h) / 3, w, h / 3);
+	} else { if (l.shapeKind === "circle") { ctx.beginPath(); ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); }
+	else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.radius || 0); }
+	if (l.fill && l.fill !== "transparent") {
+	if (l.gradEnabled && l.fill2) { const sg = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); sg.addColorStop(0, l.fill); sg.addColorStop(1, l.fill2); ctx.fillStyle = sg; }
+	else ctx.fillStyle = l.fill;
 	ctx.fill();
 	}
-	if (l.strokeWidth > 0) { ctx.lineWidth = l.strokeWidth;
-	ctx.strokeStyle = l.stroke || "#22d3ee";
-	ctx.stroke();
-	}
-	} else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.radius || 0);
-	if (l.fill && l.fill !== "transparent") { ctx.fillStyle = l.fill;
-	ctx.fill();
-	}
-	if (l.strokeWidth > 0) { ctx.lineWidth = l.strokeWidth;
-	ctx.strokeStyle = l.stroke || "#facc15";
-	ctx.stroke();
-	}
+	if (l.strokeWidth > 0) { ctx.lineWidth = l.strokeWidth; ctx.strokeStyle = l.stroke || "#facc15"; ctx.stroke(); }
 	}
 	} else if (l.type === "image") { const rawC = studioRasterCache.get(l.rasterId);
-	const adj = st.adj;
-	const hasImgAdj = !st.baseRasterId && (adj.brightness || adj.contrast || adj.saturation || adj.warmth || adj.sharpness || adj.blur);
+	const activeAdj = l.adj || st.adj;
+	const hasImgAdj = Object.keys(makeDefaultStudioAdj()).some((k) => k !== "opacity" && (activeAdj[k] || 0) !== 0);
 	let imgC = rawC;
-	if (rawC && hasImgAdj) { const fKey = JSON.stringify([l.rasterId, adj]);
-	if (studioLayerFilteredCache.has(fKey)) { imgC = studioLayerFilteredCache.get(fKey);
-	} else { const fc = makeStudioBlankCanvas(rawC.width, rawC.height);
-	const fCtx = fc.getContext("2d", { willReadFrequently: true });
-	const fp = [];
-	if (adj.brightness) fp.push(`brightness(${Math.max(10, 100 + adj.brightness)}%)`);
-	if (adj.contrast) fp.push(`contrast(${Math.max(10, 100 + adj.contrast * 1.1)}%)`);
-	if (adj.saturation) fp.push(`saturate(${Math.max(0, 100 + adj.saturation)}%)`);
-	if (adj.warmth > 0) fp.push(`sepia(${Math.min(60, Math.round(adj.warmth * 0.45))}%)`);
-	if (adj.blur > 0) fp.push(`blur(${adj.blur}px)`);
-	if (fp.length && typeof fCtx.filter === "string") fCtx.filter = fp.join(" ");
-	fCtx.drawImage(rawC, 0, 0);
-	fCtx.filter = "none";
-	if (adj.warmth !== 0) { fCtx.save();
-	fCtx.globalCompositeOperation = "source-atop";
-	fCtx.fillStyle = adj.warmth > 0 ? `rgba(255,145,20,${Math.abs(adj.warmth) * 0.0025})` : `rgba(34,211,238,${Math.abs(adj.warmth) * 0.0028})`;
-	fCtx.fillRect(0, 0, fc.width, fc.height);
-	fCtx.restore();
-	}
-	if (adj.sharpness > 0) { const idat = fCtx.getImageData(0, 0, fc.width, fc.height);
-	enhancePixelBufferRGBA(idat.data, fc.width, fc.height, { sharpness: 0.25 + (adj.sharpness / 100) * 1.1, contrast: 1 + (adj.sharpness / 100) * 0.06, vibrance: 1 + (adj.sharpness / 100) * 0.05, threshold: 3, radius: 2, preserveAlpha: true });
-	fCtx.putImageData(idat, 0, 0);
-	}
-	if (studioLayerFilteredCache.size > 16) studioLayerFilteredCache.clear();
+	if (rawC && hasImgAdj) { const fKey = JSON.stringify([l.rasterId, activeAdj]);
+	if (studioLayerFilteredCache.has(fKey)) { imgC = studioLayerFilteredCache.get(fKey); }
+	else { const fc = applyColorFilterPipelineToCanvas(rawC, activeAdj, rawC.width, rawC.height, null);
+	if (studioLayerFilteredCache.size > 20) studioLayerFilteredCache.clear();
 	studioLayerFilteredCache.set(fKey, fc);
 	imgC = fc;
 	}
 	}
-	const w = l.w || 250;
-	const h = l.h || 250;
+	const w = l.w || 250; const h = l.h || 250;
 	if (imgC) { ctx.save();
-	if (l.clip === "circle") { ctx.beginPath();
-	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
-	ctx.clip();
-	} else if (l.clip === "rounded") { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, Math.min(w, h) * 0.14);
-	ctx.clip();
-	}
+	if (l.blendMode && l.blendMode !== "source-over") ctx.globalCompositeOperation = l.blendMode;
+	if (l.shadowEnabled) { ctx.shadowColor = "rgba(0,0,0,0.65)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; }
+	if (l.clip === "circle") { ctx.beginPath(); ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.clip(); }
+	else if (l.clip === "rounded") { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, Math.min(w, h) * 0.14); ctx.clip(); }
 	ctx.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1);
 	ctx.drawImage(imgC, -w / 2, -h / 2, w, h);
 	ctx.restore();
 	}
-	if (l.borderWidth > 0) { ctx.lineWidth = l.borderWidth;
-	ctx.strokeStyle = l.borderColor || "#facc15";
-	if (l.clip === "circle") { ctx.beginPath();
-	ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
-	} else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.clip === "rounded" ? Math.min(w, h) * 0.14 : 0);
-	}
+	if (l.borderWidth > 0) { ctx.lineWidth = l.borderWidth; ctx.strokeStyle = l.borderColor || "#facc15";
+	if (l.clip === "circle") { ctx.beginPath(); ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); }
+	else { drawRoundedStudioRect(ctx, -w / 2, -h / 2, w, h, l.clip === "rounded" ? Math.min(w, h) * 0.14 : 0); }
 	ctx.stroke();
 	}
 	} else if (l.type === "text") { const m = measureStudioTextBox(ctx, l);
-	l._lastW = m.boxW;
-	l._lastH = m.boxH;
-	if (l.boxEnabled) { ctx.fillStyle = l.boxColor || "#0a0f1c";
-	drawRoundedStudioRect(ctx, -m.boxW / 2, -m.boxH / 2, m.boxW, m.boxH, l.boxRadius ?? 16);
+	l._lastW = m.boxW; l._lastH = m.boxH;
+	if (l.boxEnabled) { const bx = -m.boxW / 2, by = -m.boxH / 2;
+	if (l.boxStyle === "grad" && l.boxColor2) { const bg = ctx.createLinearGradient(bx, by, bx + m.boxW, by + m.boxH); bg.addColorStop(0, l.boxColor || "#0a0f1c"); bg.addColorStop(1, l.boxColor2); ctx.fillStyle = bg; }
+	else ctx.fillStyle = l.boxColor || "#0a0f1c";
+	drawRoundedStudioRect(ctx, bx, by, m.boxW, m.boxH, l.boxRadius ?? 16);
 	ctx.fill();
+	if (l.boxStyle === "accent") { ctx.save(); drawRoundedStudioRect(ctx, bx, by, m.boxW, m.boxH, l.boxRadius ?? 16); ctx.clip(); ctx.fillStyle = l.boxColor2 || "#facc15"; ctx.fillRect(bx, by, 14, m.boxH); ctx.restore(); }
 	}
 	ctx.textBaseline = "middle";
-	ctx.textAlign = l.align || "center";
+	ctx.textAlign = m.sp ? "left" : (l.align || "center");
 	const txX = l.align === "left" ? -m.maxW / 2 : l.align === "right" ? m.maxW / 2 : 0;
 	const startY = -((m.lines.length - 1) * m.lh) / 2;
-	if (l.shadowBlur > 0) { ctx.shadowColor = l.shadowColor || "rgba(0,0,0,0.8)";
-	ctx.shadowBlur = l.shadowBlur;
-	ctx.shadowOffsetY = 3;
-	}
+	if (l.shadowBlur > 0) { ctx.shadowColor = l.shadowColor || "rgba(0,0,0,0.8)"; ctx.shadowBlur = l.shadowBlur; ctx.shadowOffsetY = 3; }
+	let fillStyleVal = l.color || "#ffffff";
+	if (l.gradEnabled && l.gradColor) { const tg = ctx.createLinearGradient(0, -m.boxH / 2, 0, m.boxH / 2); tg.addColorStop(0, l.color || "#ffffff"); tg.addColorStop(1, l.gradColor); fillStyleVal = tg; }
 	m.lines.forEach((ln, li) => { const yy = startY + li * m.lh;
-	if (l.strokeWidth > 0) { ctx.lineJoin = "round";
-	ctx.miterLimit = 2;
-	ctx.lineWidth = l.strokeWidth * 2;
-	ctx.strokeStyle = l.strokeColor || "#070a12";
-	ctx.strokeText(ln, txX, yy);
-	}
-	ctx.fillStyle = l.color || "#ffffff";
-	ctx.fillText(ln, txX, yy);
+	const drawStr = (fn) => {
+	if (!m.sp) { fn(ln, txX, yy); return; }
+	const lw = m.measureSpacedLine(ln);
+	let cx = l.align === "left" ? -m.maxW / 2 : l.align === "right" ? (m.maxW / 2 - lw) : (-lw / 2);
+	Array.from(ln).forEach((ch) => { fn(ch, cx, yy); cx += ctx.measureText(ch).width + m.sp; });
+	};
+	if (l.strokeWidth > 0) { ctx.lineJoin = "round"; ctx.miterLimit = 2; ctx.lineWidth = l.strokeWidth * 2; ctx.strokeStyle = l.strokeColor || "#070a12"; drawStr((s, xx, yv) => ctx.strokeText(s, xx, yv)); }
+	ctx.fillStyle = fillStyleVal; drawStr((s, xx, yv) => ctx.fillText(s, xx, yv));
 	});
 	}
 	ctx.restore();
 	});
 }
 function renderStudioExportCanvas(forPreview = false) { const st = studioState;
-	const cw = st.canvasW;
-	const ch = st.canvasH;
+	const cw = st.canvasW; const ch = st.canvasH;
 	const out = makeStudioBlankCanvas(cw, ch);
 	const ctx = out.getContext("2d");
-	ctx.imageSmoothingEnabled = true;
-	ctx.imageSmoothingQuality = "high";
+	ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
 	if (forPreview && st.mode === "png" && st.showUnderlay && studioUnderlayCache.img) { const uImg = studioUnderlayCache.img;
-	const uw = uImg.naturalWidth || uImg.width || cw;
-	const uh = uImg.naturalHeight || uImg.height || ch;
+	const uw = uImg.naturalWidth || uImg.width || cw; const uh = uImg.naturalHeight || uImg.height || ch;
 	const sc = Math.max(cw / uw, ch / uh);
-	ctx.save();
-	ctx.globalAlpha = 0.85;
-	ctx.drawImage(uImg, (cw - uw * sc) / 2, (ch - uh * sc) / 2, uw * sc, uh * sc);
-	ctx.restore();
+	ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(uImg, (cw - uw * sc) / 2, (ch - uh * sc) / 2, uw * sc, uh * sc); ctx.restore();
 	}
 	if (forPreview && studioCompareHold && st.mode === "png" && st.baseOrigRasterId) { const origC = studioRasterCache.get(st.baseOrigRasterId);
 	if (origC) { const sc = Math.min(cw / origC.width, ch / origC.height);
-	const dw = origC.width * sc;
-	const dh = origC.height * sc;
+	const dw = origC.width * sc; const dh = origC.height * sc;
 	ctx.drawImage(origC, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
 	return out;
 	}
@@ -9239,85 +10023,62 @@ function renderStudioExportCanvas(forPreview = false) { const st = studioState;
 	const baseC = buildBaseFilteredCanvas(forPreview && studioCompareHold);
 	ctx.drawImage(baseC, 0, 0);
 	if (!(forPreview && studioCompareHold)) { drawStudioLayersToCtx(ctx, st);
-	const paintC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
+	const paintC = (st.paintVisible !== false && st.paintRasterId) ? studioRasterCache.get(st.paintRasterId) : null;
 	if (paintC) ctx.drawImage(paintC, 0, 0, cw, ch);
+	if (forPreview && studioPointerDrag && studioPointerDrag.kind === "linePreview") { const d = studioPointerDrag;
+	ctx.save(); ctx.strokeStyle = st.brush.color || "#22d3ee"; ctx.lineWidth = Math.max(2, st.brush.size); ctx.lineCap = "round"; ctx.globalAlpha = st.brush.opacity ?? 1;
+	ctx.beginPath(); ctx.moveTo(d.startPt.x, d.startPt.y); ctx.lineTo(d.curPt.x, d.curPt.y); ctx.stroke(); ctx.restore();
+	}
 	}
 	return out;
 }
 function renderStudioCanvas() { const canvas = document.getElementById("studio-editor-canvas");
 	if (!canvas || !studioState) return;
 	const st = studioState;
-	if (canvas.width !== st.canvasW || canvas.height !== st.canvasH) { canvas.width = st.canvasW;
-	canvas.height = st.canvasH;
-	}
+	if (canvas.width !== st.canvasW || canvas.height !== st.canvasH) { canvas.width = st.canvasW; canvas.height = st.canvasH; }
 	const ctx = canvas.getContext("2d");
 	ctx.clearRect(0, 0, st.canvasW, st.canvasH);
-	const frameCanvas = renderStudioExportCanvas(true);
-	ctx.drawImage(frameCanvas, 0, 0);
+	ctx.drawImage(renderStudioExportCanvas(true), 0, 0);
 	if (st.showGrid) { ctx.save();
-	ctx.strokeStyle = "rgba(34,211,238,0.35)";
-	ctx.lineWidth = 2;
-	ctx.setLineDash([8, 8]);
-	[st.canvasW / 3, (st.canvasW * 2) / 3, st.canvasW / 2].forEach((gx) => { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, st.canvasH); ctx.stroke();
-	});
-	[st.canvasH / 3, (st.canvasH * 2) / 3, st.canvasH / 2].forEach((gy) => { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(st.canvasW, gy); ctx.stroke();
-	});
+	ctx.strokeStyle = "rgba(34,211,238,0.35)"; ctx.lineWidth = 2; ctx.setLineDash([8, 8]);
+	[st.canvasW / 3, (st.canvasW * 2) / 3, st.canvasW / 2].forEach((gx) => { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, st.canvasH); ctx.stroke(); });
+	[st.canvasH / 3, (st.canvasH * 2) / 3, st.canvasH / 2].forEach((gy) => { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(st.canvasW, gy); ctx.stroke(); });
 	ctx.restore();
 	}
-	// Snap guides while dragging
-	if (studioPointerDrag && studioPointerDrag.snapX) { ctx.save();
-	ctx.strokeStyle = "#facc15";
-	ctx.lineWidth = 2;
-	ctx.beginPath(); ctx.moveTo(st.canvasW / 2, 0); ctx.lineTo(st.canvasW / 2, st.canvasH); ctx.stroke();
-	ctx.restore();
-	}
-	if (studioPointerDrag && studioPointerDrag.snapY) { ctx.save();
-	ctx.strokeStyle = "#facc15";
-	ctx.lineWidth = 2;
-	ctx.beginPath(); ctx.moveTo(0, st.canvasH / 2); ctx.lineTo(st.canvasW, st.canvasH / 2); ctx.stroke();
-	ctx.restore();
-	}
-	// Selection bounding box + device-scaled corner & rotation handles
+	if (studioPointerDrag && studioPointerDrag.snapX) { ctx.save(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(st.canvasW / 2, 0); ctx.lineTo(st.canvasW / 2, st.canvasH); ctx.stroke(); ctx.restore(); }
+	if (studioPointerDrag && studioPointerDrag.snapY) { ctx.save(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, st.canvasH / 2); ctx.lineTo(st.canvasW, st.canvasH / 2); ctx.stroke(); ctx.restore(); }
 	const dispRect = canvas.getBoundingClientRect();
 	const pxScale = st.canvasW / Math.max(120, dispRect.width || st.canvasW);
 	const hHalf = Math.max(10, Math.round(7 * pxScale));
 	const rotOff = Math.max(36, Math.round(28 * pxScale));
 	const sel = getSelectedStudioLayer();
 	if (sel && !st.cropState && st.pointerMode === "select") { const b = getStudioLayerBounds(ctx, sel);
-	const hw = b.w / 2;
-	const hh = b.h / 2;
+	const hw = b.w / 2; const hh = b.h / 2;
 	ctx.save();
-	ctx.translate(sel.x, sel.y);
-	ctx.rotate(((sel.rot || 0) * Math.PI) / 180);
-	ctx.strokeStyle = "#22d3ee";
+	ctx.translate(sel.x, sel.y); ctx.rotate(((sel.rot || 0) * Math.PI) / 180);
+	ctx.strokeStyle = sel.locked ? "#f59e0b" : "#22d3ee";
 	ctx.lineWidth = Math.max(3, Math.round(2 * pxScale));
+	if (sel.locked) ctx.setLineDash([10, 6]);
 	ctx.strokeRect(-hw, -hh, b.w, b.h);
-	// Rotation stem & knob
+	if (!sel.locked) { ctx.setLineDash([]);
 	ctx.beginPath(); ctx.moveTo(0, -hh); ctx.lineTo(0, -hh - rotOff); ctx.stroke();
-	ctx.fillStyle = "#facc15";
-	ctx.beginPath(); ctx.arc(0, -hh - rotOff, Math.max(12, hHalf + 2), 0, Math.PI * 2); ctx.fill();
+	ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(0, -hh - rotOff, Math.max(12, hHalf + 2), 0, Math.PI * 2); ctx.fill();
 	ctx.strokeStyle = "#070a12"; ctx.lineWidth = 2; ctx.stroke();
-	// Corner resize handles
-	[[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]].forEach(([cx, cy]) => { ctx.fillStyle = "#22d3ee";
-	ctx.fillRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2);
-	ctx.strokeRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2);
-	});
+	[[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]].forEach(([cx, cy]) => { ctx.fillStyle = "#22d3ee"; ctx.fillRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2); ctx.strokeRect(cx - hHalf, cy - hHalf, hHalf * 2, hHalf * 2); });
+	}
 	ctx.restore();
 	}
-	// Crop overlay box
 	if (st.cropState) { const cr = st.cropState;
 	ctx.save();
 	ctx.fillStyle = "rgba(0,0,0,0.62)";
-	ctx.fillRect(0, 0, st.canvasW, cr.y);
-	ctx.fillRect(0, cr.y + cr.h, st.canvasW, st.canvasH - (cr.y + cr.h));
-	ctx.fillRect(0, cr.y, cr.x, cr.h);
-	ctx.fillRect(cr.x + cr.w, cr.y, st.canvasW - (cr.x + cr.w), cr.h);
-	ctx.strokeStyle = "#facc15";
-	ctx.lineWidth = 4;
+	ctx.fillRect(0, 0, st.canvasW, cr.y); ctx.fillRect(0, cr.y + cr.h, st.canvasW, st.canvasH - (cr.y + cr.h));
+	ctx.fillRect(0, cr.y, cr.x, cr.h); ctx.fillRect(cr.x + cr.w, cr.y, st.canvasW - (cr.x + cr.w), cr.h);
+	ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5;
+	[1 / 3, 2 / 3].forEach((f) => { ctx.beginPath(); ctx.moveTo(cr.x + cr.w * f, cr.y); ctx.lineTo(cr.x + cr.w * f, cr.y + cr.h); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cr.x, cr.y + cr.h * f); ctx.lineTo(cr.x + cr.w, cr.y + cr.h * f); ctx.stroke(); });
+	ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4;
+	if (st.cropShape === "circle") { ctx.beginPath(); ctx.ellipse(cr.x + cr.w / 2, cr.y + cr.h / 2, cr.w / 2, cr.h / 2, 0, 0, Math.PI * 2); ctx.stroke(); }
 	ctx.strokeRect(cr.x, cr.y, cr.w, cr.h);
-	[[cr.x, cr.y], [cr.x + cr.w, cr.y], [cr.x, cr.y + cr.h], [cr.x + cr.w, cr.y + cr.h]].forEach(([hx, hy]) => { ctx.fillStyle = "#facc15";
-	ctx.fillRect(hx - 12, hy - 12, 24, 24);
-	});
+	[[cr.x, cr.y], [cr.x + cr.w, cr.y], [cr.x, cr.y + cr.h], [cr.x + cr.w, cr.y + cr.h], [cr.x + cr.w / 2, cr.y], [cr.x + cr.w / 2, cr.y + cr.h], [cr.x, cr.y + cr.h / 2], [cr.x + cr.w, cr.y + cr.h / 2]].forEach(([hx, hy]) => { ctx.fillStyle = "#facc15"; ctx.fillRect(hx - 12, hy - 12, 24, 24); });
 	ctx.restore();
 	}
 }
@@ -9326,24 +10087,34 @@ function getStudioCanvasPt(ev) { const c = document.getElementById("studio-edito
 	return { x: ((ev.clientX - r.left) / Math.max(1, r.width)) * studioState.canvasW, y: ((ev.clientY - r.top) / Math.max(1, r.height)) * studioState.canvasH, };
 }
 function worldToLayerLocal(px, py, l) { const rad = (-((l.rot || 0) * Math.PI)) / 180;
-	const dx = px - l.x;
-	const dy = py - l.y;
-	const cos = Math.cos(rad);
-	const sin = Math.sin(rad);
+	const dx = px - l.x; const dy = py - l.y;
+	const cos = Math.cos(rad); const sin = Math.sin(rad);
 	return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
 }
-function stampStudioBrushDot(ctx, x, y, eraseMode) { const br = studioState.brush;
+function getStudioAlignedBaseOrigCanvas() { const st = studioState;
+	if (!st) return null;
+	if (st.baseRestoreRasterId && studioRasterCache.has(st.baseRestoreRasterId)) return studioRasterCache.get(st.baseRestoreRasterId);
+	const origSrc = studioRasterCache.get(st.baseOrigRasterId);
+	if (!origSrc) return null;
+	const cw = st.canvasW; const ch = st.canvasH;
+	const swapDims = st.rot90 === 90 || st.rot90 === 270;
+	const rw = swapDims ? ch : cw; const rh = swapDims ? cw : ch;
+	const scFac = (st.baseScale || 100) / 100;
+	const scale = (st.baseFit === "contain" ? Math.min(rw / origSrc.width, rh / origSrc.height) : Math.max(rw / origSrc.width, rh / origSrc.height)) * scFac;
+	const aligned = applyColorFilterPipelineToCanvas(origSrc, makeDefaultStudioAdj(), cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw: origSrc.width * scale, dh: origSrc.height * scale });
+	st.baseRestoreRasterId = registerStudioRaster(aligned, 2400);
+	return aligned;
+}
+function stampStudioBrushDot(ctx, x, y, mode, origSrcCanvas = null) { const br = studioState.brush;
 	const r = Math.max(2, br.size);
 	ctx.save();
-	ctx.globalCompositeOperation = eraseMode ? "destination-out" : "source-over";
+	if (mode === "restore" && origSrcCanvas) { ctx.beginPath(); ctx.arc(x, y, r / 2, 0, Math.PI * 2); ctx.clip(); ctx.globalAlpha = br.opacity ?? 1; ctx.drawImage(origSrcCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); return; }
+	ctx.globalCompositeOperation = mode === "erase" ? "destination-out" : "source-over";
 	ctx.globalAlpha = br.opacity ?? 1;
-	ctx.fillStyle = eraseMode ? "#000000" : br.color || "#22d3ee";
-	if (br.soft > 0) { ctx.shadowColor = ctx.fillStyle;
-	ctx.shadowBlur = Math.round((br.soft / 100) * r * 0.7);
-	}
-	ctx.beginPath();
-	ctx.arc(x, y, r / 2, 0, Math.PI * 2);
-	ctx.fill();
+	ctx.fillStyle = mode === "erase" ? "#000000" : (br.color || "#22d3ee");
+	if (mode === "glow") { ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = Math.max(12, Math.round(r * 0.95)); }
+	else if (br.soft > 0) { ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = Math.round((br.soft / 100) * r * 0.7); }
+	ctx.beginPath(); ctx.arc(x, y, r / 2, 0, Math.PI * 2); ctx.fill();
 	ctx.restore();
 }
 function wireStudioCanvasPointer() { if (studioPointerWired) return;
@@ -9363,58 +10134,61 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	const st = studioState;
 	if (st.eyedropperActive) { const ctx = renderStudioExportCanvas(false).getContext("2d", { willReadFrequently: true });
 	const px = ctx.getImageData(Math.min(st.canvasW - 1, Math.max(0, Math.round(pt.x))), Math.min(st.canvasH - 1, Math.max(0, Math.round(pt.y))), 1, 1).data;
-	const toHex = (n) => n.toString(16).padStart(2, "0");
-	const hex = `#${toHex(px[0])}${toHex(px[1])}${toHex(px[2])}`;
+	const hex = rgbToHexStr(px[0], px[1], px[2]);
 	setStudioBgRemoveColor(hex);
 	st.eyedropperActive = false;
 	document.getElementById("se-eyedrop-btn")?.classList.remove("bg-cyan-500");
-	showToast(`Picked background color ${hex}. Click "Remove BG" now!`, "info");
+	showToast(`Picked color ${hex}. Click "Remove BG"!`, "info");
 	return;
 	}
 	if (st.cropState) { const cr = st.cropState;
-	const corners = [["tl", cr.x, cr.y], ["tr", cr.x + cr.w, cr.y], ["bl", cr.x, cr.y + cr.h], ["br", cr.x + cr.w, cr.y + cr.h],];
-	const hitCorner = corners.find(([, hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) < 34);
-	if (hitCorner) {
-	studioPointerDrag = { kind: `crop_${hitCorner[0]}`, startPt: pt, origCrop: { ...cr } };
+	const handles = [["tl", cr.x, cr.y], ["tr", cr.x + cr.w, cr.y], ["bl", cr.x, cr.y + cr.h], ["br", cr.x + cr.w, cr.y + cr.h], ["tm", cr.x + cr.w / 2, cr.y], ["bm", cr.x + cr.w / 2, cr.y + cr.h], ["ml", cr.x, cr.y + cr.h / 2], ["mr", cr.x + cr.w, cr.y + cr.h / 2]];
+	const hitH = handles.find(([, hx, hy]) => Math.hypot(pt.x - hx, pt.y - hy) < 36);
+	if (hitH) { studioPointerDrag = { kind: `crop_${hitH[0]}`, startPt: pt, origCrop: { ...cr } }; return; }
+	if (pt.x >= cr.x && pt.x <= cr.x + cr.w && pt.y >= cr.y && pt.y <= cr.y + cr.h) { studioPointerDrag = { kind: "crop_move", startPt: pt, origCrop: { ...cr } }; }
 	return;
 	}
-	if (pt.x >= cr.x && pt.x <= cr.x + cr.w && pt.y >= cr.y && pt.y <= cr.y + cr.h) { studioPointerDrag = { kind: "crop_move", startPt: pt, origCrop: { ...cr } };
-	}
-	return;
-	}
-	if (st.pointerMode === "draw") { const prevC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
-	const paintC = prevC ? cloneStudioCanvas(prevC) : makeStudioBlankCanvas(st.canvasW, st.canvasH);
-	const rid = registerStudioRaster(paintC, 2400);
-	st.paintRasterId = rid;
-	stampStudioBrushDot(paintC.getContext("2d"), pt.x, pt.y, false);
-	studioPointerDrag = { kind: "paint", lastPt: pt, targetCanvas: paintC };
+	if (st.pointerMode === "line") { if (st.paintLocked) { guardStudioTargetUnlocked(); return; }
+	studioPointerDrag = { kind: "linePreview", startPt: pt, curPt: pt };
 	renderStudioCanvas();
 	return;
 	}
-	if (st.pointerMode === "erase") { const sel = getSelectedStudioLayer();
-	if (sel && sel.type === "image" && sel.rasterId) { const imgC = cloneStudioCanvas(studioRasterCache.get(sel.rasterId));
+	if (st.pointerMode === "draw" || st.pointerMode === "glow") { if (st.paintLocked) { guardStudioTargetUnlocked(); return; }
+	const prevC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
+	const paintC = prevC ? cloneStudioCanvas(prevC) : makeStudioBlankCanvas(st.canvasW, st.canvasH);
+	st.paintRasterId = registerStudioRaster(paintC, 2400);
+	stampStudioBrushDot(paintC.getContext("2d"), pt.x, pt.y, st.pointerMode);
+	studioPointerDrag = { kind: "paint", brushMode: st.pointerMode, lastPt: pt, midPt: pt, targetCanvas: paintC };
+	scheduleStudioRender();
+	return;
+	}
+	if (st.pointerMode === "erase" || st.pointerMode === "restore") { const sel = getSelectedStudioLayer();
+	const isRestore = st.pointerMode === "restore";
+	if (sel && sel.type === "image" && sel.rasterId) { if (sel.locked) { guardStudioTargetUnlocked(); return; }
+	const imgC = cloneStudioCanvas(studioRasterCache.get(sel.rasterId));
 	if (!sel.origRasterId) sel.origRasterId = sel.rasterId;
+	const origC = isRestore ? studioRasterCache.get(sel.origRasterId) : null;
 	sel.rasterId = registerStudioRaster(imgC, 2400);
 	const loc = worldToLayerLocal(pt.x, pt.y, sel);
 	const lx = ((loc.x + sel.w / 2) / sel.w) * imgC.width;
 	const ly = ((loc.y + sel.h / 2) / sel.h) * imgC.height;
-	stampStudioBrushDot(imgC.getContext("2d"), lx, ly, true);
-	studioPointerDrag = { kind: "eraseLayer", lastPt: pt, targetCanvas: imgC, layer: sel };
-	renderStudioCanvas();
+	stampStudioBrushDot(imgC.getContext("2d"), lx, ly, st.pointerMode, origC);
+	studioPointerDrag = { kind: "eraseLayer", brushMode: st.pointerMode, lastPt: pt, targetCanvas: imgC, layer: sel, origCanvas: origC };
+	scheduleStudioRender();
 	return;
 	}
-	if (st.baseRasterId) { const fullC = cloneStudioCanvas(buildBaseFilteredCanvas(false));
+	if (st.baseRasterId) { if (st.baseLocked) { guardStudioTargetUnlocked(); return; }
+	const fullC = cloneStudioCanvas(buildBaseFilteredCanvas(false));
+	const origC = isRestore ? getStudioAlignedBaseOrigCanvas() : null;
 	st.baseRasterId = registerStudioRaster(fullC, 2400);
-	st.rot90 = 0; st.angle = 0; st.flipH = false; st.flipV = false;
-	st.bgMode = "transparent";
-	studioBaseFilteredCache.key = "";
-	stampStudioBrushDot(fullC.getContext("2d"), pt.x, pt.y, true);
-	studioPointerDrag = { kind: "eraseBase", lastPt: pt, targetCanvas: fullC };
-	renderStudioCanvas();
+	st.rot90 = 0; st.angle = 0; st.flipH = false; st.flipV = false; st.baseScale = 100;
+	st.bgMode = "transparent"; studioBaseFilteredCache.key = "";
+	stampStudioBrushDot(fullC.getContext("2d"), pt.x, pt.y, st.pointerMode, origC);
+	studioPointerDrag = { kind: "eraseBase", brushMode: st.pointerMode, lastPt: pt, targetCanvas: fullC, origCanvas: origC };
+	scheduleStudioRender();
 	return;
 	}
 	}
-	// Check selected layer handles first with device-adaptive touch tolerance
 	const ctx = canvas.getContext("2d");
 	const pxScale = st.canvasW / Math.max(120, canvas.getBoundingClientRect().width || st.canvasW);
 	const hitTol = Math.max(28, Math.round(22 * pxScale));
@@ -9422,100 +10196,104 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	const sel = getSelectedStudioLayer();
 	if (sel && !sel.locked) { const b = getStudioLayerBounds(ctx, sel);
 	const loc = worldToLayerLocal(pt.x, pt.y, sel);
-	if (Math.hypot(loc.x, loc.y - (-b.h / 2 - rotOff)) < hitTol) { studioPointerDrag = { kind: "rotate", layer: sel };
-	return;
-	}
+	if (Math.hypot(loc.x, loc.y - (-b.h / 2 - rotOff)) < hitTol) { studioPointerDrag = { kind: "rotate", layer: sel }; return; }
 	const corners = [[-b.w / 2, -b.h / 2], [b.w / 2, -b.h / 2], [-b.w / 2, b.h / 2], [b.w / 2, b.h / 2]];
-	if (corners.some(([hx, hy]) => Math.hypot(loc.x - hx, loc.y - hy) < hitTol)) { studioPointerDrag = { kind: "scale", layer: sel, startDist: Math.max(12, Math.hypot(pt.x - sel.x, pt.y - sel.y)), origSize: sel.size || 56, origW: sel.w || 200, origH: sel.h || 200, };
-	return;
+	if (corners.some(([hx, hy]) => Math.hypot(loc.x - hx, loc.y - hy) < hitTol)) { studioPointerDrag = { kind: "scale", layer: sel, startDist: Math.max(12, Math.hypot(pt.x - sel.x, pt.y - sel.y)), origSize: sel.size || 56, origW: sel.w || 200, origH: sel.h || 200, }; return; }
 	}
-	}
-	// Hit-test layers top to bottom
 	for (let i = st.layers.length - 1; i >= 0; i--) { const l = st.layers[i];
 	if (!l.visible) continue;
 	const b = getStudioLayerBounds(ctx, l);
 	const loc = worldToLayerLocal(pt.x, pt.y, l);
 	if (Math.abs(loc.x) <= b.w / 2 + 12 && Math.abs(loc.y) <= b.h / 2 + 12) { st.selectedLayerId = l.id;
+	st.targetRef = l.id;
 	syncStudioControlsFromState();
-	if (!l.locked) { studioPointerDrag = { kind: "move", layer: l, startPt: pt, origX: l.x, origY: l.y, moved: false };
-	}
+	if (!l.locked) { studioPointerDrag = { kind: "move", layer: l, startPt: pt, origX: l.x, origY: l.y, moved: false }; }
+	else showToast(`"${l.name}" is locked — tap Unlock icon to move.`, "info");
 	renderStudioCanvas();
 	return;
 	}
 	}
 	st.selectedLayerId = null;
+	st.targetRef = "__BASE__";
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 	});
 	canvas.addEventListener("pointermove", (ev) => { if (!studioState || !studioPointerDrag) return;
 	const pt = getStudioCanvasPt(ev);
-	const st = studioState;
-	const d = studioPointerDrag;
-	if (d.kind === "paint" || d.kind === "eraseBase") { const steps = Math.max(1, Math.ceil(Math.hypot(pt.x - d.lastPt.x, pt.y - d.lastPt.y) / 4));
+	const st = studioState; const d = studioPointerDrag;
+	if (d.kind === "linePreview") { d.curPt = pt; scheduleStudioRender(); return; }
+	if (d.kind === "paint" || d.kind === "eraseBase") { const dist = Math.hypot(pt.x - d.lastPt.x, pt.y - d.lastPt.y);
+	const steps = Math.max(1, Math.ceil(dist / 3));
 	const tCtx = d.targetCanvas.getContext("2d");
-	for (let s = 1; s <= steps; s++) { const ix = d.lastPt.x + ((pt.x - d.lastPt.x) * s) / steps;
-	const iy = d.lastPt.y + ((pt.y - d.lastPt.y) * s) / steps;
-	stampStudioBrushDot(tCtx, ix, iy, d.kind === "eraseBase");
-	}
+	for (let s = 1; s <= steps; s++) { const ix = d.lastPt.x + ((pt.x - d.lastPt.x) * s) / steps; const iy = d.lastPt.y + ((pt.y - d.lastPt.y) * s) / steps; stampStudioBrushDot(tCtx, ix, iy, d.brushMode, d.origCanvas); }
 	d.lastPt = pt;
 	studioBaseFilteredCache.key = "";
-	renderStudioCanvas();
+	scheduleStudioRender();
 	return;
 	}
-	if (d.kind === "eraseLayer") { const loc = worldToLayerLocal(pt.x, pt.y, d.layer);
+	if (d.kind === "eraseLayer") { const dist = Math.hypot(pt.x - (d.lastPt?.x ?? pt.x), pt.y - (d.lastPt?.y ?? pt.y));
+	const steps = Math.max(1, Math.ceil(dist / 3));
+	const sx = d.lastPt?.x ?? pt.x; const sy = d.lastPt?.y ?? pt.y;
+	const eCtx = d.targetCanvas.getContext("2d");
+	for (let s = 1; s <= steps; s++) { const ix = sx + ((pt.x - sx) * s) / steps; const iy = sy + ((pt.y - sy) * s) / steps;
+	const loc = worldToLayerLocal(ix, iy, d.layer);
 	const lx = ((loc.x + d.layer.w / 2) / d.layer.w) * d.targetCanvas.width;
 	const ly = ((loc.y + d.layer.h / 2) / d.layer.h) * d.targetCanvas.height;
-	stampStudioBrushDot(d.targetCanvas.getContext("2d"), lx, ly, true);
-	renderStudioCanvas();
+	stampStudioBrushDot(eCtx, lx, ly, d.brushMode, d.origCanvas);
+	}
+	d.lastPt = pt;
+	studioLayerFilteredCache.clear();
+	scheduleStudioRender();
 	return;
 	}
 	if (d.kind === "crop_move") { const cr = st.cropState;
 	cr.x = Math.min(st.canvasW - cr.w, Math.max(0, Math.round(d.origCrop.x + (pt.x - d.startPt.x))));
 	cr.y = Math.min(st.canvasH - cr.h, Math.max(0, Math.round(d.origCrop.y + (pt.y - d.startPt.y))));
-	renderStudioCanvas();
-	return;
+	syncStudioCropDimsLabel(); scheduleStudioRender(); return;
 	}
-	if (d.kind.startsWith("crop_")) { const cr = st.cropState;
-	const o = d.origCrop;
+	if (d.kind.startsWith("crop_")) { const cr = st.cropState; const o = d.origCrop;
 	let nx = o.x; let ny = o.y; let nw = o.w; let nh = o.h;
-	if (d.kind.endsWith("br")) { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); }
-	else if (d.kind.endsWith("tl")) { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); nx = o.x + o.w - nw; ny = o.y + o.h - nh; }
-	else if (d.kind.endsWith("tr")) { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); ny = o.y + o.h - nh; }
-	else if (d.kind.endsWith("bl")) { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); nx = o.x + o.w - nw; }
+	if (d.kind === "crop_br") { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); }
+	else if (d.kind === "crop_tl") { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); nx = o.x + o.w - nw; ny = o.y + o.h - nh; }
+	else if (d.kind === "crop_tr") { nw = Math.max(60, Math.round(pt.x - o.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(o.y + o.h - pt.y)); ny = o.y + o.h - nh; }
+	else if (d.kind === "crop_bl") { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); nh = cr.ratio ? Math.round(nw / cr.ratio) : Math.max(60, Math.round(pt.y - o.y)); nx = o.x + o.w - nw; }
+	else if (d.kind === "crop_tm") { nh = Math.max(60, Math.round(o.y + o.h - pt.y)); if (cr.ratio) nw = Math.round(nh * cr.ratio); ny = o.y + o.h - nh; }
+	else if (d.kind === "crop_bm") { nh = Math.max(60, Math.round(pt.y - o.y)); if (cr.ratio) nw = Math.round(nh * cr.ratio); }
+	else if (d.kind === "crop_ml") { nw = Math.max(60, Math.round(o.x + o.w - pt.x)); if (cr.ratio) nh = Math.round(nw / cr.ratio); nx = o.x + o.w - nw; }
+	else if (d.kind === "crop_mr") { nw = Math.max(60, Math.round(pt.x - o.x)); if (cr.ratio) nh = Math.round(nw / cr.ratio); }
 	cr.x = Math.max(0, nx); cr.y = Math.max(0, ny);
 	cr.w = Math.min(st.canvasW - cr.x, nw); cr.h = Math.min(st.canvasH - cr.y, nh);
-	renderStudioCanvas();
-	return;
+	syncStudioCropDimsLabel(); scheduleStudioRender(); return;
 	}
-	if (d.kind === "move") { let nx = d.origX + (pt.x - d.startPt.x);
-	let ny = d.origY + (pt.y - d.startPt.y);
-	d.snapX = Math.abs(nx - st.canvasW / 2) < 12;
-	d.snapY = Math.abs(ny - st.canvasH / 2) < 12;
-	if (d.snapX) nx = st.canvasW / 2;
-	if (d.snapY) ny = st.canvasH / 2;
-	d.layer.x = Math.round(nx);
-	d.layer.y = Math.round(ny);
-	d.moved = true;
-	renderStudioCanvas();
+	if (d.kind === "move") { let nx = d.origX + (pt.x - d.startPt.x); let ny = d.origY + (pt.y - d.startPt.y);
+	d.snapX = Math.abs(nx - st.canvasW / 2) < 12; d.snapY = Math.abs(ny - st.canvasH / 2) < 12;
+	if (d.snapX) nx = st.canvasW / 2; if (d.snapY) ny = st.canvasH / 2;
+	d.layer.x = Math.round(nx); d.layer.y = Math.round(ny); d.moved = true;
+	scheduleStudioRender();
 	} else if (d.kind === "scale") { const dist = Math.max(12, Math.hypot(pt.x - d.layer.x, pt.y - d.layer.y));
 	const fac = dist / d.startDist;
-	if (d.layer.type === "text") { d.layer.size = Math.min(200, Math.max(16, Math.round(d.origSize * fac)));
-	} else { d.layer.w = Math.max(30, Math.round(d.origW * fac));
-	d.layer.h = Math.max(30, Math.round(d.origH * fac));
-	}
-	d.moved = true;
-	renderStudioCanvas();
+	if (d.layer.type === "text") d.layer.size = Math.min(220, Math.max(14, Math.round(d.origSize * fac)));
+	else { d.layer.w = Math.max(30, Math.round(d.origW * fac)); d.layer.h = Math.max(30, Math.round(d.origH * fac)); }
+	d.moved = true; scheduleStudioRender();
 	} else if (d.kind === "rotate") { const ang = (Math.atan2(pt.y - d.layer.y, pt.x - d.layer.x) * 180) / Math.PI + 90;
-	const snap = Math.round(ang / 1) * 1;
+	const snap = Math.round(ang);
 	d.layer.rot = Math.abs(snap % 90) < 4 ? Math.round(snap / 90) * 90 : snap;
-	d.moved = true;
-	renderStudioCanvas();
+	d.moved = true; scheduleStudioRender();
 	}
 	});
 	const endDrag = () => { if (!studioPointerDrag) return;
-	const d = studioPointerDrag;
-	studioPointerDrag = null;
-	if (d.moved || d.kind === "paint" || d.kind === "eraseBase" || d.kind === "eraseLayer") { commitStudioHistory(d.kind);
+	const d = studioPointerDrag; studioPointerDrag = null;
+	if (d.kind === "linePreview") { const st = studioState;
+	const prevC = st.paintRasterId ? studioRasterCache.get(st.paintRasterId) : null;
+	const paintC = prevC ? cloneStudioCanvas(prevC) : makeStudioBlankCanvas(st.canvasW, st.canvasH);
+	const lCtx = paintC.getContext("2d");
+	lCtx.save(); lCtx.strokeStyle = st.brush.color || "#22d3ee"; lCtx.lineWidth = Math.max(2, st.brush.size); lCtx.lineCap = "round"; lCtx.globalAlpha = st.brush.opacity ?? 1;
+	lCtx.beginPath(); lCtx.moveTo(d.startPt.x, d.startPt.y); lCtx.lineTo(d.curPt.x, d.curPt.y); lCtx.stroke(); lCtx.restore();
+	st.paintRasterId = registerStudioRaster(paintC, 2400);
+	commitStudioHistory("Line"); syncStudioControlsFromState(); renderStudioCanvas();
+	return;
+	}
+	if (d.moved || d.kind === "paint" || d.kind === "eraseBase" || d.kind === "eraseLayer") { commitStudioHistory(d.kind === "move" ? "Move" : d.kind === "scale" ? "Resize" : d.kind === "rotate" ? "Rotate" : "Brush");
 	syncStudioControlsFromState();
 	}
 	renderStudioCanvas();
@@ -9523,40 +10301,44 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	canvas.addEventListener("pointerup", endDrag);
 	canvas.addEventListener("pointercancel", endDrag);
 	canvas.addEventListener("dblclick", () => { const sel = getSelectedStudioLayer();
-	if (sel && sel.type === "text") { switchStudioTab("text");
-	document.getElementById("se-text-content")?.focus();
-	}
+	if (sel && sel.type === "text") { switchStudioTab("text"); document.getElementById("se-text-content")?.focus(); }
 	});
 }
-async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES) { const fullCanvas = renderStudioExportCanvas(false);
-	let blob = await canvasToBlobAsync(fullCanvas, "image/png");
-	let curCanvas = fullCanvas;
+async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES, format = "png") {
+	if (typeof maxBytes === "string") { format = maxBytes; maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES; }
+	const fullCanvas = renderStudioExportCanvas(false);
+	const isJpg = format === "jpg";
+	let exportCanvas = fullCanvas;
+	if (isJpg) { exportCanvas = makeStudioBlankCanvas(fullCanvas.width, fullCanvas.height); const eCtx = exportCanvas.getContext("2d"); eCtx.fillStyle = "#ffffff"; eCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height); eCtx.drawImage(fullCanvas, 0, 0); }
+	const mime = isJpg ? "image/jpeg" : "image/png";
+	let blob = isJpg ? await canvasToBlobAsync(exportCanvas, mime, 0.94) : await canvasToBlobAsync(exportCanvas, mime);
+	let curCanvas = exportCanvas;
 	const safeLimit = maxBytes - 2048;
 	for (let i = 0; i < 4 && blob.size > safeLimit; i++) { const ratio = Math.min(0.86, Math.sqrt((safeLimit * 0.86) / blob.size));
 	const nw = Math.max(540, Math.floor((curCanvas.width * ratio) / 8) * 8);
 	const nh = Math.max(540, Math.round((curCanvas.height * nw) / curCanvas.width));
 	const scaled = makeStudioBlankCanvas(nw, nh);
 	const sCtx = scaled.getContext("2d");
-	sCtx.imageSmoothingEnabled = true;
-	sCtx.imageSmoothingQuality = "high";
-	sCtx.drawImage(fullCanvas, 0, 0, nw, nh);
+	sCtx.imageSmoothingEnabled = true; sCtx.imageSmoothingQuality = "high";
+	sCtx.drawImage(exportCanvas, 0, 0, nw, nh);
 	curCanvas = scaled;
-	blob = await canvasToBlobAsync(scaled, "image/png");
+	blob = isJpg ? await canvasToBlobAsync(scaled, mime, 0.9) : await canvasToBlobAsync(scaled, mime);
 	}
 	return blob;
 }
-async function downloadStudioCanvasPng() { if (!canUseAdminStudioEditor() || !studioState) return;
-	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES);
+async function downloadStudioCanvasPng(format = "png") { if (!canUseAdminStudioEditor() || !studioState) return;
+	const fmt = format === "jpg" ? "jpg" : "png";
+	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES, fmt);
 	const base = studioState.mode === "png" ? `OSCA_PNG_${studioState.slotKey}` : "OSCA_Edited_Poster";
-	const fname = ensureUniqueDownloadFilename(`${base}_${studioState.targetDate}`, "png");
+	const fname = ensureUniqueDownloadFilename(`${base}_${studioState.targetDate}`, fmt);
 	triggerBlobDownload(blob, fname);
-	showToast(`Downloaded ${(blob.size / (1024 * 1024)).toFixed(2)} MB PNG (${fname})`, "success");
+	showToast(`Downloaded ${(blob.size / (1024 * 1024)).toFixed(2)} MB ${fmt.toUpperCase()} (${fname})`, "success");
 	} catch (err) { console.error(err);
-	showToast("Failed to export Studio PNG.", "error");
+	showToast("Failed to export Studio image.", "error");
 	}
 }
 async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStudioEditor() || !studioState) return;
-	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES);
+	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES, "png");
 	const nowTs = Date.now();
 	if (studioState.mode === "png") { const leader = appState.leaders.find((l) => l.id === studioState.leaderId);
 	if (!leader) return;
@@ -9571,8 +10353,7 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 	renderSingleLeaderCard(leader.id);
 	renderSavedLibrary();
 	if (oldId && oldId !== newPngId) { await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
-	} else { await saveStateToDB();
-	}
+	} else { await saveStateToDB(); }
 	if (appState.gdriveUrl) syncNowToCloud(false);
 	showToast(`Saved ${targetSlot === "png1" ? "PNG Frame 1" : "PNG Frame 2"} for #${leader.number}!`, "success");
 	closeStudioEditor();
@@ -9589,12 +10370,10 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 	const uniqueName = buildUniqueMediaFilename("StudioPoster", `${dKey}_P${cnt + 1}`, "png");
 	const posterObj = { id: newPid, dataUrl, thumbDataUrl: thumbDataUrl || undefined, dateKey: dKey, name: uniqueName, uploadedAt: nowTs };
 	const existingIdx = oldPosterId ? appState.postersByDate[dKey].findIndex((p) => p && p.id === oldPosterId) : -1;
-	if (existingIdx !== -1) { appState.postersByDate[dKey][existingIdx] = posterObj;
-	} else { appState.postersByDate[dKey].push(posterObj);
-	}
+	if (existingIdx !== -1) appState.postersByDate[dKey][existingIdx] = posterObj;
+	else appState.postersByDate[dKey].push(posterObj);
 	await applyPosterUpdateImmediately(dKey);
-	if (oldPosterId && oldPosterId !== newPid) { await permanentlyDeleteAssetsFromCloudAndLocal([oldPosterId]);
-	}
+	if (oldPosterId && oldPosterId !== newPid) await permanentlyDeleteAssetsFromCloudAndLocal([oldPosterId]);
 	if (appState.gdriveUrl) syncNowToCloud(false);
 	showToast(existingIdx !== -1 ? "Poster updated & synced!" : `New Studio Poster saved for ${formatDisplayDate(dKey)}!`, "success");
 	closeStudioEditor();
@@ -9605,14 +10384,17 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 }
 document.addEventListener("keydown", (e) => { if (!studioState) return;
 	const tag = String(document.activeElement?.tagName || "").toUpperCase();
-	if (e.key === "Escape") { closeStudioEditor();
-	return;
-	}
+	if (e.key === "Escape") { closeStudioEditor(); return; }
 	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 	if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault();
 	if (e.shiftKey) studioRedo(); else studioUndo();
 	} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault();
 	studioRedo();
+	} else if (e.key.toLowerCase() === "l") { e.preventDefault();
+	toggleStudioTargetLock();
+	} else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && studioState.selectedLayerId) { e.preventDefault();
+	const step = e.shiftKey ? 10 : 2;
+	nudgeSelectedStudioLayer(e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0, e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0);
 	} else if ((e.key === "Delete" || e.key === "Backspace") && studioState.selectedLayerId) { e.preventDefault();
 	deleteSelectedStudioLayer();
 	}
@@ -9632,7 +10414,7 @@ await loadStateFromDB();
 ensureLeaderSlots();
 updateGDriveStatus();
 const shareParam = params.get("share");
-const sharedLeaderParam = params.get("leader");
+const sharedLeaderParam = params.get("l") || params.get("leader");
 const viewModeParam = params.get("view");
 if (urlGdrive) { const cleanUrl = new URL(window.location.href);
 cleanUrl.searchParams.delete("gdrive");
@@ -9648,7 +10430,7 @@ return;
 }
 const matchedByNum = appState.leaders.find((l) => l.id === decodedTok.id || String(l.number) === String(decodedTok.number));
 const isDeletedLocal = isLeaderMarkedDeleted(matchedByNum, decodedTok.id);
-const localSecretMatches = Boolean(matchedByNum && matchedByNum.shareSecret && String(matchedByNum.shareSecret) === String(decodedTok.secret));
+const localSecretMatches = Boolean(matchedByNum && leaderSecretMatchesDecoded(matchedByNum.shareSecret, decodedTok));
 const hasCachedTodayFirst = Boolean((appState.postersByDate[liveTodayStr] || []).some((p) => p && p.dataUrl && !p.isAssetRef,),);
 const hasCachedFrames = Boolean(matchedByNum && (isLoadedAssetValue(matchedByNum.png1) || isLoadedAssetValue(matchedByNum.png2)),);
 if (isDeletedLocal) { activeClientLeaderId = decodedTok.id;

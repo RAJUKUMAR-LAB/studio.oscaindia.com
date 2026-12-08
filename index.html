@@ -394,7 +394,26 @@ function sha256RawBytesGAS(inputStr) {
 
 function decryptEncryptedLeaderTokenGAS(rawToken) {
   var tok = String(rawToken || "").trim();
-  if (!/^E2[A-Za-z0-9_-]{30,128}$/.test(tok)) return null;
+  if (/^3[A-Za-z0-9_-]{22}$/.test(tok)) {
+    var pkt = base64UrlToBytesGAS(tok.slice(1));
+    if (!pkt || pkt.length !== 16 || bytesToBase64UrlGAS(pkt) !== tok.slice(1)) return null;
+    var sBytes = pkt.slice(0, 2);
+    var sB64 = bytesToBase64UrlGAS(sBytes);
+    var mGot = pkt.slice(2, 6);
+    var cBytes = pkt.slice(6, 16);
+    var expM = sha256RawBytesGAS(LEADER_LINK_CIPHER_KEY_GAS + "|v3m|" + sB64 + "|" + bytesToBase64UrlGAS(cBytes)).slice(0, 4);
+    var diff3 = 0;
+    for (var k3 = 0; k3 < 4; k3++) diff3 |= mGot[k3] ^ expM[k3];
+    if (diff3 !== 0) return null;
+    var mask3 = sha256RawBytesGAS(LEADER_LINK_CIPHER_KEY_GAS + "|v3e|" + sB64);
+    var pBytes = [];
+    for (var j = 0; j < 10; j++) pBytes.push((cBytes[j] ^ mask3[j]) & 0xff);
+    var num3 = ((pBytes[0] & 0xff) << 16) | ((pBytes[1] & 0xff) << 8) | (pBytes[2] & 0xff);
+    if (!num3 || num3 < 1) return null;
+    var sec7 = bytesToBase64UrlGAS(pBytes.slice(3, 10));
+    return { version: 3, id: String(num3), number: num3, secret: sec7, token: tok };
+  }
+  if (!/^E2[A-Za-z0-9_-]{24,128}$/.test(tok)) return null;
   var salt = tok.slice(2, 10);
   var macGot = tok.slice(10, 26);
   var cipherB64 = tok.slice(26);
@@ -419,11 +438,22 @@ function decryptEncryptedLeaderTokenGAS(rawToken) {
     }
     plainStr += String.fromCharCode((cipherBytes[i] ^ blockBytes[i % 32]) & 0xff);
   }
-  var parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{12,64})$/);
+  var parsed = plainStr.match(/^(\d{1,6})\|([A-Za-z0-9_-]{10,64})$/);
   if (!parsed) return null;
   var num = parseInt(parsed[1], 10);
   if (!num || num < 1) return null;
-  return { id: String(num), number: num, secret: parsed[2], token: tok };
+  return { version: 2, id: String(num), number: num, secret: parsed[2], token: tok };
+}
+
+function leaderSecretMatchesDecodedGAS(storedSecret, decodedTok) {
+  if (!storedSecret || !decodedTok || !decodedTok.secret) return false;
+  if (String(storedSecret) === String(decodedTok.secret)) return true;
+  if (decodedTok.version === 3) {
+    var rawSec = base64UrlToBytesGAS(storedSecret);
+    if (!rawSec || rawSec.length < 7) return false;
+    return bytesToBase64UrlGAS(rawSec.slice(0, 7)) === String(decodedTok.secret);
+  }
+  return false;
 }
 
 function getOscaFolder() {
@@ -1038,6 +1068,8 @@ function deleteLeaderCompletelyFromDrive(folder, data) {
       id: idStr,
       number: numInt,
       name: "",
+      nameDate: "",
+      namesByDate: {},
       phone: "",
       address: "",
       portalPassword: "",
@@ -1625,7 +1657,7 @@ function doGet(e) {
         purgedLeaderIds: purgedLeaderIds
       });
     }
-    if (!leader || !leader.shareSecret || String(leader.shareSecret) !== String(decodedTok.secret)) {
+    if (!leader || !leaderSecretMatchesDecodedGAS(leader.shareSecret, decodedTok)) {
       return jsonOut({
         fastBundle: true,
         apiVersion: OSCA_API_VERSION,
@@ -1646,6 +1678,59 @@ function doGet(e) {
         var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(leader.portalPassword), Utilities.Charset.UTF_8);
         pwHash = rawBytes.map(function(b) { var h = (b < 0 ? b + 256 : b).toString(16); return h.length === 1 ? "0" + h : h; }).join("");
       }
+      var extractAssetDateGAS = function(rawId, explicitDate, fallbackTs) {
+        if (explicitDate) {
+          var norm = normalizeDateStrGAS(explicitDate);
+          if (norm) return norm;
+        }
+        if (rawId) {
+          var idDate = normalizeDateStrGAS(rawId);
+          if (idDate) return idDate;
+          var tsm = String(rawId).match(/_(\d{12,14})(?:_|$)/);
+          if (tsm) return dateFromTimestampGAS(parseInt(tsm[1], 10));
+        }
+        return fallbackTs ? dateFromTimestampGAS(Number(fallbackTs)) : "";
+      };
+      var resolveLeaderNameForDateGAS = function(lObj, dk) {
+        if (!lObj) return "";
+        var map = (lObj.namesByDate && typeof lObj.namesByDate === "object") ? lObj.namesByDate : null;
+        if (map && dk && Object.prototype.hasOwnProperty.call(map, dk)) {
+          var ent = map[dk];
+          var nm = (ent && typeof ent === "object") ? String(ent.name || "") : String(ent || "");
+          return /^Leader\s*#?\d*$/i.test(nm.trim()) ? "" : nm.trim();
+        }
+        var topNm = String(lObj.name || "").trim();
+        if (topNm && !/^Leader\s*#?\d*$/i.test(topNm)) {
+          var expDt = lObj.nameDate ? normalizeDateStrGAS(lObj.nameDate) : "";
+          if (expDt) return (dk && expDt === dk) ? topNm : "";
+          if (!map || Object.keys(map).length === 0) {
+            var pdMap = (lObj.pngsByDate && typeof lObj.pngsByDate === "object") ? lObj.pngsByDate : {};
+            var pdKeys = Object.keys(pdMap).filter(function(k) {
+              var b = pdMap[k];
+              return b && (b.png1 || b.png1Id || b.png2 || b.png2Id);
+            });
+            var infDt = "";
+            if (dk && pdKeys.indexOf(dk) !== -1) infDt = dk;
+            else if (pdKeys.length > 0) infDt = normalizeDateStrGAS(pdKeys.sort().reverse()[0]);
+            else {
+              var d1 = extractAssetDateGAS(lObj.png1Id || null, lObj.png1Date || "", 0);
+              var d2 = extractAssetDateGAS(lObj.png2Id || null, lObj.png2Date || "", 0);
+              infDt = d1 || d2 || (lObj.updatedAt ? dateFromTimestampGAS(Number(lObj.updatedAt)) : "") || dk;
+            }
+            return (!dk || infDt === dk) ? topNm : "";
+          }
+        }
+        return "";
+      };
+      var dateResolvedName = resolveLeaderNameForDateGAS(leader, dateKey);
+      var scopedNamesByDate = {};
+      if (dateKey && ((leader.namesByDate && Object.prototype.hasOwnProperty.call(leader.namesByDate, dateKey)) || dateResolvedName)) {
+        var srcEnt = (leader.namesByDate && leader.namesByDate[dateKey]) || null;
+        scopedNamesByDate[dateKey] = {
+          name: dateResolvedName,
+          updatedAt: (srcEnt && typeof srcEnt === "object") ? (Number(srcEnt.updatedAt) || 0) : (Number(leader.updatedAt) || 0)
+        };
+      }
       var clientPwHash = String(e.parameter.pwHash || "").trim();
       if (pwHash && clientPwHash !== pwHash) {
         return jsonOut({
@@ -1656,7 +1741,9 @@ function doGet(e) {
           leader: {
             id: leader.id,
             number: leader.number,
-            name: leader.name,
+            name: dateResolvedName || ("Leader #" + leader.number),
+            nameDate: dateResolvedName ? dateKey : "",
+            namesByDate: scopedNamesByDate,
             phone: "",
             hasPassword: true,
             portalPasswordHash: pwHash,
@@ -1678,19 +1765,6 @@ function doGet(e) {
           outBill = { id: leader.bill.id, name: leader.bill.name, type: leader.bill.type, dataUrl: resolvedBillUrl };
         }
       }
-      var extractAssetDateGAS = function(rawId, explicitDate, fallbackTs) {
-        if (explicitDate) {
-          var norm = normalizeDateStrGAS(explicitDate);
-          if (norm) return norm;
-        }
-        if (rawId) {
-          var idDate = normalizeDateStrGAS(rawId);
-          if (idDate) return idDate;
-          var tsm = String(rawId).match(/_(\d{12,14})(?:_|$)/);
-          if (tsm) return dateFromTimestampGAS(parseInt(tsm[1], 10));
-        }
-        return fallbackTs ? dateFromTimestampGAS(Number(fallbackTs)) : "";
-      };
       var resolvePngForDateGAS = function(slotProp) {
         if (leader.pngsByDate && dateKey && leader.pngsByDate[dateKey]) {
           var b = leader.pngsByDate[dateKey];
@@ -1724,7 +1798,10 @@ function doGet(e) {
         };
       }
       outLeader = {
-        id: leader.id, number: leader.number, name: leader.name, phone: "",
+        id: leader.id, number: leader.number, name: dateResolvedName || ("Leader #" + leader.number),
+        nameDate: dateResolvedName ? dateKey : "",
+        namesByDate: scopedNamesByDate,
+        phone: "",
         address: leader.address || "",
         hasPassword: Boolean(pwHash),
         portalPasswordHash: pwHash,
@@ -4258,20 +4335,18 @@ function doGet(e) {
       id="studio-editor-modal"
       class="fixed inset-0 z-[60] hidden flex-col bg-[#070a12]/98 backdrop-blur-md text-slate-100 select-none"
     >
-      <!-- Top Studio Header: Clean Responsive 2-Tier Bar -->
-      <div
-        class="bg-[#0a0f1c] border-b border-slate-800 shrink-0 safe-top"
-      >
+      <!-- Top Studio Header: Responsive Mode + Poster/PNG Manager + Export/Save -->
+      <div class="bg-[#0a0f1c] border-b border-slate-800 shrink-0 safe-top">
         <div
-          class="px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-2"
+          class="px-2.5 sm:px-3 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2"
         >
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             <div
               class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center font-extrabold shrink-0 shadow-sm text-xs sm:text-sm"
             >
               <i class="fa-solid fa-wand-magic-sparkles"></i>
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 max-w-[140px] sm:max-w-[200px]">
               <h3
                 id="se-mode-title"
                 class="font-display font-extrabold text-xs sm:text-sm text-white truncate"
@@ -4285,10 +4360,41 @@ function doGet(e) {
                 Admin Only • Poster &amp; PNG Studio
               </p>
             </div>
+
+            <!-- Unified Poster / PNG Manager Controls -->
+            <div
+              id="se-mode-switch"
+              class="inline-flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5 shrink-0"
+            >
+              <button
+                id="se-mode-tab-poster"
+                type="button"
+                onclick="switchStudioWorkspaceMode('poster')"
+                class="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold transition"
+              >
+                Poster
+              </button>
+              <button
+                id="se-mode-tab-png"
+                type="button"
+                onclick="switchStudioWorkspaceMode('png')"
+                class="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold transition"
+              >
+                PNG
+              </button>
+            </div>
+
+            <select
+              id="se-manage-select"
+              onchange="switchStudioManagedTarget(this.value)"
+              title="Switch Poster or Leader directly inside Studio"
+              class="hidden sm:block max-w-[145px] px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] sm:text-[11px] font-bold text-slate-200 outline-none focus:border-cyan-400 truncate"
+            ></select>
+
             <!-- Frame 1 / Frame 2 Quick Slot Toggle (PNG Mode) -->
             <div
               id="se-slot-switch"
-              class="hidden inline-flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5 shrink-0 ml-1"
+              class="hidden inline-flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5 shrink-0"
             >
               <button
                 id="se-slot-btn-png1"
@@ -4309,16 +4415,25 @@ function doGet(e) {
             </div>
           </div>
 
-          <!-- Primary Export / Save / Close Actions (Always Fits Any Phone) -->
+          <!-- Primary Export / Save / Close Actions -->
           <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onclick="downloadStudioCanvasPng(false)"
+              onclick="downloadStudioCanvasPng('png')"
               title="Download Edited PNG"
-              class="app-tap px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold flex items-center gap-1"
+              class="app-tap px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1"
             >
               <i class="fa-solid fa-download text-cyan-400"></i>
-              <span class="hidden md:inline">Download</span>
+              <span class="hidden md:inline">PNG</span>
+            </button>
+            <button
+              type="button"
+              onclick="downloadStudioCanvasPng('jpg')"
+              title="Download Edited JPG"
+              class="app-tap px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1"
+            >
+              <i class="fa-solid fa-file-image"></i>
+              <span class="hidden md:inline">JPG</span>
             </button>
             <button
               id="se-save-copy-btn"
@@ -4350,9 +4465,9 @@ function doGet(e) {
           </div>
         </div>
 
-        <!-- Secondary Horizontally Scrollable Quick Tools Strip (Zero Multi-Row Bloat on Phones) -->
+        <!-- Secondary Horizontally Scrollable Quick Tools Strip -->
         <div
-          class="px-2.5 sm:px-3 py-1 bg-slate-950/80 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+          class="px-2.5 sm:px-3 py-1 bg-slate-950/85 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
         >
           <select
             id="se-canvas-size"
@@ -4364,6 +4479,7 @@ function doGet(e) {
             <option value="1080x1080">1:1 (1080×1080)</option>
             <option value="1080x1920">9:16 (1080×1920)</option>
             <option value="1920x1080">16:9 (1920×1080)</option>
+            <option value="1080x1440">3:4 (1080×1440)</option>
           </select>
 
           <button
@@ -4371,18 +4487,39 @@ function doGet(e) {
             type="button"
             onclick="studioUndo()"
             title="Undo (Ctrl+Z)"
-            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-xs font-bold shrink-0"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-[11px] font-bold shrink-0 inline-flex items-center gap-1"
           >
             <i class="fa-solid fa-rotate-left"></i>
+            <span id="se-undo-count" class="text-[10px] font-mono text-cyan-300">0</span>
           </button>
           <button
             id="se-redo-btn"
             type="button"
             onclick="studioRedo()"
             title="Redo (Ctrl+Y)"
-            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-xs font-bold shrink-0"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-[11px] font-bold shrink-0 inline-flex items-center gap-1"
           >
             <i class="fa-solid fa-rotate-right"></i>
+            <span id="se-redo-count" class="text-[10px] font-mono text-cyan-300">0</span>
+          </button>
+          <button
+            id="se-history-btn"
+            type="button"
+            onclick="toggleStudioHistoryPopover()"
+            title="View & Jump Undo/Redo History Steps"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-clock-rotate-left mr-1 text-indigo-400"></i>Steps
+          </button>
+
+          <button
+            id="se-lock-all-btn"
+            type="button"
+            onclick="toggleStudioLockAll()"
+            title="Lock or Unlock ALL Layers + Base Image"
+            class="app-tap px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
+          >
+            <i class="fa-solid fa-lock-open mr-1"></i>Lock All
           </button>
 
           <div
@@ -4504,14 +4641,38 @@ function doGet(e) {
           id="se-viewport"
           class="flex-1 relative min-h-0 overflow-auto flex flex-col items-center justify-center p-2 sm:p-4 lg:p-5 bg-[#050810]"
         >
+          <!-- Clickable Undo/Redo Steps Popover -->
+          <div
+            id="se-history-popover"
+            class="hidden absolute top-2 left-2 z-30 w-60 max-h-64 overflow-y-auto rounded-xl bg-slate-900/98 border border-indigo-500/40 shadow-2xl p-2 space-y-1 text-xs"
+          ></div>
+
           <!-- Selected Layer Floating Quick Bar -->
           <div
             id="se-floating-bar"
-            class="hidden mb-2 px-2.5 py-1 rounded-xl bg-slate-900/95 border border-cyan-500/40 shadow-lg flex flex-wrap items-center gap-1.5 text-[11px] z-20"
+            class="hidden mb-2 px-2 py-1 rounded-xl bg-slate-900/95 border border-cyan-500/40 shadow-lg flex flex-wrap items-center gap-1 text-[11px] z-20"
           >
-            <span id="se-sel-badge" class="font-bold text-cyan-300 px-1.5"
+            <span id="se-sel-badge" class="font-bold text-cyan-300 px-1.5 truncate max-w-[110px]"
               >Layer</span
             >
+            <button
+              id="se-float-lock-btn"
+              type="button"
+              onclick="toggleStudioTargetLock()"
+              title="Lock / Unlock Selected Layer"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold"
+            >
+              <i class="fa-solid fa-lock-open"></i>
+            </button>
+            <button
+              id="se-float-vis-btn"
+              type="button"
+              onclick="toggleStudioTargetVisibility()"
+              title="Show / Hide Selected Layer"
+              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
+            >
+              <i class="fa-solid fa-eye"></i>
+            </button>
             <button
               type="button"
               onclick="moveSelectedStudioLayer(1)"
@@ -4527,6 +4688,22 @@ function doGet(e) {
               class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold"
             >
               <i class="fa-solid fa-arrow-down"></i>
+            </button>
+            <button
+              type="button"
+              onclick="nudgeSelectedStudioLayer(-4, 0)"
+              title="Nudge Left"
+              class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+            >
+              ◀
+            </button>
+            <button
+              type="button"
+              onclick="nudgeSelectedStudioLayer(4, 0)"
+              title="Nudge Right"
+              class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+            >
+              ▶
             </button>
             <button
               type="button"
@@ -4570,10 +4747,17 @@ function doGet(e) {
             id="se-crop-bar"
             class="hidden mt-2 px-3 py-1.5 rounded-xl bg-slate-900/95 border border-amber-400/50 shadow-lg flex flex-wrap items-center gap-2 text-xs z-20"
           >
-            <span class="font-bold text-amber-300"
-              ><i class="fa-solid fa-crop-simple mr-1"></i>Drag handles to
-              crop</span
+            <span id="se-crop-dims" class="font-bold text-amber-300"
+              ><i class="fa-solid fa-crop-simple mr-1"></i>Drag handles to crop</span
             >
+            <button
+              id="se-crop-shape-btn"
+              type="button"
+              onclick="toggleStudioCropShape()"
+              class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-[11px] font-bold"
+            >
+              Rect
+            </button>
             <button
               type="button"
               onclick="applyStudioCrop()"
@@ -4601,8 +4785,67 @@ function doGet(e) {
         <!-- Right/Bottom Tool Inspector Sidebar -->
         <aside
           id="se-inspector-aside"
-          class="w-full lg:w-[375px] xl:w-[405px] bg-[#0a0f1c] border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[40dvh] sm:h-[42dvh] min-h-[200px] lg:h-full lg:max-h-none safe-bottom shrink-0 transition-all"
+          class="w-full lg:w-[390px] xl:w-[420px] bg-[#0a0f1c] border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[42dvh] sm:h-[44dvh] min-h-[210px] lg:h-full lg:max-h-none safe-bottom shrink-0 transition-all"
         >
+          <!-- UNIVERSAL TARGET & LAYERS BAR (Visible across EVERY tool tab!) -->
+          <div
+            id="se-universal-target-bar"
+            class="px-2.5 py-1.5 bg-slate-950/90 border-b border-slate-800 shrink-0 space-y-1.5"
+          >
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0"
+                >Apply On:</span
+              >
+              <select
+                id="se-target-select"
+                onchange="selectStudioUniversalTarget(this.value)"
+                title="Choose which Layer / Base PNG / JPG every tool applies to"
+                class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-bold text-cyan-300 outline-none focus:border-cyan-400 truncate"
+              ></select>
+              <button
+                id="se-target-lock-btn"
+                type="button"
+                onclick="toggleStudioTargetLock()"
+                title="Lock / Unlock Active Target"
+                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 shrink-0"
+              >
+                <i class="fa-solid fa-lock-open"></i>
+              </button>
+              <button
+                id="se-target-vis-btn"
+                type="button"
+                onclick="toggleStudioTargetVisibility()"
+                title="Show / Hide Active Target"
+                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 shrink-0"
+              >
+                <i class="fa-solid fa-eye"></i>
+              </button>
+              <button
+                id="se-target-del-btn"
+                type="button"
+                onclick="removeStudioTargetMedia()"
+                title="Remove Selected Layer or Base PNG/JPG"
+                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-red-600 border border-rose-500/40 text-[11px] text-rose-300 hover:text-white shrink-0"
+              >
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+              <button
+                id="se-layers-drawer-btn"
+                type="button"
+                onclick="toggleStudioLayersDrawer()"
+                title="Open Layers Stack in Current Tab"
+                class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-[10px] font-extrabold text-indigo-200 shrink-0 whitespace-nowrap"
+              >
+                <i class="fa-solid fa-layer-group mr-1"></i>Layers
+              </button>
+            </div>
+            <!-- Expandable Universal Layers Drawer -->
+            <div
+              id="se-layers-drawer"
+              class="hidden max-h-40 overflow-y-auto pt-1 border-t border-slate-800/80 space-y-1 text-xs"
+            ></div>
+          </div>
+
           <!-- Tool Category Tabs -->
           <div
             class="grid grid-cols-5 border-b border-slate-800 bg-slate-950/70 shrink-0"
@@ -4655,227 +4898,178 @@ function doGet(e) {
           </div>
 
           <!-- Scrollable Panel Body -->
-          <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
-            <!-- TAB 1: ADJUST & FILTERS -->
-            <div id="se-panel-adjust" class="se-tab-panel space-y-3.5">
-              <div>
-                <div class="flex items-center justify-between mb-1.5">
-                  <span
-                    class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300"
-                    >Quick Color Presets</span
+          <div class="flex-1 overflow-y-auto p-3 space-y-3">
+            <!-- TAB 1: ADJUST & COLOR GRADING -->
+            <div id="se-panel-adjust" class="se-tab-panel space-y-3">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-extrabold uppercase tracking-wider text-slate-300"
+                  >Presets &amp; Filters</span
+                >
+                <div class="flex items-center gap-2">
+                  <span id="se-adj-target-badge" class="text-[10px] font-bold text-cyan-300"
+                    >Target: Base</span
                   >
                   <button
                     type="button"
                     onclick="applyStudioPreset('original')"
-                    class="text-[10px] font-bold text-cyan-400 hover:underline"
+                    class="text-[10px] font-bold text-rose-300 hover:underline"
                   >
-                    Reset Filters
-                  </button>
-                </div>
-                <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('auto')"
-                    class="px-1.5 py-2 rounded-lg bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 text-cyan-200 hover:border-cyan-300"
-                  >
-                    Auto HD
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('vivid')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400"
-                  >
-                    Vivid
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('saffron')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-400"
-                  >
-                    Warm
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('royal')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 hover:border-sky-400"
-                  >
-                    Royal
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('pop')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-purple-300 hover:border-purple-400"
-                  >
-                    Studio Pop
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('punch')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-emerald-300 hover:border-emerald-400"
-                  >
-                    Crisp
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('bw')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:border-white"
-                  >
-                    B&amp;W
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioPreset('original')"
-                    class="px-1.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white"
-                  >
-                    Original
+                    Reset
                   </button>
                 </div>
               </div>
+              <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('auto')"
+                  class="px-1.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 text-cyan-200"
+                >
+                  Auto HD
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('vivid')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400"
+                >
+                  Vivid
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('saffron')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-400"
+                >
+                  Warm
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('royal')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 hover:border-sky-400"
+                >
+                  Royal
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('pop')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-purple-300 hover:border-purple-400"
+                >
+                  Studio Pop
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('punch')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-emerald-300 hover:border-emerald-400"
+                >
+                  Crisp
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('bw')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:border-white"
+                >
+                  B&amp;W
+                </button>
+                <button
+                  type="button"
+                  onclick="applyStudioPreset('original')"
+                  class="px-1.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white"
+                >
+                  Original
+                </button>
+              </div>
 
-              <div class="space-y-2.5 pt-2 border-t border-slate-800">
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Brightness</span>
-                    <span id="se-val-brightness" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+              <!-- Tone Controls -->
+              <div class="se-card space-y-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 block"
+                  >Tone &amp; Light</span
+                >
+                <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <div>
+                    <div class="se-lbl"><span>Brightness</span><span id="se-val-brightness" class="se-val">0</span></div>
+                    <input id="se-adj-brightness" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-brightness"
-                    type="range"
-                    min="-100"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
+                  <div>
+                    <div class="se-lbl"><span>Contrast</span><span id="se-val-contrast" class="se-val">0</span></div>
+                    <input id="se-adj-contrast" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Highlights</span><span id="se-val-highlights" class="se-val">0</span></div>
+                    <input id="se-adj-highlights" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Shadows</span><span id="se-val-shadows" class="se-val">0</span></div>
+                    <input id="se-adj-shadows" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
                 </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Contrast</span>
-                    <span id="se-val-contrast" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+              </div>
+
+              <!-- Color Grading -->
+              <div class="se-card space-y-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 block"
+                  >Color &amp; Tone Shift</span
+                >
+                <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <div>
+                    <div class="se-lbl"><span>Saturation</span><span id="se-val-saturation" class="se-val">0</span></div>
+                    <input id="se-adj-saturation" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-contrast"
-                    type="range"
-                    min="-100"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
+                  <div>
+                    <div class="se-lbl"><span>Vibrance</span><span id="se-val-vibrance" class="se-val">0</span></div>
+                    <input id="se-adj-vibrance" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Warmth</span><span id="se-val-warmth" class="se-val">0</span></div>
+                    <input id="se-adj-warmth" type="range" min="-100" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Hue Shift</span><span id="se-val-hue" class="se-val">0°</span></div>
+                    <input id="se-adj-hue" type="range" min="-180" max="180" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
+                  </div>
                 </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Saturation</span>
-                    <span id="se-val-saturation" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+              </div>
+
+              <!-- Sharpness & FX -->
+              <div class="se-card space-y-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 block"
+                  >Clarity, Matte &amp; Effects</span
+                >
+                <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <div>
+                    <div class="se-lbl"><span>HD Clarity</span><span id="se-val-sharpness" class="se-val">0</span></div>
+                    <input id="se-adj-sharpness" type="range" min="0" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-saturation"
-                    type="range"
-                    min="-100"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
-                </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Warmth (Temp)</span>
-                    <span id="se-val-warmth" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+                  <div>
+                    <div class="se-lbl"><span>Fade / Matte</span><span id="se-val-fade" class="se-val">0</span></div>
+                    <input id="se-adj-fade" type="range" min="0" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-warmth"
-                    type="range"
-                    min="-100"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
-                </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Sharpness / HD Clarity</span>
-                    <span id="se-val-sharpness" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+                  <div>
+                    <div class="se-lbl"><span>Vignette</span><span id="se-val-vignette" class="se-val">0</span></div>
+                    <input id="se-adj-vignette" type="range" min="0" max="100" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-sharpness"
-                    type="range"
-                    min="0"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
-                </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Vignette</span>
-                    <span id="se-val-vignette" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+                  <div>
+                    <div class="se-lbl"><span>BG Blur</span><span id="se-val-blur" class="se-val">0</span></div>
+                    <input id="se-adj-blur" type="range" min="0" max="20" value="0" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-vignette"
-                    type="range"
-                    min="0"
-                    max="100"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
-                </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Background Blur</span>
-                    <span id="se-val-blur" class="font-mono text-cyan-300"
-                      >0</span
-                    >
+                  <div class="col-span-2">
+                    <div class="se-lbl"><span>Image Opacity</span><span id="se-val-adj-opacity" class="se-val">100%</span></div>
+                    <input id="se-adj-opacity" type="range" min="10" max="100" value="100" oninput="onStudioAdjustInput()" onchange="commitStudioHistory('adj')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-adj-blur"
-                    type="range"
-                    min="0"
-                    max="20"
-                    value="0"
-                    oninput="onStudioAdjustInput()"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
                 </div>
               </div>
             </div>
 
             <!-- TAB 2: CROP, TRANSFORM & MAGIC BG REMOVER -->
-            <div id="se-panel-transform" class="se-tab-panel hidden space-y-4">
-              <!-- Canvas Background & Base Photo -->
-              <div class="space-y-2">
-                <span
-                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
-                  >Canvas Background &amp; Base Image</span
+            <div id="se-panel-transform" class="se-tab-panel hidden space-y-3">
+              <!-- Canvas Background & PNG/JPG Source Management -->
+              <div class="se-card space-y-2">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
+                  >Manage PNG / JPG &amp; Canvas Background</span
                 >
-                <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
                   <label
-                    class="cursor-pointer px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-center flex items-center justify-center gap-1"
+                    class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-center flex items-center justify-center gap-1"
                   >
-                    <i class="fa-solid fa-image"></i>
-                    <span>Replace Base</span>
+                    <i class="fa-solid fa-upload"></i>
+                    <span>Replace</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -4886,255 +5080,147 @@ function doGet(e) {
                   <button
                     type="button"
                     onclick="setStudioCanvasBg('transparent')"
-                    class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300"
+                    class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300"
                   >
-                    Transparent PNG
+                    Clear BG
+                  </button>
+                  <button
+                    type="button"
+                    onclick="removeStudioTargetMedia()"
+                    class="px-2 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-700 border border-rose-500/40 text-rose-200"
+                  >
+                    Remove PNG/JPG
                   </button>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 pt-1">
                   <input
                     id="se-bg-color-input"
                     type="color"
                     value="#0a0f1c"
                     onchange="setStudioCanvasBg('solid', this.value)"
                     title="Solid Canvas Background Color"
-                    class="w-8 h-7 rounded cursor-pointer bg-slate-900 border border-slate-700"
+                    class="w-7 h-6 rounded cursor-pointer bg-slate-900 border border-slate-700"
                   />
-                  <button
-                    type="button"
-                    onclick="setStudioCanvasBg('grad', '#070a12,#0e2954')"
-                    class="px-2 py-1 rounded bg-gradient-to-r from-[#070a12] to-[#0e2954] border border-slate-600 text-[10px] font-bold"
-                  >
-                    Royal
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioCanvasBg('grad', '#ea580c,#7c2d12')"
-                    class="px-2 py-1 rounded bg-gradient-to-r from-orange-600 to-orange-950 border border-orange-400/50 text-[10px] font-bold"
-                  >
-                    Saffron
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioCanvasBg('grad', '#065f46,#064e3b')"
-                    class="px-2 py-1 rounded bg-gradient-to-r from-emerald-700 to-emerald-950 border border-emerald-400/50 text-[10px] font-bold"
-                  >
-                    Green
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioCanvasBg('grad', '#f8fafc,#e2e8f0')"
-                    class="px-2 py-1 rounded bg-slate-100 text-slate-900 border border-slate-300 text-[10px] font-bold"
-                  >
-                    Light
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioBaseFit('cover')"
-                    class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-bold text-cyan-300"
-                  >
-                    Fill
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioBaseFit('contain')"
-                    class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200"
-                  >
-                    Fit
-                  </button>
+                  <input
+                    id="se-bg-color-end"
+                    type="color"
+                    value="#0e2954"
+                    onchange="setStudioCanvasBgGradientCustom()"
+                    title="Gradient End Color"
+                    class="w-7 h-6 rounded cursor-pointer bg-slate-900 border border-slate-700"
+                  />
+                  <button type="button" onclick="setStudioCanvasBg('grad', '#070a12,#0e2954')" class="px-2 py-1 rounded bg-gradient-to-r from-[#070a12] to-[#0e2954] border border-slate-600 text-[10px] font-bold">Royal</button>
+                  <button type="button" onclick="setStudioCanvasBg('grad', '#ea580c,#7c2d12')" class="px-2 py-1 rounded bg-gradient-to-r from-orange-600 to-orange-950 border border-orange-400/50 text-[10px] font-bold">Saffron</button>
+                  <button type="button" onclick="setStudioCanvasBg('grad', '#065f46,#064e3b')" class="px-2 py-1 rounded bg-gradient-to-r from-emerald-700 to-emerald-950 border border-emerald-400/50 text-[10px] font-bold">Green</button>
+                  <button type="button" onclick="setStudioCanvasBg('grad', '#f8fafc,#e2e8f0')" class="px-2 py-1 rounded bg-slate-100 text-slate-900 border border-slate-300 text-[10px] font-bold">Light</button>
+                  <button type="button" onclick="setStudioBaseFit('cover')" class="se-pill">Fill</button>
+                  <button type="button" onclick="setStudioBaseFit('contain')" class="se-pill">Fit</button>
                 </div>
               </div>
 
-              <!-- Rotate / Flip / Straighten -->
-              <div class="space-y-2 pt-3 border-t border-slate-800">
-                <span
-                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
-                  >Rotate, Flip &amp; Straighten</span
-                >
-                <div class="grid grid-cols-4 gap-1.5 text-xs font-bold">
-                  <button
-                    type="button"
-                    onclick="transformStudioBase('rotLeft')"
-                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    <i class="fa-solid fa-rotate-left"></i> -90°
-                  </button>
-                  <button
-                    type="button"
-                    onclick="transformStudioBase('rotRight')"
-                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    <i class="fa-solid fa-rotate-right"></i> +90°
-                  </button>
-                  <button
-                    type="button"
-                    onclick="transformStudioBase('flipH')"
-                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    Flip H
-                  </button>
-                  <button
-                    type="button"
-                    onclick="transformStudioBase('flipV')"
-                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    Flip V
+              <!-- Rotate / Flip / Scale / Straighten -->
+              <div class="se-card space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300">Transform &amp; Straighten</span>
+                  <button type="button" onclick="toggleStudioTargetLock()" class="text-[10px] font-bold text-amber-300 hover:underline">
+                    <i class="fa-solid fa-lock mr-0.5"></i>Lock/Unlock
                   </button>
                 </div>
-                <div>
-                  <div class="flex justify-between text-[11px] font-semibold">
-                    <span>Fine Angle</span>
-                    <span id="se-val-angle" class="font-mono text-cyan-300"
-                      >0°</span
-                    >
+                <div class="grid grid-cols-4 gap-1.5 text-xs font-bold">
+                  <button type="button" onclick="transformStudioBase('rotLeft')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">-90°</button>
+                  <button type="button" onclick="transformStudioBase('rotRight')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">+90°</button>
+                  <button type="button" onclick="transformStudioBase('flipH')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Flip H</button>
+                  <button type="button" onclick="transformStudioBase('flipV')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Flip V</button>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <div class="se-lbl"><span>Fine Angle</span><span id="se-val-angle" class="se-val">0°</span></div>
+                    <input id="se-tr-rotate" type="range" min="-45" max="45" value="0" oninput="setStudioBaseAngle(this.value)" onchange="commitStudioHistory('angle')" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-tr-rotate"
-                    type="range"
-                    min="-45"
-                    max="45"
-                    value="0"
-                    oninput="setStudioBaseAngle(this.value)"
-                    onchange="commitStudioHistory()"
-                    class="studio-slider"
-                  />
+                  <div>
+                    <div class="se-lbl"><span>Zoom Scale</span><span id="se-val-base-scale" class="se-val">100%</span></div>
+                    <input id="se-tr-scale" type="range" min="30" max="250" value="100" oninput="setStudioTargetScale(this.value)" onchange="commitStudioHistory('scale')" class="studio-slider" />
+                  </div>
                 </div>
               </div>
 
               <!-- Crop Tool -->
-              <div class="space-y-2 pt-3 border-t border-slate-800">
-                <span
-                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
-                  >Crop Base Image</span
-                >
-                <div class="grid grid-cols-5 gap-1 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onclick="startStudioCrop('free')"
-                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    Free
-                  </button>
-                  <button
-                    type="button"
-                    onclick="startStudioCrop('4:5')"
-                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300"
-                  >
-                    4:5
-                  </button>
-                  <button
-                    type="button"
-                    onclick="startStudioCrop('1:1')"
-                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    1:1
-                  </button>
-                  <button
-                    type="button"
-                    onclick="startStudioCrop('9:16')"
-                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    9:16
-                  </button>
-                  <button
-                    type="button"
-                    onclick="startStudioCrop('16:9')"
-                    class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-                  >
-                    16:9
-                  </button>
+              <div class="se-card space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300">Crop Image (8-Handle + Circle Cut)</span>
+                  <span id="se-crop-target-lbl" class="text-[10px] font-bold text-cyan-300">Base</span>
+                </div>
+                <div class="grid grid-cols-6 gap-1 text-[10px] font-bold">
+                  <button type="button" onclick="startStudioCrop('free')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">Free</button>
+                  <button type="button" onclick="startStudioCrop('4:5')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300">4:5</button>
+                  <button type="button" onclick="startStudioCrop('1:1')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">1:1</button>
+                  <button type="button" onclick="startStudioCrop('3:4')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">3:4</button>
+                  <button type="button" onclick="startStudioCrop('9:16')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">9:16</button>
+                  <button type="button" onclick="startStudioCrop('16:9')" class="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">16:9</button>
                 </div>
               </div>
 
-              <!-- Magic Background Remover (Transparent PNG Cutout) -->
-              <div class="space-y-2 pt-3 border-t border-slate-800">
+              <!-- Magic Background Remover Pro -->
+              <div class="se-card space-y-2 border-emerald-500/35">
                 <div class="flex items-center justify-between">
-                  <span
-                    class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300"
-                    ><i class="fa-solid fa-wand-sparkles mr-1"></i>Magic BG
-                    Remover (PNG)</span
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300"
+                    ><i class="fa-solid fa-wand-sparkles mr-1"></i>Magic BG Remover (PNG/JPG)</span
                   >
-                  <span
-                    id="se-bgrm-target-badge"
-                    class="text-[10px] font-bold text-slate-400"
-                    >Base</span
-                  >
+                  <span id="se-bgrm-target-badge" class="text-[10px] font-bold text-slate-300">Base</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onclick="autoDetectStudioBgColor()"
+                    class="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200"
+                  >
+                    <i class="fa-solid fa-bolt mr-1"></i>Auto Edge
+                  </button>
                   <button
                     id="se-eyedrop-btn"
                     type="button"
                     onclick="toggleStudioEyedropper()"
                     class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300"
                   >
-                    <i class="fa-solid fa-eye-dropper mr-1"></i>Pick Canvas
+                    <i class="fa-solid fa-eye-dropper mr-1"></i>Pick
                   </button>
-                  <button
-                    type="button"
-                    onclick="setStudioBgRemoveColor('#ffffff')"
-                    class="px-2 py-1 rounded bg-white text-slate-950 border border-slate-300"
-                  >
-                    White
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioBgRemoveColor('#000000')"
-                    class="px-2 py-1 rounded bg-black text-white border border-slate-600"
-                  >
-                    Black
-                  </button>
-                  <button
-                    type="button"
-                    onclick="setStudioBgRemoveColor('#00ff00')"
-                    class="px-2 py-1 rounded bg-green-500 text-slate-950"
-                  >
-                    Green
-                  </button>
-                  <input
-                    id="se-bgrm-color"
-                    type="color"
-                    value="#ffffff"
-                    class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
-                  />
+                  <button type="button" onclick="setStudioBgRemoveColor('#ffffff')" class="se-swatch bg-white" title="White"></button>
+                  <button type="button" onclick="setStudioBgRemoveColor('#000000')" class="se-swatch bg-black" title="Black"></button>
+                  <button type="button" onclick="setStudioBgRemoveColor('#00ff00')" class="se-swatch bg-green-500" title="Green Screen"></button>
+                  <input id="se-bgrm-color" type="color" value="#ffffff" class="w-6 h-5 rounded bg-slate-900 border border-slate-700 cursor-pointer" />
                 </div>
-                <label class="flex items-center gap-2 text-[11px] text-slate-300">
-                  <input
-                    id="se-bgrm-edge-only"
-                    type="checkbox"
-                    checked
-                    class="accent-emerald-400"
-                  />
-                  <span>Edge-connected only (protects face/clothes)</span>
-                </label>
-                <div>
-                  <div class="flex justify-between text-[11px]">
-                    <span>Tolerance</span>
-                    <span id="se-val-bgrm-tol" class="font-mono text-cyan-300"
-                      >36</span
-                    >
+                <div class="grid grid-cols-2 gap-2 text-[10px] text-slate-300">
+                  <label class="flex items-center gap-1.5">
+                    <input id="se-bgrm-edge-only" type="checkbox" checked class="accent-emerald-400" />
+                    <span>Protect Face/Body</span>
+                  </label>
+                  <label class="flex items-center gap-1.5">
+                    <input id="se-bgrm-defringe" type="checkbox" checked class="accent-cyan-400" />
+                    <span>Clean Halos/Fringe</span>
+                  </label>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <div class="se-lbl"><span>Tolerance</span><span id="se-val-bgrm-tol" class="se-val">36</span></div>
+                    <input id="se-bgrm-tol" type="range" min="5" max="135" value="36" oninput="document.getElementById('se-val-bgrm-tol').textContent=this.value" class="studio-slider" />
                   </div>
-                  <input
-                    id="se-bgrm-tol"
-                    type="range"
-                    min="5"
-                    max="120"
-                    value="36"
-                    oninput="document.getElementById('se-val-bgrm-tol').textContent=this.value"
-                    class="studio-slider"
-                  />
+                  <div>
+                    <div class="se-lbl"><span>Edge Feather</span><span id="se-val-bgrm-feather" class="se-val">18</span></div>
+                    <input id="se-bgrm-feather" type="range" min="0" max="50" value="18" oninput="document.getElementById('se-val-bgrm-feather').textContent=this.value" class="studio-slider" />
+                  </div>
                 </div>
                 <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
                   <button
                     type="button"
                     onclick="applyStudioMagicBgRemove()"
-                    class="py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold"
+                    class="py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold"
                   >
                     Remove BG
                   </button>
                   <button
                     type="button"
                     onclick="restoreStudioBaseCutout()"
-                    class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                    class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
                   >
                     Restore Image
                   </button>
@@ -5142,38 +5228,40 @@ function doGet(e) {
               </div>
             </div>
 
-            <!-- TAB 3: TEXT & HINDI/ENGLISH TYPOGRAPHY -->
+            <!-- TAB 3: TEXT PRO & SMART POSTER-MATCHED BANNERS -->
             <div id="se-panel-text" class="se-tab-panel hidden space-y-3">
               <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onclick="addStudioTextLayer('heading')"
-                  class="py-2 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold"
-                >
-                  + Heading
-                </button>
-                <button
-                  type="button"
-                  onclick="addStudioTextLayer('pill')"
-                  class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300"
-                >
-                  + Nameplate
-                </button>
-                <button
-                  type="button"
-                  onclick="insertStudioLeaderInfo()"
-                  class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300"
-                >
-                  + Leader Info
-                </button>
+                <button type="button" onclick="addStudioTextLayer('heading')" class="py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold">+ Heading</button>
+                <button type="button" onclick="addStudioTextLayer('pill')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300">+ Nameplate</button>
+                <button type="button" onclick="insertStudioLeaderInfo()" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300">+ Leader Info</button>
+                <button type="button" onclick="addStudioTextLayer('subtitle')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">+ Subtitle</button>
+                <button type="button" onclick="addStudioTextLayer('date')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300">+ Date Tag</button>
+                <button type="button" onclick="addStudioTextLayer('quote')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-300">+ Quote</button>
+              </div>
+
+              <!-- SMART AUTO COLOR & TEXT BANNER RECOMMENDER -->
+              <div id="se-smart-recommend-card" class="se-card border-cyan-500/35 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300"
+                    ><i class="fa-solid fa-palette mr-1"></i>Smart Poster Color &amp; Banner Match</span
+                  >
+                  <button
+                    type="button"
+                    onclick="refreshStudioSmartRecommendations(true)"
+                    class="text-[10px] font-bold text-emerald-300 hover:underline"
+                  >
+                    <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i>Detect
+                  </button>
+                </div>
+                <div id="se-detected-swatches" class="flex flex-wrap items-center gap-1.5"></div>
+                <div id="se-recommended-themes" class="grid grid-cols-2 gap-1.5"></div>
               </div>
 
               <div
                 id="se-text-empty"
-                class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 text-xs text-slate-400 text-center"
+                class="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-[11px] text-slate-400 text-center"
               >
-                Tap "+ Heading" or click any Text layer on canvas to edit font,
-                Hindi/English text, outline, shadow &amp; banner box.
+                Tap "+ Heading" / a Smart Banner Theme above, or select any Text layer on canvas.
               </div>
 
               <div id="se-text-controls" class="hidden space-y-2.5">
@@ -5181,9 +5269,9 @@ function doGet(e) {
                   id="se-text-content"
                   rows="2"
                   oninput="updateSelectedStudioText({ text: this.value })"
-                  onchange="commitStudioHistory()"
+                  onchange="commitStudioHistory('text')"
                   placeholder="Type Hindi or English text..."
-                  class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-sm text-white outline-none"
+                  class="w-full px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-sm text-white outline-none"
                 ></textarea>
 
                 <div class="grid grid-cols-2 gap-2">
@@ -5192,590 +5280,270 @@ function doGet(e) {
                     onchange="updateSelectedStudioText({ font: this.value }, true)"
                     class="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100"
                   >
-                    <option value="'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif">
-                      Modern Sans (Hindi+En)
-                    </option>
-                    <option value="'Noto Sans Devanagari', sans-serif">
-                      Devanagari Bold (Hindi)
-                    </option>
-                    <option value="'Space Grotesk', 'Noto Sans Devanagari', sans-serif">
-                      Display Tech
-                    </option>
+                    <option value="'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif">Modern Sans (Hi+En)</option>
+                    <option value="'Noto Sans Devanagari', sans-serif">Devanagari Bold</option>
+                    <option value="'Space Grotesk', 'Noto Sans Devanagari', sans-serif">Display Tech</option>
+                    <option value="'Arial Narrow', 'Noto Sans Devanagari', sans-serif">Poster Condensed</option>
                     <option value="Georgia, serif">Classic Serif</option>
                     <option value="Impact, sans-serif">Impact Poster</option>
+                    <option value="'Trebuchet MS', 'Noto Sans Devanagari', sans-serif">Clean Rounded</option>
+                    <option value="'Courier New', monospace">Monospace Tag</option>
                   </select>
-                  <div class="flex items-center gap-1">
-                    <span class="text-[11px] text-slate-400">Size</span>
-                    <input
-                      id="se-text-size"
-                      type="range"
-                      min="18"
-                      max="180"
-                      value="56"
-                      oninput="updateSelectedStudioText({ size: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
-                    <span
-                      id="se-val-text-size"
-                      class="text-[10px] font-mono text-cyan-300 w-7 text-right"
-                      >56</span
-                    >
+                  <div>
+                    <div class="se-lbl"><span>Size</span><span id="se-val-text-size" class="se-val">56</span></div>
+                    <input id="se-text-size" type="range" min="16" max="200" value="56" oninput="updateSelectedStudioText({ size: Number(this.value) })" onchange="commitStudioHistory('textSize')" class="studio-slider" />
                   </div>
                 </div>
 
-                <div class="grid grid-cols-5 gap-1 text-xs font-bold">
-                  <button
-                    id="se-txt-bold-btn"
-                    type="button"
-                    onclick="toggleSelectedStudioTextProp('bold')"
-                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
-                  >
-                    B
-                  </button>
-                  <button
-                    id="se-txt-italic-btn"
-                    type="button"
-                    onclick="toggleSelectedStudioTextProp('italic')"
-                    class="py-1.5 rounded bg-slate-800 border border-slate-700 italic"
-                  >
-                    I
-                  </button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ align: 'left' }, true)"
-                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
-                  >
-                    <i class="fa-solid fa-align-left"></i>
-                  </button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ align: 'center' }, true)"
-                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
-                  >
-                    <i class="fa-solid fa-align-center"></i>
-                  </button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ align: 'right' }, true)"
-                    class="py-1.5 rounded bg-slate-800 border border-slate-700"
-                  >
-                    <i class="fa-solid fa-align-right"></i>
-                  </button>
+                <div class="grid grid-cols-6 gap-1 text-xs font-bold">
+                  <button id="se-txt-bold-btn" type="button" onclick="toggleSelectedStudioTextProp('bold')" class="py-1 rounded bg-slate-800 border border-slate-700">B</button>
+                  <button id="se-txt-italic-btn" type="button" onclick="toggleSelectedStudioTextProp('italic')" class="py-1 rounded bg-slate-800 border border-slate-700 italic">I</button>
+                  <button id="se-txt-upper-btn" type="button" onclick="toggleSelectedStudioTextProp('uppercase')" title="UPPERCASE" class="py-1 rounded bg-slate-800 border border-slate-700 text-[10px]">AA</button>
+                  <button type="button" onclick="updateSelectedStudioText({ align: 'left' }, true)" class="py-1 rounded bg-slate-800 border border-slate-700"><i class="fa-solid fa-align-left"></i></button>
+                  <button type="button" onclick="updateSelectedStudioText({ align: 'center' }, true)" class="py-1 rounded bg-slate-800 border border-slate-700"><i class="fa-solid fa-align-center"></i></button>
+                  <button type="button" onclick="updateSelectedStudioText({ align: 'right' }, true)" class="py-1 rounded bg-slate-800 border border-slate-700"><i class="fa-solid fa-align-right"></i></button>
                 </div>
 
-                <!-- Fill Color + Swatches -->
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <div class="se-lbl"><span>Spacing</span><span id="se-val-text-spacing" class="se-val">0</span></div>
+                    <input id="se-text-spacing" type="range" min="-2" max="24" value="0" oninput="updateSelectedStudioText({ letterSpacing: Number(this.value) })" onchange="commitStudioHistory('spacing')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Line Ht</span><span id="se-val-text-lh" class="se-val">1.2</span></div>
+                    <input id="se-text-lh" type="range" min="85" max="200" value="124" oninput="updateSelectedStudioText({ lineHeight: Number(this.value) / 100 })" onchange="commitStudioHistory('lh')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <div class="se-lbl"><span>Rotate</span><span id="se-val-text-rot" class="se-val">0°</span></div>
+                    <input id="se-text-rot" type="range" min="-180" max="180" value="0" oninput="updateSelectedStudioText({ rot: Number(this.value) })" onchange="commitStudioHistory('trot')" class="studio-slider" />
+                  </div>
+                </div>
+
+                <!-- Text Fill + Gradient Option + Swatches -->
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-semibold mr-1">Color:</span>
-                  <input
-                    id="se-text-color"
-                    type="color"
-                    value="#ffffff"
-                    onchange="updateSelectedStudioText({ color: this.value }, true)"
-                    class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#ffffff' }, true)"
-                    class="w-5 h-5 rounded-full bg-white border border-slate-500"
-                  ></button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#070a12' }, true)"
-                    class="w-5 h-5 rounded-full bg-[#070a12] border border-slate-500"
-                  ></button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#facc15' }, true)"
-                    class="w-5 h-5 rounded-full bg-yellow-400 border border-slate-500"
-                  ></button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#f97316' }, true)"
-                    class="w-5 h-5 rounded-full bg-orange-500 border border-slate-500"
-                  ></button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#22d3ee' }, true)"
-                    class="w-5 h-5 rounded-full bg-cyan-400 border border-slate-500"
-                  ></button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioText({ color: '#ef4444' }, true)"
-                    class="w-5 h-5 rounded-full bg-red-500 border border-slate-500"
-                  ></button>
+                  <span class="text-[10.5px] font-semibold">Color:</span>
+                  <input id="se-text-color" type="color" value="#ffffff" onchange="updateSelectedStudioText({ color: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700 cursor-pointer" />
+                  <label class="flex items-center gap-1 text-[10px] text-cyan-300">
+                    <input id="se-text-grad-on" type="checkbox" onchange="updateSelectedStudioText({ gradEnabled: this.checked }, true)" class="accent-cyan-400" />
+                    <span>Grad</span>
+                  </label>
+                  <input id="se-text-grad-color" type="color" value="#facc15" onchange="updateSelectedStudioText({ gradColor: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700 cursor-pointer" />
+                  <button type="button" onclick="updateSelectedStudioText({ color: '#ffffff' }, true)" class="se-swatch bg-white"></button>
+                  <button type="button" onclick="updateSelectedStudioText({ color: '#070a12' }, true)" class="se-swatch bg-[#070a12]"></button>
+                  <button type="button" onclick="updateSelectedStudioText({ color: '#facc15' }, true)" class="se-swatch bg-yellow-400"></button>
+                  <button type="button" onclick="updateSelectedStudioText({ color: '#f97316' }, true)" class="se-swatch bg-orange-500"></button>
+                  <button type="button" onclick="updateSelectedStudioText({ color: '#22d3ee' }, true)" class="se-swatch bg-cyan-400"></button>
                 </div>
 
-                <!-- Stroke & Shadow -->
+                <!-- Outline & Shadow -->
                 <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
                   <div>
                     <div class="flex items-center justify-between text-[10px]">
                       <span>Outline</span>
-                      <input
-                        id="se-text-stroke-color"
-                        type="color"
-                        value="#000000"
-                        onchange="updateSelectedStudioText({ strokeColor: this.value }, true)"
-                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
-                      />
+                      <input id="se-text-stroke-color" type="color" value="#000000" onchange="updateSelectedStudioText({ strokeColor: this.value }, true)" class="w-5 h-4 rounded bg-slate-900 border border-slate-700" />
                     </div>
-                    <input
-                      id="se-text-stroke-width"
-                      type="range"
-                      min="0"
-                      max="18"
-                      value="0"
-                      oninput="updateSelectedStudioText({ strokeWidth: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
+                    <input id="se-text-stroke-width" type="range" min="0" max="18" value="0" oninput="updateSelectedStudioText({ strokeWidth: Number(this.value) })" onchange="commitStudioHistory('outline')" class="studio-slider" />
                   </div>
                   <div>
                     <div class="flex items-center justify-between text-[10px]">
                       <span>Shadow</span>
-                      <input
-                        id="se-text-shadow-color"
-                        type="color"
-                        value="#000000"
-                        onchange="updateSelectedStudioText({ shadowColor: this.value }, true)"
-                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
-                      />
+                      <input id="se-text-shadow-color" type="color" value="#000000" onchange="updateSelectedStudioText({ shadowColor: this.value }, true)" class="w-5 h-4 rounded bg-slate-900 border border-slate-700" />
                     </div>
-                    <input
-                      id="se-text-shadow-blur"
-                      type="range"
-                      min="0"
-                      max="30"
-                      value="8"
-                      oninput="updateSelectedStudioText({ shadowBlur: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
+                    <input id="se-text-shadow-blur" type="range" min="0" max="32" value="8" oninput="updateSelectedStudioText({ shadowBlur: Number(this.value) })" onchange="commitStudioHistory('shadow')" class="studio-slider" />
                   </div>
                 </div>
 
-                <!-- Banner / Pill Box Behind Text -->
+                <!-- Backdrop Banner Box Behind Text -->
                 <div class="space-y-1.5 pt-1 border-t border-slate-800/80">
-                  <div class="flex items-center justify-between text-[11px]">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                     <label class="flex items-center gap-1.5 font-bold text-slate-200">
-                      <input
-                        id="se-text-box-on"
-                        type="checkbox"
-                        onchange="updateSelectedStudioText({ boxEnabled: this.checked }, true)"
-                        class="accent-cyan-400"
-                      />
-                      <span>Backdrop Banner Box</span>
+                      <input id="se-text-box-on" type="checkbox" onchange="updateSelectedStudioText({ boxEnabled: this.checked }, true)" class="accent-cyan-400" />
+                      <span>Banner Box</span>
                     </label>
-                    <input
-                      id="se-text-box-color"
-                      type="color"
-                      value="#0a0f1c"
-                      onchange="updateSelectedStudioText({ boxColor: this.value }, true)"
-                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
-                    />
+                    <select id="se-text-box-style" onchange="updateSelectedStudioText({ boxStyle: this.value, boxEnabled: true }, true)" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-slate-200">
+                      <option value="solid">Solid</option>
+                      <option value="grad">Gradient</option>
+                      <option value="accent">Accent Bar</option>
+                    </select>
+                    <div class="flex items-center gap-1">
+                      <input id="se-text-box-color" type="color" value="#0a0f1c" onchange="updateSelectedStudioText({ boxColor: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700" />
+                      <input id="se-text-box-color2" type="color" value="#1e3a8a" onchange="updateSelectedStudioText({ boxColor2: this.value }, true)" title="Banner Gradient/Accent Color" class="w-6 h-5 rounded bg-slate-900 border border-slate-700" />
+                    </div>
                   </div>
-                  <div class="grid grid-cols-2 gap-2 text-[10px]">
+                  <div class="grid grid-cols-3 gap-2 text-[10px]">
                     <div>
-                      <span>Box Radius</span>
-                      <input
-                        id="se-text-box-radius"
-                        type="range"
-                        min="0"
-                        max="50"
-                        value="16"
-                        oninput="updateSelectedStudioText({ boxRadius: Number(this.value) })"
-                        onchange="commitStudioHistory()"
-                        class="studio-slider"
-                      />
+                      <span>Radius</span>
+                      <input id="se-text-box-radius" type="range" min="0" max="60" value="16" oninput="updateSelectedStudioText({ boxRadius: Number(this.value) })" onchange="commitStudioHistory('rad')" class="studio-slider" />
+                    </div>
+                    <div>
+                      <span>Pad X</span>
+                      <input id="se-text-box-padx" type="range" min="8" max="90" value="34" oninput="updateSelectedStudioText({ boxPadX: Number(this.value) })" onchange="commitStudioHistory('pad')" class="studio-slider" />
                     </div>
                     <div>
                       <span>Opacity</span>
-                      <input
-                        id="se-text-opacity"
-                        type="range"
-                        min="15"
-                        max="100"
-                        value="100"
-                        oninput="updateSelectedStudioText({ opacity: Number(this.value) / 100 })"
-                        onchange="commitStudioHistory()"
-                        class="studio-slider"
-                      />
+                      <input id="se-text-opacity" type="range" min="15" max="100" value="100" oninput="updateSelectedStudioText({ opacity: Number(this.value) / 100 })" onchange="commitStudioHistory('op')" class="studio-slider" />
                     </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- TAB 4: ELEMENTS, CUTOUT PHOTOS, SHAPES, TEMPLATES & LAYERS -->
-            <div id="se-panel-elements" class="se-tab-panel hidden space-y-3.5">
+            <!-- TAB 4: ELEMENTS, PNG/JPG PHOTOS, SHAPES, TEMPLATES & LAYERS -->
+            <div id="se-panel-elements" class="se-tab-panel hidden space-y-3">
               <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
                 <label
-                  class="cursor-pointer py-2 px-2 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold text-center flex items-center justify-center gap-1"
+                  class="cursor-pointer py-1.5 px-2 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-extrabold text-center flex items-center justify-center gap-1"
                 >
                   <i class="fa-solid fa-image"></i>
-                  <span>+ Photo / Logo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    class="hidden"
-                    onchange="addStudioImageLayer(event)"
-                  />
+                  <span>+ Photo / PNG / JPG</span>
+                  <input type="file" accept="image/*" multiple class="hidden" onchange="addStudioImageLayer(event)" />
                 </label>
-                <button
-                  type="button"
-                  onclick="addStudioShapeLayer('rect')"
-                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white"
-                >
-                  + Banner Box
+                <button type="button" onclick="addStudioSmartRecommendedBanner()" class="py-1.5 px-2 rounded-lg bg-gradient-to-r from-amber-500/90 to-orange-500/90 text-slate-950 font-extrabold">
+                  + Auto Color Banner
                 </button>
-                <button
-                  type="button"
-                  onclick="addStudioShapeLayer('tricolor')"
-                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-orange-500/40 text-amber-300"
-                >
-                  + Tricolor Strip
-                </button>
-                <button
-                  type="button"
-                  onclick="addStudioShapeLayer('frame')"
-                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-yellow-500/40 text-yellow-300"
-                >
-                  + Border Frame
-                </button>
-                <button
-                  type="button"
-                  onclick="addStudioShapeLayer('circle')"
-                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300"
-                >
-                  + Circle Badge
-                </button>
-                <button
-                  type="button"
-                  onclick="addStudioShapeLayer('ribbon')"
-                  class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300"
-                >
-                  + Corner Ribbon
-                </button>
+                <button type="button" onclick="addStudioShapeLayer('rect')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white">+ Banner Box</button>
+                <button type="button" onclick="addStudioShapeLayer('tricolor')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-orange-500/40 text-amber-300">+ Tricolor Strip</button>
+                <button type="button" onclick="addStudioShapeLayer('frame')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-yellow-500/40 text-yellow-300">+ Border Frame</button>
+                <button type="button" onclick="addStudioShapeLayer('circle')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300">+ Circle Badge</button>
+                <button type="button" onclick="addStudioShapeLayer('ribbon')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300">+ Corner Ribbon</button>
+                <button type="button" onclick="addStudioTextLayer('badge')" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300">+ Star Verified Pill</button>
               </div>
 
               <!-- Selected Image Layer Controls -->
-              <div
-                id="se-img-controls"
-                class="hidden p-2.5 rounded-xl bg-slate-900/90 border border-cyan-500/30 space-y-2"
-              >
+              <div id="se-img-controls" class="hidden se-card border-cyan-500/35 space-y-2">
                 <div class="flex items-center justify-between text-[11px] font-bold">
-                  <span class="text-cyan-300">Selected Image Settings</span>
-                  <button
-                    type="button"
-                    onclick="switchStudioTab('transform')"
-                    class="text-[10px] text-emerald-300 hover:underline"
-                  >
-                    Remove BG →
-                  </button>
+                  <span class="text-cyan-300">Selected Image (PNG/JPG)</span>
+                  <div class="flex items-center gap-2">
+                    <button type="button" onclick="switchStudioTab('transform')" class="text-[10px] text-emerald-300 hover:underline">Remove BG →</button>
+                    <button type="button" onclick="deleteSelectedStudioLayer()" class="text-[10px] text-rose-300 hover:underline">Remove</button>
+                  </div>
                 </div>
-                <div class="grid grid-cols-3 gap-1 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioImage({ clip: 'rect' }, true)"
-                    class="py-1 rounded bg-slate-800 border border-slate-700"
-                  >
-                    Rect
-                  </button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioImage({ clip: 'rounded' }, true)"
-                    class="py-1 rounded bg-slate-800 border border-slate-700"
-                  >
-                    Rounded
-                  </button>
-                  <button
-                    type="button"
-                    onclick="updateSelectedStudioImage({ clip: 'circle' }, true)"
-                    class="py-1 rounded bg-slate-800 border border-cyan-500/40 text-cyan-300"
-                  >
-                    Circle
-                  </button>
+                <div class="grid grid-cols-4 gap-1 text-[10px] font-bold">
+                  <button type="button" onclick="updateSelectedStudioImage({ clip: 'rect' }, true)" class="py-1 rounded bg-slate-800 border border-slate-700">Rect</button>
+                  <button type="button" onclick="updateSelectedStudioImage({ clip: 'rounded' }, true)" class="py-1 rounded bg-slate-800 border border-slate-700">Rounded</button>
+                  <button type="button" onclick="updateSelectedStudioImage({ clip: 'circle' }, true)" class="py-1 rounded bg-slate-800 border border-cyan-500/40 text-cyan-300">Circle</button>
+                  <button type="button" onclick="toggleSelectedStudioImageShadow()" class="py-1 rounded bg-slate-800 border border-slate-700 text-amber-300">Shadow</button>
                 </div>
-                <div class="grid grid-cols-2 gap-2 text-[10px]">
+                <div class="grid grid-cols-3 gap-2 text-[10px]">
                   <div>
                     <div class="flex items-center justify-between">
                       <span>Border</span>
-                      <input
-                        id="se-img-border-color"
-                        type="color"
-                        value="#facc15"
-                        onchange="updateSelectedStudioImage({ borderColor: this.value }, true)"
-                        class="w-5 h-4 rounded bg-slate-900 border border-slate-700"
-                      />
+                      <input id="se-img-border-color" type="color" value="#facc15" onchange="updateSelectedStudioImage({ borderColor: this.value }, true)" class="w-5 h-4 rounded bg-slate-900 border border-slate-700" />
                     </div>
-                    <input
-                      id="se-img-border-width"
-                      type="range"
-                      min="0"
-                      max="24"
-                      value="0"
-                      oninput="updateSelectedStudioImage({ borderWidth: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
+                    <input id="se-img-border-width" type="range" min="0" max="24" value="0" oninput="updateSelectedStudioImage({ borderWidth: Number(this.value) })" onchange="commitStudioHistory('imgB')" class="studio-slider" />
                   </div>
                   <div>
                     <span>Opacity</span>
-                    <input
-                      id="se-img-opacity"
-                      type="range"
-                      min="10"
-                      max="100"
-                      value="100"
-                      oninput="updateSelectedStudioImage({ opacity: Number(this.value) / 100 })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
+                    <input id="se-img-opacity" type="range" min="10" max="100" value="100" oninput="updateSelectedStudioImage({ opacity: Number(this.value) / 100 })" onchange="commitStudioHistory('imgO')" class="studio-slider" />
+                  </div>
+                  <div>
+                    <span>Blend</span>
+                    <select id="se-img-blend" onchange="updateSelectedStudioImage({ blendMode: this.value }, true)" class="w-full mt-0.5 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-slate-200">
+                      <option value="source-over">Normal</option>
+                      <option value="multiply">Multiply</option>
+                      <option value="screen">Screen</option>
+                      <option value="overlay">Overlay</option>
+                    </select>
                   </div>
                 </div>
               </div>
 
               <!-- Selected Shape Layer Controls -->
-              <div
-                id="se-shape-controls"
-                class="hidden p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/30 space-y-2"
-              >
-                <span class="text-[11px] font-bold text-amber-300 block"
-                  >Selected Shape Settings</span
-                >
+              <div id="se-shape-controls" class="hidden se-card border-amber-500/35 space-y-2">
+                <span class="text-[11px] font-bold text-amber-300 block">Selected Shape Settings</span>
                 <div class="flex flex-wrap items-center gap-2 text-[10px]">
-                  <label class="flex items-center gap-1"
-                    >Fill
-                    <input
-                      id="se-shape-fill"
-                      type="color"
-                      value="#0f172a"
-                      onchange="updateSelectedStudioShape({ fill: this.value }, true)"
-                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
-                  /></label>
-                  <label class="flex items-center gap-1"
-                    >Stroke
-                    <input
-                      id="se-shape-stroke"
-                      type="color"
-                      value="#facc15"
-                      onchange="updateSelectedStudioShape({ stroke: this.value }, true)"
-                      class="w-6 h-5 rounded bg-slate-900 border border-slate-700"
-                  /></label>
-                  <label class="flex items-center gap-1"
-                    >Stroke W
-                    <input
-                      id="se-shape-stroke-w"
-                      type="range"
-                      min="0"
-                      max="28"
-                      value="4"
-                      oninput="updateSelectedStudioShape({ strokeWidth: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="w-16 studio-slider"
-                  /></label>
+                  <label class="flex items-center gap-1">Fill <input id="se-shape-fill" type="color" value="#0f172a" onchange="updateSelectedStudioShape({ fill: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700" /></label>
+                  <label class="flex items-center gap-1 text-cyan-300">
+                    <input id="se-shape-grad-on" type="checkbox" onchange="updateSelectedStudioShape({ gradEnabled: this.checked }, true)" class="accent-cyan-400" />
+                    <span>Grad</span>
+                    <input id="se-shape-fill2" type="color" value="#1e3a8a" onchange="updateSelectedStudioShape({ fill2: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700" />
+                  </label>
+                  <label class="flex items-center gap-1">Stroke <input id="se-shape-stroke" type="color" value="#facc15" onchange="updateSelectedStudioShape({ stroke: this.value }, true)" class="w-6 h-5 rounded bg-slate-900 border border-slate-700" /></label>
+                  <label class="flex items-center gap-1">W <input id="se-shape-stroke-w" type="range" min="0" max="28" value="4" oninput="updateSelectedStudioShape({ strokeWidth: Number(this.value) })" onchange="commitStudioHistory('shS')" class="w-14 studio-slider" /></label>
                 </div>
                 <div class="grid grid-cols-2 gap-2 text-[10px]">
-                  <div>
-                    <span>Radius</span>
-                    <input
-                      id="se-shape-radius"
-                      type="range"
-                      min="0"
-                      max="80"
-                      value="16"
-                      oninput="updateSelectedStudioShape({ radius: Number(this.value) })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
-                  </div>
-                  <div>
-                    <span>Opacity</span>
-                    <input
-                      id="se-shape-opacity"
-                      type="range"
-                      min="10"
-                      max="100"
-                      value="100"
-                      oninput="updateSelectedStudioShape({ opacity: Number(this.value) / 100 })"
-                      onchange="commitStudioHistory()"
-                      class="studio-slider"
-                    />
-                  </div>
+                  <div><span>Radius</span><input id="se-shape-radius" type="range" min="0" max="80" value="16" oninput="updateSelectedStudioShape({ radius: Number(this.value) })" onchange="commitStudioHistory('shR')" class="studio-slider" /></div>
+                  <div><span>Opacity</span><input id="se-shape-opacity" type="range" min="10" max="100" value="100" oninput="updateSelectedStudioShape({ opacity: Number(this.value) / 100 })" onchange="commitStudioHistory('shO')" class="studio-slider" /></div>
                 </div>
               </div>
 
               <!-- 1-Click Starter Templates -->
-              <div class="space-y-1.5 pt-2 border-t border-slate-800">
-                <span
-                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
-                  >1-Click Political Templates</span
-                >
+              <div class="space-y-1.5 pt-1 border-t border-slate-800">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block">1-Click Political Templates</span>
                 <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onclick="applyStudioTemplate('png-footer')"
-                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300"
-                  >
-                    PNG Footer Bar
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioTemplate('png-tricolor')"
-                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-500/30 text-amber-300"
-                  >
-                    PNG Tricolor Frame
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioTemplate('poster-saffron')"
-                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-orange-300"
-                  >
-                    Poster Campaign
-                  </button>
-                  <button
-                    type="button"
-                    onclick="applyStudioTemplate('poster-cyber')"
-                    class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300"
-                  >
-                    OSCA Modern Card
-                  </button>
+                  <button type="button" onclick="applyStudioTemplate('png-footer')" class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300">PNG Footer Bar</button>
+                  <button type="button" onclick="applyStudioTemplate('png-tricolor')" class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-500/30 text-amber-300">PNG Tricolor Frame</button>
+                  <button type="button" onclick="applyStudioTemplate('poster-saffron')" class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-orange-300">Poster Campaign</button>
+                  <button type="button" onclick="applyStudioTemplate('poster-cyber')" class="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300">OSCA Modern Card</button>
                 </div>
               </div>
 
-              <!-- Interactive Layer Stack -->
+              <!-- Interactive Layer Stack (Base + Overlay + Paint with Lock/Hide/Reorder) -->
               <div class="space-y-1.5 pt-2 border-t border-slate-800">
-                <span
-                  class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block"
-                  >Layers Stack</span
-                >
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300">Layers Stack</span>
+                  <button type="button" onclick="toggleStudioLockAll()" class="text-[10px] font-bold text-amber-300 hover:underline">Lock / Unlock All</button>
+                </div>
                 <div id="se-layers-list" class="space-y-1.5 text-xs"></div>
               </div>
             </div>
 
-            <!-- TAB 5: DRAW & ALPHA ERASER BRUSH -->
+            <!-- TAB 5: ADVANCED DRAW, LINE & ALPHA/RESTORE ERASER -->
             <div id="se-panel-brush" class="se-tab-panel hidden space-y-3">
-              <div class="grid grid-cols-3 gap-1.5 text-xs font-bold">
-                <button
-                  id="se-mode-select-btn"
-                  type="button"
-                  onclick="setStudioPointerMode('select')"
-                  class="py-2 rounded-lg bg-cyan-500 text-slate-950 font-extrabold"
-                >
-                  Move/Select
-                </button>
-                <button
-                  id="se-mode-draw-btn"
-                  type="button"
-                  onclick="setStudioPointerMode('draw')"
-                  class="py-2 rounded-lg bg-slate-800 border border-slate-700 text-white"
-                >
-                  Paint Brush
-                </button>
-                <button
-                  id="se-mode-erase-btn"
-                  type="button"
-                  onclick="setStudioPointerMode('erase')"
-                  class="py-2 rounded-lg bg-slate-800 border border-rose-500/40 text-rose-300"
-                >
-                  Alpha Eraser
-                </button>
+              <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                <button id="se-mode-select-btn" type="button" onclick="setStudioPointerMode('select')" class="py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-extrabold">Move/Select</button>
+                <button id="se-mode-draw-btn" type="button" onclick="setStudioPointerMode('draw')" class="py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white">Paint Brush</button>
+                <button id="se-mode-erase-btn" type="button" onclick="setStudioPointerMode('erase')" class="py-1.5 rounded-lg bg-slate-800 border border-rose-500/40 text-rose-300">Alpha Eraser</button>
+                <button id="se-mode-line-btn" type="button" onclick="setStudioPointerMode('line')" class="py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-sky-300">Straight Line</button>
+                <button id="se-mode-glow-btn" type="button" onclick="setStudioPointerMode('glow')" class="py-1.5 rounded-lg bg-slate-800 border border-purple-500/40 text-purple-300">Neon Glow</button>
+                <button id="se-mode-restore-btn" type="button" onclick="setStudioPointerMode('restore')" class="py-1.5 rounded-lg bg-slate-800 border border-emerald-500/40 text-emerald-300">Restore Brush</button>
               </div>
 
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[11px] font-semibold mr-1">Brush Color:</span>
-                <input
-                  id="se-brush-color"
-                  type="color"
-                  value="#22d3ee"
-                  onchange="setStudioBrushProp('color', this.value)"
-                  class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onclick="setStudioBrushProp('color', '#ffffff')"
-                  class="w-5 h-5 rounded-full bg-white border border-slate-500"
-                ></button>
-                <button
-                  type="button"
-                  onclick="setStudioBrushProp('color', '#facc15')"
-                  class="w-5 h-5 rounded-full bg-yellow-400 border border-slate-500"
-                ></button>
-                <button
-                  type="button"
-                  onclick="setStudioBrushProp('color', '#f97316')"
-                  class="w-5 h-5 rounded-full bg-orange-500 border border-slate-500"
-                ></button>
-                <button
-                  type="button"
-                  onclick="setStudioBrushProp('color', '#000000')"
-                  class="w-5 h-5 rounded-full bg-black border border-slate-500"
-                ></button>
+              <div class="se-card space-y-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-semibold mr-1">Color:</span>
+                  <input id="se-brush-color" type="color" value="#22d3ee" onchange="setStudioBrushProp('color', this.value)" class="w-7 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer" />
+                  <button type="button" onclick="setStudioBrushProp('color', '#ffffff')" class="se-swatch bg-white"></button>
+                  <button type="button" onclick="setStudioBrushProp('color', '#facc15')" class="se-swatch bg-yellow-400"></button>
+                  <button type="button" onclick="setStudioBrushProp('color', '#f97316')" class="se-swatch bg-orange-500"></button>
+                  <button type="button" onclick="setStudioBrushProp('color', '#ef4444')" class="se-swatch bg-red-500"></button>
+                  <button type="button" onclick="setStudioBrushProp('color', '#000000')" class="se-swatch bg-black"></button>
+                </div>
+                <div class="grid grid-cols-1 gap-2">
+                  <div>
+                    <div class="se-lbl"><span>Brush Size</span><span id="se-val-brush-size" class="se-val">24 px</span></div>
+                    <input id="se-brush-size" type="range" min="2" max="140" value="24" oninput="setStudioBrushProp('size', Number(this.value))" class="studio-slider" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <div class="se-lbl"><span>Softness</span><span id="se-val-brush-soft" class="se-val">30%</span></div>
+                      <input id="se-brush-soft" type="range" min="0" max="100" value="30" oninput="setStudioBrushProp('soft', Number(this.value))" class="studio-slider" />
+                    </div>
+                    <div>
+                      <div class="se-lbl"><span>Opacity</span><span id="se-val-brush-alpha" class="se-val">100%</span></div>
+                      <input id="se-brush-alpha" type="range" min="5" max="100" value="100" oninput="setStudioBrushProp('opacity', Number(this.value) / 100)" class="studio-slider" />
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between text-[10.5px] pt-1">
+                  <label class="flex items-center gap-1.5 text-slate-300">
+                    <input id="se-brush-smooth" type="checkbox" checked onchange="setStudioBrushProp('smooth', this.checked)" class="accent-cyan-400" />
+                    <span>Smooth Stabilizer</span>
+                  </label>
+                  <span id="se-brush-target-lbl" class="text-[10px] font-bold text-cyan-300">Target: Paint Overlay</span>
+                </div>
               </div>
 
-              <div>
-                <div class="flex justify-between text-[11px]">
-                  <span>Brush Size</span>
-                  <span id="se-val-brush-size" class="font-mono text-cyan-300"
-                    >24 px</span
-                  >
-                </div>
-                <input
-                  id="se-brush-size"
-                  type="range"
-                  min="2"
-                  max="100"
-                  value="24"
-                  oninput="setStudioBrushProp('size', Number(this.value))"
-                  class="studio-slider"
-                />
+              <div class="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                <button type="button" onclick="clearStudioPaintLayer()" class="py-1.5 rounded-lg bg-slate-800 hover:bg-red-600/80 border border-slate-700 text-slate-200">
+                  Clear Paint Strokes
+                </button>
+                <button type="button" onclick="toggleStudioPaintLock()" id="se-paint-lock-btn" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300">
+                  <i class="fa-solid fa-lock-open mr-1"></i>Lock Paint
+                </button>
               </div>
-              <div>
-                <div class="flex justify-between text-[11px]">
-                  <span>Softness</span>
-                  <span id="se-val-brush-soft" class="font-mono text-cyan-300"
-                    >30%</span
-                  >
-                </div>
-                <input
-                  id="se-brush-soft"
-                  type="range"
-                  min="0"
-                  max="100"
-                  value="30"
-                  oninput="setStudioBrushProp('soft', Number(this.value))"
-                  class="studio-slider"
-                />
-              </div>
-              <div>
-                <div class="flex justify-between text-[11px]">
-                  <span>Opacity</span>
-                  <span id="se-val-brush-alpha" class="font-mono text-cyan-300"
-                    >100%</span
-                  >
-                </div>
-                <input
-                  id="se-brush-alpha"
-                  type="range"
-                  min="10"
-                  max="100"
-                  value="100"
-                  oninput="setStudioBrushProp('opacity', Number(this.value) / 100)"
-                  class="studio-slider"
-                />
-              </div>
-
-              <button
-                type="button"
-                onclick="clearStudioPaintLayer()"
-                class="w-full py-2 rounded-lg bg-slate-800 hover:bg-red-600/80 border border-slate-700 text-xs font-bold text-slate-200"
-              >
-                Clear Freehand Paint Strokes
-              </button>
               <p class="text-[10px] text-slate-400">
-                Tip: Alpha Eraser erases transparency on the selected Image
-                layer (or Base PNG if no image layer is selected).
+                Alpha Eraser erases transparency on the selected Image/Base. Restore Brush paints back original pixels after over-erasing or BG removal!
               </p>
             </div>
           </div>
@@ -5786,6 +5554,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.20" charset="UTF-8"></script>
+    <script src="app.js?v=3.23" charset="UTF-8"></script>
   </body>
 </html>
