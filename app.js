@@ -5,7 +5,16 @@ const ADMIN_ACCESS_PASSWORD_CUSTOM = "";
 // SHA-256 digest of default Admin passcode (no plaintext default stored)
 const ADMIN_ACCESS_PASSWORD_HASH = "5ee778fd946d6229016677835e5670e26a5b4e3a3c22d710c306731fdbe380b0";
 const ADMIN_SESSION_IDLE_MS = 30 * 60 * 1000;
-const AUTH_MAX_FAILED_ATTEMPTS = 5;
+const AUTH_MAX_FAILED_ATTEMPTS = 3;
+const ADMIN_BASE_LOCK_MS = 60 * 60 * 1000; // 1 hour on 3rd failed attempt
+const ADMIN_ESCALATION_MULTIPLIER = 3; // 3x per attempt/round after 3 attempts exhausted
+const ADMIN_MAX_STRIKES = 8;
+const ADMIN_LINK_CIPHER_KEY = "OSCA_INDIA_ADMIN_ROUTE_HMAC_V1";
+const ADMIN_SEC_STORAGE_KEY = "osca_admin_sec_v2";
+const ADMIN_SEC_COOKIE_NAME = "osca_adm_lk";
+const ADMIN_SEC_CACHE_NAME = "osca-sec-guard-v1";
+const ADMIN_SEC_CACHE_PATH = "/__osca_admin_sec_guard_v2__";
+const ADMIN_ACTIVE_WIN_KEY = "osca_admin_active_win_v1";
 function sha256Hex(str) { const bytes = new TextEncoder().encode(String(str || ""));
 const K = [
 0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
@@ -113,7 +122,56 @@ if (!leader.shareSecret || !/^[A-Za-z0-9_-]{10,64}$/.test(String(leader.shareSec
 }
 if (!leader.shareSalt || !/^[A-Za-z0-9_-]{3,12}$/.test(String(leader.shareSalt))) { leader.shareSalt = generateRandomBase64UrlToken(2);
 }
+if (leader.lastLinkedName === undefined) {
+const rawNm = String(leader.name || "").trim();
+leader.lastLinkedName = /^Leader\s*#?\d*$/i.test(rawNm) ? "" : rawNm;
+}
 return leader.shareSecret;
+}
+function updateLeaderLiveLinkDom(leader, precomputedTok = null) {
+if (!leader) return "";
+const tok = precomputedTok || encryptLeaderLinkToken(leader);
+document.querySelectorAll(`[data-leader-link-preview="${leader.id}"]`).forEach((el) => {
+el.textContent = tok ? `?l=${tok}` : "Reset";
+el.classList.remove("text-cyan-300");
+el.classList.add("text-emerald-300");
+});
+if (typeof activeShareLeaderId !== "undefined" && activeShareLeaderId === leader.id) {
+const linkVal = getPermanentLeaderLink(leader.id);
+const linkEl = document.getElementById("share-link-input");
+if (linkEl && linkEl.value !== linkVal) linkEl.value = linkVal;
+const syncedMsg = syncShareMessageLinkLine(leader, linkVal);
+updateShareWhatsAppHref(leader, linkVal, syncedMsg);
+}
+return tok;
+}
+function rotateLeaderTokenInPlace(leader, reasonName = null) {
+if (!leader || isLeaderMarkedDeleted(leader)) return "";
+leader.shareSecret = generateRandomBase64UrlToken(7);
+leader.shareSalt = generateRandomBase64UrlToken(2);
+leader.customShareLink = "";
+if (reasonName !== null) leader.lastLinkedName = String(reasonName).trim();
+const tok = encryptLeaderLinkToken(leader);
+updateLeaderLiveLinkDom(leader, tok);
+return tok;
+}
+function syncLeaderTokenIfNameChanged(leader, newRawName) {
+if (!leader || isLeaderMarkedDeleted(leader)) return false;
+const s = String(newRawName ?? "").trim();
+const normNew = /^Leader\s*#?\d*$/i.test(s) ? "" : s;
+const prevRaw = String(leader.lastLinkedName ?? "").trim();
+const normPrev = /^Leader\s*#?\d*$/i.test(prevRaw) ? "" : prevRaw;
+if (!leader.shareSecret || !leader.shareSalt) {
+ensureLeaderShareSecret(leader);
+leader.lastLinkedName = normNew;
+updateLeaderLiveLinkDom(leader, encryptLeaderLinkToken(leader));
+return false;
+}
+if (normNew !== normPrev) {
+rotateLeaderTokenInPlace(leader, normNew);
+return true;
+}
+return false;
 }
 function ensureAllAdminShareSecrets() { if (!isAdminUnlocked()) return false;
 let updated = false;
@@ -206,48 +264,476 @@ return { version: 2, id: String(num), number: num, secret: parsed[2], token: tok
 function getExpectedAdminPasswordHash() { const custom = String(ADMIN_ACCESS_PASSWORD_CUSTOM || "").trim();
 return custom ? sha256Hex(custom) : ADMIN_ACCESS_PASSWORD_HASH;
 }
-function getAuthGuardState(scope) {
+function generateAdminLinkToken() { const saltBytes = new Uint8Array(4);
+if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(saltBytes);
+else for (let i = 0; i < 4; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+const saltB64 = bytesToBase64Url(saltBytes);
+const mac = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|${getExpectedAdminPasswordHash()}|${saltB64}`).slice(0, 14);
+return `A1${saltB64}${bytesToBase64Url(mac)}`;
+}
+function verifyAdminLinkToken(rawTok) { const tok = String(rawTok || "").trim();
+if (!/^A1[A-Za-z0-9_-]{24,64}$/.test(tok)) return false;
+const body = tok.slice(2);
+if (body.length < 24) return false;
+const saltB64 = body.slice(0, 6);
+const macGotB64 = body.slice(6);
+const expMac = bytesToBase64Url(sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|${getExpectedAdminPasswordHash()}|${saltB64}`).slice(0, 14));
+if (macGotB64.length !== expMac.length) return false;
+let diff = 0;
+for (let i = 0; i < expMac.length; i++) diff |= macGotB64.charCodeAt(i) ^ expMac.charCodeAt(i);
+return diff === 0;
+}
+let adminRouteTamperedState = { blocked: false, reason: "" };
+function validateAdminRouteSecurity() { const params = new URLSearchParams(window.location.search);
+if (params.get("share") || params.get("l") || params.get("leader")) { adminRouteTamperedState = { blocked: false, reason: "" };
+document.documentElement.classList.remove("admin-route-blocked");
+return adminRouteTamperedState;
+}
+const pName = window.location.pathname || "/";
+const hashStr = window.location.hash || "";
+const allowedKeys = new Set(["view", "gdrive", "a"]);
+let reason = "";
+if (!/^\/(?:index\.html)?$/i.test(pName)) { reason = "Unauthorized path detected in Admin URL."; }
+else if (hashStr.length > 0) { reason = "Unexpected URL fragment (#) modified in Admin link."; }
+else { for (const [k, v] of params.entries()) {
+if (!allowedKeys.has(k)) { reason = `Unauthorized parameter "${k}" detected in Admin URL.`; break; }
+if (k === "view" && v !== "leaders") { reason = `Invalid view parameter "${v}" in Admin link.`; break; }
+if (k === "gdrive" && !/^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(v)) { reason = "Modified or untrusted Sync URL in Admin link."; break; }
+if (k === "a" && !verifyAdminLinkToken(v)) { reason = "Secured Admin Link signature (?a=) is tampered or invalid."; break; }
+}
+}
+if (reason) {
+adminRouteTamperedState = { blocked: true, reason };
+try { sessionStorage.removeItem("osca_admin_unlocked"); sessionStorage.removeItem("osca_admin_token"); sessionStorage.removeItem("osca_admin_last_active"); } catch (_) {}
+document.documentElement.classList.add("admin-locked", "admin-route-blocked");
+const tamperEl = document.getElementById("admin-tamper-alert");
+const tamperMsgEl = document.getElementById("admin-tamper-reason");
+if (tamperEl) tamperEl.classList.remove("hidden");
+if (tamperMsgEl) tamperMsgEl.textContent = `${reason} Any URL edit disables Admin access.`;
+} else {
+adminRouteTamperedState = { blocked: false, reason: "" };
+document.documentElement.classList.remove("admin-route-blocked");
+const tamperEl = document.getElementById("admin-tamper-alert");
+if (tamperEl) tamperEl.classList.add("hidden");
+}
+return adminRouteTamperedState;
+}
+function openVerifiedRootAdminUrl() { window.location.href = getBasePortalUrl(); }
+function copySecuredAdminLink() { if (!isAdminUnlocked()) { showToast("Unlock Admin first to generate secured link.", "error"); return; }
+const u = new URL(getBasePortalUrl());
+u.search = ""; u.hash = "";
+u.searchParams.set("a", generateAdminLinkToken());
+const linkStr = u.toString();
+if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(linkStr).catch(() => {});
+} else {
+const tmp = document.createElement("input");
+tmp.value = linkStr; document.body.appendChild(tmp); tmp.select(); document.execCommand("copy"); tmp.remove();
+}
+showToast("Secured Admin Link copied! Editing even 1 char blocks access.", "success");
+}
+let _cachedAdminDeviceFp = "";
+function getAdminDeviceFingerprintHash() {
+if (_cachedAdminDeviceFp) return _cachedAdminDeviceFp;
 try {
-return (
-JSON.parse(localStorage.getItem(`osca_sec_guard_${scope}`) || "null") || {
-fails: 0, lockUntil: 0, strikes: 0, }
-);
-} catch (_) { return { fails: 0, lockUntil: 0, strikes: 0 };
+const tz = (typeof Intl !== "undefined" && Intl.DateTimeFormat) ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
+const raw = [navigator.userAgent || "", navigator.platform || "", navigator.language || "", screen?.width || 0, screen?.height || 0, screen?.colorDepth || 0, navigator.hardwareConcurrency || 0, navigator.deviceMemory || 0, tz].join("|");
+_cachedAdminDeviceFp = sha256Hex(raw).slice(0, 32);
+} catch (_) { _cachedAdminDeviceFp = "osca_dev_fallback"; }
+return _cachedAdminDeviceFp;
+}
+const ADMIN_TAB_ID = (() => {
+try {
+let tid = sessionStorage.getItem("osca_tab_nonce");
+if (!tid) { tid = generateRandomBase64UrlToken(6); sessionStorage.setItem("osca_tab_nonce", tid); }
+return tid;
+} catch (_) { return generateRandomBase64UrlToken(6); }
+})();
+let adminOtherWindowConflict = false;
+const adminSecChannel = (typeof BroadcastChannel !== "undefined") ? new BroadcastChannel("osca_admin_security_bus") : null;
+let _memAdminSecGuard = null;
+let _adminGuardClearedExplicitly = false;
+function pickStrongerGuardRecord(a, b) {
+if (!a) return b || { fails: 0, lockUntil: 0, strikes: 0, lockedAt: 0, lastSeenWallTs: 0, deviceFp: "" };
+if (!b) return a;
+const lockA = Number(a.lockUntil) || 0;
+const lockB = Number(b.lockUntil) || 0;
+const strA = Number(a.strikes) || 0;
+const strB = Number(b.strikes) || 0;
+const failA = Number(a.fails) || 0;
+const failB = Number(b.fails) || 0;
+if (lockB > lockA || (lockB === lockA && strB > strA) || (lockB === lockA && strB === strA && failB > failA)) {
+return { ...a, ...b, lockUntil: Math.max(lockA, lockB), strikes: Math.max(strA, strB), lastSeenWallTs: Math.max(Number(a.lastSeenWallTs) || 0, Number(b.lastSeenWallTs) || 0) };
+}
+return { ...b, ...a, lockUntil: Math.max(lockA, lockB), strikes: Math.max(strA, strB), lastSeenWallTs: Math.max(Number(a.lastSeenWallTs) || 0, Number(b.lastSeenWallTs) || 0) };
+}
+function readAdminCookieGuard() {
+try {
+const m = (document.cookie || "").match(/(?:^|;\s*)osca_adm_lk=([^;]+)/);
+if (!m) return null;
+const parsed = JSON.parse(decodeURIComponent(m[1]));
+return parsed && typeof parsed === "object" ? parsed : null;
+} catch (_) { return null; }
+}
+function writeAdminCookieGuard(rec, clearAll = false) {
+try {
+if (clearAll) {
+document.cookie = `${ADMIN_SEC_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+return;
+}
+const payload = encodeURIComponent(JSON.stringify({ fails: rec.fails || 0, strikes: rec.strikes || 0, lockUntil: rec.lockUntil || 0, lockedAt: rec.lockedAt || 0, lastSeenWallTs: rec.lastSeenWallTs || 0, deviceFp: rec.deviceFp || "" }));
+document.cookie = `${ADMIN_SEC_COOKIE_NAME}=${payload}; path=/; max-age=31536000; SameSite=Lax`;
+} catch (_) {}
+}
+function getAuthGuardState(scope) {
+if (scope !== "admin") return { fails: 0, lockUntil: 0, strikes: 0 };
+let lsRec = null;
+try { lsRec = JSON.parse(localStorage.getItem(ADMIN_SEC_STORAGE_KEY) || "null"); } catch (_) {}
+const ckRec = readAdminCookieGuard();
+let best = pickStrongerGuardRecord(_memAdminSecGuard, pickStrongerGuardRecord(lsRec, ckRec));
+const now = Date.now();
+if (best && Number(best.lastSeenWallTs) > now + 15000 && Number(best.lockUntil) > 0) {
+const drift = Number(best.lastSeenWallTs) - now;
+best = { ...best, lockUntil: Number(best.lockUntil) + drift, lastSeenWallTs: now };
+}
+_memAdminSecGuard = best;
+return best || { fails: 0, lockUntil: 0, strikes: 0, lockedAt: 0, lastSeenWallTs: 0, deviceFp: "" };
+}
+let _secGuardWriteRev = 0;
+let _secGuardWriteQueue = Promise.resolve();
+function queueSecStoreOp(opFn) {
+const rev = ++_secGuardWriteRev;
+_secGuardWriteQueue = _secGuardWriteQueue.then(async () => {
+if (rev !== _secGuardWriteRev) return;
+try { await opFn(); } catch (_) {}
+});
+return _secGuardWriteQueue;
+}
+function persistAdminSecurityGuard(rec, clearAll = false, broadcastIt = true) {
+if (clearAll) {
+_adminGuardClearedExplicitly = true;
+_memAdminSecGuard = { fails: 0, lockUntil: 0, strikes: 0, lockedAt: 0, lastSeenWallTs: 0, deviceFp: "" };
+try { localStorage.removeItem(ADMIN_SEC_STORAGE_KEY); } catch (_) {}
+writeAdminCookieGuard(null, true);
+queueSecStoreOp(async () => {
+if (dbInstance) {
+await new Promise((res) => {
+try {
+const tx = dbInstance.transaction([CONFIG_STORE], "readwrite");
+tx.objectStore(CONFIG_STORE).delete(ADMIN_SEC_STORAGE_KEY);
+tx.oncomplete = tx.onerror = tx.onabort = () => res();
+} catch (_) { res(); }
+});
+}
+if (typeof caches !== "undefined") {
+const c = await caches.open(ADMIN_SEC_CACHE_NAME);
+await c.delete(ADMIN_SEC_CACHE_PATH);
+}
+});
+if (broadcastIt && adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_LOCK_CLEARED", tabId: ADMIN_TAB_ID }); } catch (_) {} }
+if (appState && appState.gdriveUrl) {
+fetch(appState.gdriveUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "saveSecurityLock", deviceFp: getAdminDeviceFingerprintHash(), fails: 0, strikes: 0, lockUntil: 0 }) }).catch(() => {});
+}
+return;
+}
+_adminGuardClearedExplicitly = false;
+const cleanRec = {
+fails: Number(rec.fails) || 0,
+strikes: Number(rec.strikes) || 0,
+lockUntil: Number(rec.lockUntil) || 0,
+lockedAt: Number(rec.lockedAt) || 0,
+lastSeenWallTs: Math.max(Date.now(), Number(rec.lastSeenWallTs) || 0),
+deviceFp: rec.deviceFp || getAdminDeviceFingerprintHash(),
+};
+_memAdminSecGuard = cleanRec;
+try { localStorage.setItem(ADMIN_SEC_STORAGE_KEY, JSON.stringify(cleanRec)); } catch (_) {}
+writeAdminCookieGuard(cleanRec, false);
+queueSecStoreOp(async () => {
+if (dbInstance) {
+await new Promise((res) => {
+try {
+const tx = dbInstance.transaction([CONFIG_STORE], "readwrite");
+tx.objectStore(CONFIG_STORE).put(cleanRec, ADMIN_SEC_STORAGE_KEY);
+tx.oncomplete = tx.onerror = tx.onabort = () => res();
+} catch (_) { res(); }
+});
+}
+if (typeof caches !== "undefined") {
+const c = await caches.open(ADMIN_SEC_CACHE_NAME);
+await c.put(ADMIN_SEC_CACHE_PATH, new Response(JSON.stringify(cleanRec), { headers: { "Content-Type": "application/json" } }));
+}
+});
+if (broadcastIt && adminSecChannel) {
+try { adminSecChannel.postMessage({ type: "ADMIN_LOCK_SYNC", tabId: ADMIN_TAB_ID, record: cleanRec }); } catch (_) {}
+}
+if (appState && appState.gdriveUrl && (cleanRec.lockUntil > Date.now() || cleanRec.strikes > 0)) {
+fetch(appState.gdriveUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "saveSecurityLock", ...cleanRec }) }).catch(() => {});
 }
 }
-function getPasswordCooldownRemainingMs(scope) { const st = getAuthGuardState(scope);
+async function hydrateAdminSecurityGuardDeep() {
+if (_adminGuardClearedExplicitly) return;
+const found = [];
+try {
+if (dbInstance) {
+const idbRec = await new Promise((res) => {
+try {
+const tx = dbInstance.transaction([CONFIG_STORE], "readonly");
+const req = tx.objectStore(CONFIG_STORE).get(ADMIN_SEC_STORAGE_KEY);
+req.onsuccess = () => res(req.result || null);
+req.onerror = () => res(null);
+} catch (_) { res(null); }
+});
+if (idbRec) found.push(idbRec);
+}
+} catch (_) {}
+try {
+if (typeof caches !== "undefined") {
+const c = await caches.open(ADMIN_SEC_CACHE_NAME);
+const resp = await c.match(ADMIN_SEC_CACHE_PATH);
+if (resp && resp.ok) { const j = await resp.json(); if (j) found.push(j); }
+}
+} catch (_) {}
+if (appState && appState.gdriveUrl && !activeClientLeaderId && !activeShareState) {
+try {
+const fp = getAdminDeviceFingerprintHash();
+const remote = await fetchJsonWithTimeout(`${appState.gdriveUrl}?action=getSecurityLock&fp=${encodeURIComponent(fp)}&t=${Date.now()}`, { cache: "no-store" }, 4000);
+if (remote && remote.record && Number(remote.record.lockUntil) > Date.now()) {
+found.push({ ...remote.record, deviceFp: fp });
+}
+} catch (_) {}
+}
+if (_adminGuardClearedExplicitly || found.length === 0) return;
+let merged = getAuthGuardState("admin");
+let upgraded = false;
+found.forEach((f) => {
+const prevL = Number(merged.lockUntil) || 0;
+const prevS = Number(merged.strikes) || 0;
+const nxt = pickStrongerGuardRecord(merged, f);
+if ((Number(nxt.lockUntil) || 0) > prevL || (Number(nxt.strikes) || 0) > prevS) upgraded = true;
+merged = nxt;
+});
+if (upgraded && (merged.lockUntil > Date.now() || merged.strikes > 0)) {
+persistAdminSecurityGuard(merged, false, true);
+if (merged.lockUntil > Date.now() && isAdminUnlocked()) {
+lockAdminPanel({ silent: true });
+}
+syncAdminSecurityLockUi();
+}
+}
+function getPasswordCooldownRemainingMs(scope) {
+if (scope !== "admin") return 0;
+const st = getAuthGuardState("admin");
 return Math.max(0, (Number(st.lockUntil) || 0) - Date.now());
 }
-function recordFailedPasswordAttempt(scope) { const st = getAuthGuardState(scope);
-const fails = (Number(st.fails) || 0) + 1;
-let strikes = Number(st.strikes) || 0;
-let lockUntil = Number(st.lockUntil) || 0;
-if (fails >= AUTH_MAX_FAILED_ATTEMPTS) { strikes = Math.min(4, strikes + 1);
-const waitMs = 30000 * Math.pow(2, strikes - 1);
-lockUntil = Date.now() + waitMs;
-try {
-localStorage.setItem(
-`osca_sec_guard_${scope}`,
-JSON.stringify({ fails: 0, lockUntil, strikes }),);
-} catch (_) {}
-return { lockedMs: waitMs, remainingAttempts: 0 };
+function formatDurationHms(ms) {
+const totalSec = Math.max(0, Math.ceil(ms / 1000));
+const hrs = Math.floor(totalSec / 3600);
+const mins = Math.floor((totalSec % 3600) / 60);
+const secs = totalSec % 60;
+const hh = String(hrs).padStart(2, "0");
+const mm = String(mins).padStart(2, "0");
+const ss = String(secs).padStart(2, "0");
+return { hrs, mins, secs, hh, mm, ss, clock: `${hh}:${mm}:${ss}`, verbose: `${hh} Hours : ${mm} Minutes : ${ss} Seconds` };
 }
-try {
-localStorage.setItem(
-`osca_sec_guard_${scope}`,
-JSON.stringify({ fails, lockUntil, strikes }),);
-} catch (_) {}
-return { lockedMs: 0, remainingAttempts: Math.max(0, AUTH_MAX_FAILED_ATTEMPTS - fails), };
+function recordFailedPasswordAttempt(scope) {
+if (scope !== "admin") return { lockedMs: 0, remainingAttempts: 999999, strikes: 0 };
+const st = getAuthGuardState("admin");
+const fp = getAdminDeviceFingerprintHash();
+const curStrikes = Number(st.strikes) || 0;
+const now = Date.now();
+if (curStrikes >= 1) {
+const nextStrikes = Math.min(ADMIN_MAX_STRIKES, curStrikes + 1);
+const waitMs = ADMIN_BASE_LOCK_MS * Math.pow(ADMIN_ESCALATION_MULTIPLIER, nextStrikes - 1);
+const lockUntil = now + waitMs;
+persistAdminSecurityGuard({ fails: 0, strikes: nextStrikes, lockUntil, lockedAt: now, lastSeenWallTs: now, deviceFp: fp }, false, true);
+startAdminLockCountdownTicker();
+return { lockedMs: waitMs, remainingAttempts: 0, strikes: nextStrikes };
+}
+const fails = (Number(st.fails) || 0) + 1;
+if (fails >= AUTH_MAX_FAILED_ATTEMPTS) {
+const nextStrikes = 1;
+const waitMs = ADMIN_BASE_LOCK_MS;
+const lockUntil = now + waitMs;
+persistAdminSecurityGuard({ fails: 0, strikes: nextStrikes, lockUntil, lockedAt: now, lastSeenWallTs: now, deviceFp: fp }, false, true);
+startAdminLockCountdownTicker();
+return { lockedMs: waitMs, remainingAttempts: 0, strikes: nextStrikes };
+}
+persistAdminSecurityGuard({ fails, strikes: 0, lockUntil: 0, lockedAt: 0, lastSeenWallTs: now, deviceFp: fp }, false, true);
+return { lockedMs: 0, remainingAttempts: Math.max(0, AUTH_MAX_FAILED_ATTEMPTS - fails), strikes: 0 };
 }
 function clearFailedPasswordAttempts(scope) {
+if (scope !== "admin") return;
+persistAdminSecurityGuard(null, true, true);
+stopAdminLockCountdownTicker();
+syncAdminSecurityLockUi();
+}
+let adminCountdownTimer = null;
+function stopAdminLockCountdownTicker() {
+if (adminCountdownTimer) { clearInterval(adminCountdownTimer); adminCountdownTimer = null; }
+}
+function syncAdminSecurityLockUi() {
+const routeCheck = validateAdminRouteSecurity();
+const banner = document.getElementById("admin-device-lock-banner");
+const cdEl = document.getElementById("admin-lock-countdown");
+const cdLblEl = document.getElementById("admin-lock-countdown-label");
+const stageWarnEl = document.getElementById("admin-lock-stage-warning");
+const inp = document.getElementById("admin-password-input");
+const btn = document.getElementById("admin-login-submit-btn");
+const errEl = document.getElementById("admin-password-error");
+if (routeCheck.blocked) {
+if (inp) inp.disabled = true;
+if (btn) btn.disabled = true;
+if (banner) banner.classList.add("hidden");
+stopAdminLockCountdownTicker();
+return;
+}
+if (adminOtherWindowConflict) {
+if (inp) inp.disabled = true;
+if (btn) btn.disabled = true;
+if (banner) banner.classList.remove("hidden");
+if (cdEl) cdEl.textContent = "LOCKED";
+if (cdLblEl) cdLblEl.textContent = "Other Window / Same Device Active Session Detected";
+if (stageWarnEl) stageWarnEl.textContent = "WARNING: Admin Panel is already active in another window on this device. Multiple Admin windows are disabled for security.";
+return;
+}
+const st = getAuthGuardState("admin");
+const remMs = Math.max(0, (Number(st.lockUntil) || 0) - Date.now());
+if (remMs > 0) {
+const fmt = formatDurationHms(remMs);
+const strikes = Math.max(1, Number(st.strikes) || 1);
+const nextHours = Math.pow(ADMIN_ESCALATION_MULTIPLIER, strikes);
+if (banner) banner.classList.remove("hidden");
+if (cdEl) cdEl.textContent = fmt.clock;
+if (cdLblEl) cdLblEl.textContent = `${fmt.verbose} remaining`;
+if (stageWarnEl) stageWarnEl.textContent = `WARNING (Lock #${strikes}): Device & all browser tabs/windows are locked. Reopening/refreshing continues this timer. Next failure escalates 3x (${nextHours} Hours).`;
+if (inp) { inp.value = ""; inp.disabled = true; }
+if (btn) btn.disabled = true;
+if (errEl) {
+errEl.innerHTML = `<i class="fa-solid fa-shield-halved mr-1"></i> Device locked for ${fmt.clock}. Wait until timer reaches 00:00:00.`;
+errEl.classList.remove("hidden");
+}
+if (isAdminUnlocked()) { lockAdminPanel({ silent: true }); }
+} else {
+if (banner) banner.classList.add("hidden");
+if (inp) inp.disabled = false;
+if (btn) btn.disabled = false;
+stopAdminLockCountdownTicker();
+if (errEl && Number(st.strikes) >= 1) {
+const nextHours = Math.pow(ADMIN_ESCALATION_MULTIPLIER, Number(st.strikes));
+errEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-400"></i> Cooldown complete. WARNING: Next wrong password locks device for ${nextHours} Hours (3x)!`;
+errEl.classList.remove("hidden");
+}
+}
+}
+function startAdminLockCountdownTicker() {
+syncAdminSecurityLockUi();
+if (adminCountdownTimer) return;
+adminCountdownTimer = setInterval(() => {
+const rem = getPasswordCooldownRemainingMs("admin");
+syncAdminSecurityLockUi();
+if (rem <= 0) stopAdminLockCountdownTicker();
+}, 250);
+}
+function registerActiveAdminWindowHeartbeat() {
+if (!isAdminUnlocked()) return;
+try { localStorage.setItem(ADMIN_ACTIVE_WIN_KEY, JSON.stringify({ tabId: ADMIN_TAB_ID, ts: Date.now() })); } catch (_) {}
+}
+function releaseActiveAdminWindowHeartbeat() {
 try {
-localStorage.removeItem(`osca_sec_guard_${scope}`);
+const cur = JSON.parse(localStorage.getItem(ADMIN_ACTIVE_WIN_KEY) || "null");
+if (cur && cur.tabId === ADMIN_TAB_ID) {
+localStorage.removeItem(ADMIN_ACTIVE_WIN_KEY);
+if (adminSecChannel) adminSecChannel.postMessage({ type: "ADMIN_LOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID });
+}
 } catch (_) {}
 }
+function probeDuplicateAdminWindow() {
+const params = new URLSearchParams(window.location.search);
+if (params.get("share") || params.get("l") || params.get("leader") || params.get("view") === "leaders") return Promise.resolve(false);
+if (isAdminUnlocked()) { registerActiveAdminWindowHeartbeat(); return Promise.resolve(false); }
+return new Promise((resolve) => {
+let matched = false;
+const finish = (isDup) => {
+adminOtherWindowConflict = Boolean(isDup);
+if (isDup) syncAdminSecurityLockUi();
+resolve(Boolean(isDup));
+};
+if (adminSecChannel) {
+const onAck = (ev) => {
+const d = ev?.data;
+if (d && d.type === "I_AM_ACTIVE_ADMIN" && d.tabId && d.tabId !== ADMIN_TAB_ID) {
+matched = true;
+adminSecChannel.removeEventListener("message", onAck);
+finish(true);
+}
+};
+adminSecChannel.addEventListener("message", onAck);
+try { adminSecChannel.postMessage({ type: "PING_ADMIN_ACTIVE", tabId: ADMIN_TAB_ID }); } catch (_) {}
+setTimeout(() => {
+adminSecChannel.removeEventListener("message", onAck);
+if (!matched) finish(false);
+}, 140);
+} else {
+finish(false);
+}
+});
+}
+if (adminSecChannel) {
+adminSecChannel.addEventListener("message", (ev) => {
+const d = ev?.data;
+if (!d || d.tabId === ADMIN_TAB_ID) return;
+if (d.type === "ADMIN_LOCK_SYNC" && d.record) {
+const merged = pickStrongerGuardRecord(getAuthGuardState("admin"), d.record);
+_memAdminSecGuard = merged;
+try { localStorage.setItem(ADMIN_SEC_STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
+writeAdminCookieGuard(merged, false);
+if (merged.lockUntil > Date.now()) {
+if (isAdminUnlocked()) lockAdminPanel({ silent: true });
+startAdminLockCountdownTicker();
+} else {
+syncAdminSecurityLockUi();
+}
+} else if (d.type === "ADMIN_LOCK_CLEARED") {
+_adminGuardClearedExplicitly = true;
+_memAdminSecGuard = { fails: 0, lockUntil: 0, strikes: 0, lockedAt: 0, lastSeenWallTs: 0, deviceFp: "" };
+try { localStorage.removeItem(ADMIN_SEC_STORAGE_KEY); } catch (_) {}
+writeAdminCookieGuard(null, true);
+adminOtherWindowConflict = false;
+syncAdminSecurityLockUi();
+} else if (d.type === "PING_ADMIN_ACTIVE") {
+if (isAdminUnlocked()) {
+try { adminSecChannel.postMessage({ type: "I_AM_ACTIVE_ADMIN", tabId: ADMIN_TAB_ID }); } catch (_) {}
+}
+} else if (d.type === "ADMIN_UNLOCKED_ELSEWHERE") {
+if (!isAdminUnlocked() && !activeClientLeaderId && !activeShareState && new URLSearchParams(window.location.search).get("view") !== "leaders") {
+adminOtherWindowConflict = true;
+syncAdminSecurityLockUi();
+}
+} else if (d.type === "ADMIN_LOCKED_ELSEWHERE") {
+adminOtherWindowConflict = false;
+syncAdminSecurityLockUi();
+}
+});
+}
+window.addEventListener("storage", (ev) => {
+if (ev.key === ADMIN_SEC_STORAGE_KEY) {
+if (!ev.newValue) { _memAdminSecGuard = { fails: 0, lockUntil: 0, strikes: 0, lockedAt: 0, lastSeenWallTs: 0, deviceFp: "" }; }
+else { try { _memAdminSecGuard = pickStrongerGuardRecord(_memAdminSecGuard, JSON.parse(ev.newValue)); } catch (_) {} }
+if (getPasswordCooldownRemainingMs("admin") > 0) startAdminLockCountdownTicker();
+else syncAdminSecurityLockUi();
+}
+});
+window.addEventListener("hashchange", () => validateAdminRouteSecurity());
+window.addEventListener("popstate", () => validateAdminRouteSecurity());
+window.addEventListener("pagehide", () => releaseActiveAdminWindowHeartbeat());
+window.addEventListener("beforeunload", () => releaseActiveAdminWindowHeartbeat());
 function touchAdminSessionActivity() { if (sessionStorage.getItem("osca_admin_unlocked") === "true") { sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
 }
 }
-function isAdminUnlocked() { if (sessionStorage.getItem("osca_admin_unlocked") !== "true") return false;
+function isAdminUnlocked() {
+if (validateAdminRouteSecurity().blocked) return false;
+if (getPasswordCooldownRemainingMs("admin") > 0) return false;
+if (sessionStorage.getItem("osca_admin_unlocked") !== "true") return false;
 const tok = sessionStorage.getItem("osca_admin_token");
 if (!tok || tok !== getExpectedAdminPasswordHash()) return false;
 const lastAct = Number(sessionStorage.getItem("osca_admin_last_active") || "0",);
@@ -268,24 +754,37 @@ icon.className = "fa-regular fa-eye";
 }
 }
 async function submitAdminPassword(event) { if (event) event.preventDefault();
+if (validateAdminRouteSecurity().blocked) {
+showToast("Modified or invalid Admin URL — access permanently blocked!", "error");
+return;
+}
+if (adminOtherWindowConflict) {
+syncAdminSecurityLockUi();
+showToast("Another Admin window is already active on this device.", "error");
+return;
+}
 const input = document.getElementById("admin-password-input");
 const errorEl = document.getElementById("admin-password-error");
 const card = document.getElementById("admin-lock-card");
 const cooldownMs = getPasswordCooldownRemainingMs("admin");
-if (cooldownMs > 0) { const secs = Math.ceil(cooldownMs / 1000);
+if (cooldownMs > 0) { const fmt = formatDurationHms(cooldownMs);
+startAdminLockCountdownTicker();
 if (errorEl) {
-errorEl.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> Too many failed attempts. Locked for ${secs}s.`;
+errorEl.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> Device locked for ${fmt.clock}. Wait until countdown completes.`;
 errorEl.classList.remove("hidden");
 }
-if (input) input.value = "";
+if (input) { input.value = ""; input.disabled = true; }
 return;
 }
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedAdminPasswordHash();
 if (entered && sha256Hex(entered) === expectedHash) { clearFailedPasswordAttempts("admin");
+await _secGuardWriteQueue;
 sessionStorage.setItem("osca_admin_unlocked", "true");
 sessionStorage.setItem("osca_admin_token", expectedHash);
 sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
+registerActiveAdminWindowHeartbeat();
+if (adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_UNLOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID }); } catch (_) {} }
 document.documentElement.classList.remove("admin-locked");
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
@@ -305,25 +804,32 @@ if (appState.gdriveUrl) { await loadFromGoogleDrive(false);
 }
 } else { const failRes = recordFailedPasswordAttempt("admin");
 if (errorEl) {
-errorEl.innerHTML =
-failRes.lockedMs > 0
-? `<i class="fa-solid fa-shield-halved mr-1"></i> Too many wrong passwords. Security lock active for ${Math.ceil(failRes.lockedMs / 1000)}s.`
-: `<i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect password (${failRes.remainingAttempts} attempt(s) left before cooldown).`;
+if (failRes.lockedMs > 0) {
+const fmt = formatDurationHms(failRes.lockedMs);
+errorEl.innerHTML = `<i class="fa-solid fa-shield-halved mr-1"></i> WARNING: Device &amp; Admin locked for ${fmt.clock}! All windows locked; next fail multiplies 3x.`;
+} else if (failRes.remainingAttempts === 1) {
+errorEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-400"></i> FINAL WARNING: Incorrect password! Only 1 attempt left before 1-Hour Device Lock.`;
+} else {
+errorEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> Warning: Incorrect password (${failRes.remainingAttempts} attempts left before 1-Hour Lock).`;
+}
 errorEl.classList.remove("hidden");
 }
+syncAdminSecurityLockUi();
 if (card) { card.classList.remove("shake-error");
 void card.offsetWidth;
 card.classList.add("shake-error");
 }
 if (input) { input.value = "";
-input.focus();
+if (!input.disabled) input.focus();
 }
 }
 }
-function lockAdminPanel() { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+function lockAdminPanel(opts = {}) { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
 sessionStorage.removeItem("osca_admin_unlocked");
 sessionStorage.removeItem("osca_admin_token");
 sessionStorage.removeItem("osca_admin_last_active");
+releaseActiveAdminWindowHeartbeat();
+if (!opts.fromBroadcast && adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_LOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID }); } catch (_) {} }
 document.documentElement.classList.add("admin-locked");
 // Wipe sensitive DOM cards while locked for high security
 const listEl = document.getElementById("leaders-list-container");
@@ -334,17 +840,19 @@ if (libEl) libEl.innerHTML = "";
 if (postersEl) postersEl.innerHTML = "";
 const errorEl = document.getElementById("admin-password-error");
 if (errorEl) errorEl.classList.add("hidden");
-showToast("Admin Panel locked.", "info");
+syncAdminSecurityLockUi();
+if (!opts.silent) showToast("Admin Panel locked.", "info");
 setTimeout(() => { const input = document.getElementById("admin-password-input");
-if (input) input.focus();
+if (input && !input.disabled) input.focus();
 }, 60);
 }
-["click", "keydown"].forEach((evtName) => { window.addEventListener(evtName, touchAdminSessionActivity, { passive: true, });
+["click", "keydown"].forEach((evtName) => { window.addEventListener(evtName, () => { touchAdminSessionActivity(); registerActiveAdminWindowHeartbeat(); }, { passive: true, });
 });
-setInterval(() => { if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && sessionStorage.getItem("osca_admin_unlocked") === "true" && !isAdminUnlocked()
+setInterval(() => { if (isAdminUnlocked()) registerActiveAdminWindowHeartbeat();
+if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && sessionStorage.getItem("osca_admin_unlocked") === "true" && !isAdminUnlocked()
 ) { lockAdminPanel();
 }
-}, 30000);
+}, 5000);
 /*************************************************************************
  * 1. CONSTANTS, PROMO DATA & LIVE SYSTEM DATE ENGINE
  *************************************************************************/
@@ -1236,6 +1744,7 @@ number: l.number,
 name: l.name,
 nameDate: l.nameDate || "",
 namesByDate: cleanNamesByDate,
+lastLinkedName: l.lastLinkedName || "",
 phone: l.phone,
 address: l.address || "",
 portalPassword: l.portalPassword || "",
@@ -1281,7 +1790,10 @@ pendingDbIds.push(aid);
 store.put(compactSnapshot, "fullState");
 cfgStore.put(appState.gdriveUrl || "", "gdriveUrl");
 cfgStore.put(Array.from(syncedAssetIds), "syncedAssetIds");
-const saveMetaOnlyFallback = (reason) => { try { const mTx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite");
+const isClosingErr = (err) => /closing|InvalidStateError/i.test(`${err?.name || ""} ${err?.message || err || ""}`);
+const saveMetaOnlyFallback = (reason) => {
+if (isClosingErr(reason)) { resolve(false); return; }
+try { const mTx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite");
 mTx.objectStore(STORE_NAME).put(compactSnapshot, "fullState");
 mTx.objectStore(CONFIG_STORE).put(appState.gdriveUrl || "", "gdriveUrl");
 mTx.objectStore(CONFIG_STORE).put(Array.from(syncedAssetIds), "syncedAssetIds");
@@ -1294,16 +1806,33 @@ resolve(false);
 tx.oncomplete = () => { pendingDbIds.forEach((id) => dbCachedAssetIds.add(id));
 resolve(true);
 };
-tx.onerror = (ev) => { console.error("IndexedDB tx error:", ev?.target?.error || ev);
-saveMetaOnlyFallback(ev?.target?.error || ev);
+tx.onerror = (ev) => { const err = ev?.target?.error || ev;
+if (!isClosingErr(err)) console.error("IndexedDB tx error:", err);
+saveMetaOnlyFallback(err);
 };
-tx.onabort = (ev) => { console.error("IndexedDB tx aborted:", ev?.target?.error || ev);
-saveMetaOnlyFallback(ev?.target?.error || ev);
+tx.onabort = (ev) => { const err = ev?.target?.error || ev;
+if (!isClosingErr(err)) console.error("IndexedDB tx aborted:", err);
+saveMetaOnlyFallback(err);
 };
-} catch (err) { console.error("IndexedDB save error:", err);
+} catch (err) { if (!isClosingErr(err)) console.error("IndexedDB save error:", err);
 resolve(false);
 }
 });
+}
+let _debouncedSaveDbTimer = null;
+function scheduleStateSaveDB(delayMs = 180) {
+if (_debouncedSaveDbTimer) clearTimeout(_debouncedSaveDbTimer);
+_debouncedSaveDbTimer = setTimeout(() => {
+_debouncedSaveDbTimer = null;
+saveStateToDB();
+}, delayMs);
+}
+function flushPendingStateSave() {
+if (_debouncedSaveDbTimer) {
+clearTimeout(_debouncedSaveDbTimer);
+_debouncedSaveDbTimer = null;
+saveStateToDB();
+}
 }
 function markAssetsDeleted(assetIds) { const ids = (assetIds || []).filter(Boolean);
 if (!ids.length) return;
@@ -1617,37 +2146,32 @@ if (topDates.length > 0) { return topDates.includes(liveTodayStr) ? liveTodayStr
 const updDate = leader.updatedAt ? extractDateStrFromAssetOrTs("", leader.updatedAt) : "";
 return updDate || liveTodayStr;
 }
-function serializeLeaderNamesForStorage(leader) { const map = sanitizeNamesByDateMap(leader?.namesByDate, true);
-if (leader && !leader.isDeleted && Object.keys(map).length === 0 && !isGenericPlaceholderLeaderName(leader.name, leader.number)) { const dk = inferLegacyLeaderNameDate(leader);
-if (dk) map[dk] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
-}
-return map;
+function serializeLeaderNamesForStorage(leader) { return {};
 }
 function refreshLeaderTopLevelName(leader) { if (!leader || typeof leader !== "object") return;
-const map = leader.namesByDate && typeof leader.namesByDate === "object" ? leader.namesByDate : {};
-if (Object.prototype.hasOwnProperty.call(map, liveTodayStr)) { const entry = map[liveTodayStr];
-leader.name = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
-leader.nameDate = liveTodayStr;
-return;
+if (leader.namesByDate && typeof leader.namesByDate === "object" && Object.keys(leader.namesByDate).length > 0 && isGenericPlaceholderLeaderName(leader.name, leader.number)) {
+const entries = Object.values(leader.namesByDate)
+.filter((e) => e && !isGenericPlaceholderLeaderName(typeof e === "object" ? e.name : e, leader.number))
+.sort((a, b) => (Number(b?.updatedAt) || 0) - (Number(a?.updatedAt) || 0));
+if (entries.length > 0) {
+const best = entries[0];
+leader.name = String(typeof best === "object" ? best.name : best).trim();
 }
-if (Object.keys(map).length > 0 || normalizeDateKey(leader.nameDate)) { leader.name = "";
+}
+leader.namesByDate = {};
 leader.nameDate = "";
 }
-}
 function getLeaderNameForDateStrict(leader, targetDate = null) { if (!leader || isLeaderMarkedDeleted(leader)) return "";
-const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
-const map = leader.namesByDate && typeof leader.namesByDate === "object" ? leader.namesByDate : null;
-if (map && Object.prototype.hasOwnProperty.call(map, dKey)) { const entry = map[dKey];
-const nm = typeof entry === "object" ? String(entry?.name ?? "") : String(entry ?? "");
-return isGenericPlaceholderLeaderName(nm, leader.number) ? "" : nm.trim();
-}
 const topNm = String(leader.name || "").trim();
-if (!isGenericPlaceholderLeaderName(topNm, leader.number)) { const hasExplicitDates = map && Object.keys(map).length > 0;
-const explicitNameDate = normalizeDateKey(leader.nameDate);
-if (explicitNameDate) { return explicitNameDate === dKey ? topNm : "";
-}
-if (!hasExplicitDates) { const legacyDate = inferLegacyLeaderNameDate(leader);
-return legacyDate === dKey ? topNm : "";
+if (!isGenericPlaceholderLeaderName(topNm, leader.number)) return topNm;
+const map = leader.namesByDate && typeof leader.namesByDate === "object" ? leader.namesByDate : null;
+if (map) {
+const entries = Object.values(map)
+.filter((e) => e && !isGenericPlaceholderLeaderName(typeof e === "object" ? e.name : e, leader.number))
+.sort((a, b) => (Number(b?.updatedAt) || 0) - (Number(a?.updatedAt) || 0));
+if (entries.length > 0) {
+const best = entries[0];
+return String(typeof best === "object" ? best.name : best).trim();
 }
 }
 return "";
@@ -1658,10 +2182,9 @@ if (strict) return strict;
 return `Leader #${leader.number || leader.id || ""}`;
 }
 function setLeaderNameForDate(leader, targetDate, rawValue, ts = Date.now()) { if (!leader) return;
-const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
-normalizeLeaderDateMaps(leader);
-leader.namesByDate[dKey] = { name: String(rawValue ?? ""), updatedAt: Number(ts) || Date.now() };
-refreshLeaderTopLevelName(leader);
+leader.name = String(rawValue ?? "");
+leader.nameDate = "";
+leader.namesByDate = {};
 }
 function getContextTargetDate() { if (activeClientLeaderId || isLeaderDirectoryReadOnly || !isAdminUnlocked()) { return liveTodayStr;
 }
@@ -1692,16 +2215,13 @@ if (!leader.pngsByDate || typeof leader.pngsByDate !== "object") { leader.pngsBy
 leader.namesByDate = sanitizeNamesByDateMap(leader.namesByDate, false);
 if (leader.isDeleted) { leader.namesByDate = {};
 leader.nameDate = "";
-} else if (!isGenericPlaceholderLeaderName(leader.name, leader.number)) { const explicitNameDate = normalizeDateKey(leader.nameDate);
-const existingDatesCount = Object.keys(leader.namesByDate).length;
-if (explicitNameDate && !Object.prototype.hasOwnProperty.call(leader.namesByDate, explicitNameDate)) { leader.namesByDate[explicitNameDate] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
-} else if (existingDatesCount === 0) { const inferredDate = inferLegacyLeaderNameDate(leader);
-if (inferredDate) { leader.namesByDate[inferredDate] = { name: String(leader.name).trim(), updatedAt: Number(leader.updatedAt) || 0 };
-leader.nameDate = inferredDate;
-}
-}
-}
+} else {
 refreshLeaderTopLevelName(leader);
+}
+if (leader.lastLinkedName === undefined) {
+const rawNm = String(leader.name || "").trim();
+leader.lastLinkedName = isGenericPlaceholderLeaderName(rawNm, leader.number) ? "" : rawNm;
+}
 const delSet = new Set(appState.deletedAssetIds || []);
 // Purge deleted entries from per-date maps
 Object.keys(leader.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
@@ -2559,29 +3079,23 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
           `
               : ""
           }
-          <button onclick="${isDeleted ? `permanentlyRemoveDeletedLeaderSlot('${leader.id}', true)` : `deleteLeader('${leader.id}')`}"
-            title="${isDeleted ? `Permanent Delete Slot #${leader.number}` : "Delete Leader"}"
-            class="app-tap w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 flex items-center justify-center transition shrink-0">
-            <i class="fa-solid fa-trash-can text-xs"></i>
+          <button onclick="resetLeaderSlot('${leader.id}')"
+            title="Reset Leader #${leader.number} (Remove PNGs, Name &amp; Password)"
+            class="app-tap px-2.5 h-8 rounded-lg bg-amber-500/15 hover:bg-red-600 text-amber-300 hover:text-white border border-amber-500/35 text-[11px] font-bold flex items-center justify-center gap-1 transition shrink-0">
+            <i class="fa-solid fa-rotate-left text-xs"></i>
+            <span class="hidden sm:inline">Reset</span>
           </button>
         </div>
       </div>
       ${
         isDeleted
           ? `
-        <div class="px-4 py-3 bg-red-950/30 flex flex-wrap items-center justify-between gap-3">
-          <span class="text-xs text-red-200"><i class="fa-solid fa-link-slash text-red-400 mr-1.5"></i>Slot #${leader.number} deleted &amp; encrypted link disabled.</span>
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button onclick="reactivateLeaderSlot('${leader.id}')"
-              class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
-              <i class="fa-solid fa-rotate-left mr-1"></i> Reuse #${leader.number}
-            </button>
-            <button onclick="permanentlyRemoveDeletedLeaderSlot('${leader.id}', true)"
-              title="Permanently delete & remove slot #${leader.number}"
-              class="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-extrabold border border-rose-500/40 transition shrink-0">
-              <i class="fa-solid fa-trash-can mr-1"></i> Permanent Delete
-            </button>
-          </div>
+        <div class="px-4 py-3 bg-amber-950/30 flex flex-wrap items-center justify-between gap-3">
+          <span class="text-xs text-amber-200"><i class="fa-solid fa-rotate-left text-amber-400 mr-1.5"></i>Slot #${leader.number} was previously reset/disabled.</span>
+          <button onclick="resetLeaderSlot('${leader.id}', true)"
+            class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition shrink-0">
+            <i class="fa-solid fa-rotate-left mr-1"></i> Reset &amp; Activate #${leader.number}
+          </button>
         </div>
       `
           : `
@@ -2653,15 +3167,22 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
       </div>
       <!-- SHARE LINK FOOTER -->
       <div class="px-3 sm:px-4 py-2.5 bg-slate-900/75 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11px] text-slate-400 flex items-center gap-1.5">
-          <i class="fa-solid fa-lock text-emerald-400"></i>
-          <code class="font-mono text-cyan-300">?leader=${escapeHtml(leader.id)}</code> • Today Only
+        <span class="text-[11px] text-slate-400 flex items-center gap-1.5 min-w-0">
+          <i class="fa-solid fa-lock text-emerald-400 shrink-0"></i>
+          <code data-leader-link-preview="${leader.id}" class="font-mono text-cyan-300 truncate max-w-[180px] sm:max-w-none">?l=${escapeHtml(encryptLeaderLinkToken(leader))}</code>
+          <span class="hidden sm:inline text-slate-500">• Auto-Updates on Name Change</span>
         </span>
-        <button onclick="openShareModal('${leader.id}')"
-          class="app-tap flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition">
-          <i class="fa-solid fa-share-nodes"></i>
-          <span>Share Link</span>
-        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="copyLeaderCardLinkFast('${leader.id}')" title="Fast Copy Encrypted Link"
+            class="app-tap px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold transition">
+            <i class="fa-regular fa-copy"></i>
+          </button>
+          <button onclick="openShareModal('${leader.id}')"
+            class="app-tap flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition">
+            <i class="fa-solid fa-share-nodes"></i>
+            <span>Share Link</span>
+          </button>
+        </div>
       </div>
       `
       }
@@ -2909,17 +3430,31 @@ function scheduleCloudSync(silent = true, delayMs = 450) {
     syncNowToCloud(silent);
   }, delayMs);
 }
+function copyLeaderCardLinkFast(leaderId) {
+  flushPendingStateSave();
+  const leader = appState.leaders.find((l) => l.id === leaderId);
+  if (!leader) return;
+  const linkStr = getPermanentLeaderLink(leaderId);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(linkStr).catch(() => {});
+  } else {
+    const tmp = document.createElement("input");
+    tmp.value = linkStr; document.body.appendChild(tmp); tmp.select(); document.execCommand("copy"); tmp.remove();
+  }
+  showToast(`Copied latest encrypted link for #${leader.number}!`, "success");
+}
 function updateLeaderField(leaderId, field, value) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
   if (field === "name") {
-    const activeDate = getContextTargetDate();
     const cleanVal = String(value || "").trim();
-    setLeaderNameForDate(leader, activeDate, cleanVal, Date.now());
+    setLeaderNameForDate(leader, null, cleanVal, Date.now());
+    syncLeaderTokenIfNameChanged(leader, cleanVal);
   } else {
     leader[field] = value;
   }
   leader.updatedAt = Date.now();
+  flushPendingStateSave();
   saveStateToDB();
   scheduleCloudSync(true, 450);
 }
@@ -2957,14 +3492,16 @@ showToast("No password needed! Type one only if you want to lock this leader's l
 function updateLeaderPersonalField(leaderId, field, value, sourceEl = null) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
-  const activeDate = getContextTargetDate();
+  let linkRotated = false;
   if (field === "portalPassword") {
     const cleanPw = String(value || "").trim();
     leader.portalPassword = cleanPw;
     leader.portalPasswordHash = cleanPw ? sha256Hex(cleanPw) : "";
     updateLeaderLockBadgeDom(leaderId, Boolean(leader.portalPasswordHash));
   } else if (field === "name") {
-    setLeaderNameForDate(leader, activeDate, String(value || ""), Date.now());
+    const rawStr = String(value || "");
+    setLeaderNameForDate(leader, null, rawStr, Date.now());
+    linkRotated = syncLeaderTokenIfNameChanged(leader, rawStr);
   } else {
     leader[field] = value;
   }
@@ -2996,8 +3533,8 @@ function updateLeaderPersonalField(leaderId, field, value, sourceEl = null) {
       }
     }
   }
-  saveStateToDB();
-  scheduleCloudSync(true, 450);
+  scheduleStateSaveDB(180);
+  scheduleCloudSync(true, linkRotated ? 220 : 450);
 }
 function toggleLeaderCardPassword(leaderId) {
   const inp = document.getElementById(`leader-pw-${leaderId}`);
@@ -3051,6 +3588,7 @@ async function saveLeaderDetails(leaderId) {
     const pwIn = document.getElementById(`leader-pw-${leaderId}`);
     const pwVal = String(pwIn?.value || "").trim();
     setLeaderNameForDate(leader, activeDate, nameVal, Date.now());
+    syncLeaderTokenIfNameChanged(leader, nameVal);
     leader.phone = phoneVal;
     leader.address = addrVal;
     ensureLeaderShareSecret(leader);
@@ -3065,12 +3603,13 @@ async function saveLeaderDetails(leaderId) {
     updateLeaderLockBadgeDom(leader.id, Boolean(leader.portalPasswordHash));
   }
   leader.updatedAt = Date.now();
+  flushPendingStateSave();
   await saveStateToDB();
   renderSingleLeaderCard(leader.id);
   renderSavedLibrary();
   if (appState.gdriveUrl) syncNowToCloud(false);
   showToast(
-    `Saved #${leader.number} (${getLeaderDisplayNameForDate(leader, activeDate)} • ${formatDisplayDate(activeDate)})${leader.portalPasswordHash ? " • Password Protected" : " • Direct Open"}!`,
+    `Saved #${leader.number} (${getLeaderDisplayNameForDate(leader, activeDate)} • All Dates)${leader.portalPasswordHash ? " • Password Protected" : " • Direct Open"}!`,
     "success",
   );
 }
@@ -3126,16 +3665,39 @@ async function notifyDriveLeaderDeleted(
     setSyncPillVisible(false);
   }
 }
-function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
-  const leader = appState.leaders.find(
-    (l) => l.id === leaderId || String(l.number) === String(leaderId),
-  );
+async function notifyDriveLeaderReset(leaderId, leaderNumber, oldName, oldIds) {
+  if (!appState.gdriveUrl) return;
+  setSyncPillVisible(true, `Resetting #${leaderNumber} on Google Drive...`);
+  try {
+    const resetBody = {
+      action: remoteApiVersion >= 5 ? "resetLeader" : "deleteLeaderCompletely",
+      leaderId,
+      leaderNumber,
+      leaderName: oldName,
+      assetIds: oldIds,
+      resetSlot: true,
+      removeSlot: false,
+    };
+    if (remoteApiVersion >= 2) {
+      try { await postToDriveWithRetry(resetBody); } catch (err) { console.error(err); }
+      await syncNowToCloud(true);
+    } else {
+      await Promise.all((oldIds || []).map((aid) => postToDriveWithRetry({ action: "deleteAsset", assetId: aid }).catch(() => {})));
+      await syncNowToCloud(true);
+    }
+  } catch (err) {
+    console.error(err);
+  } finally {
+    setSyncPillVisible(false);
+  }
+}
+function resetLeaderSlot(leaderId, skipConfirm = false) {
+  const leader = appState.leaders.find((l) => l.id === leaderId || String(l.number) === String(leaderId));
   if (!leader) return;
-  const runPermanentRemoval = async () => {
-    const target = appState.leaders.find(
-      (l) => l.id === leaderId || String(l.number) === String(leaderId),
-    );
-    if (!target) return;
+  const runReset = async () => {
+    const targetIdx = appState.leaders.findIndex((l) => l.id === leaderId || String(l.number) === String(leaderId));
+    if (targetIdx === -1) return;
+    const target = appState.leaders[targetIdx];
     const slotNum = parseLeaderSlotNumber(target) || Number(target.number) || Number(target.id);
     const slotKey = String(slotNum || target.id).replace(/^leader_/i, "").trim();
     const oldName = getLeaderDisplayNameForDate(target, getContextTargetDate());
@@ -3144,103 +3706,64 @@ function permanentlyRemoveDeletedLeaderSlot(leaderId, skipConfirm = false) {
       oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
       markAssetsDeleted(oldIds);
     }
-    appState.leaders = appState.leaders.filter(
-      (l) => l.id !== target.id && String(l.number) !== slotKey,
-    );
-    markLeaderPurged(slotKey);
-    const cardEl = document.getElementById(`card-${target.id}`);
-    if (cardEl) cardEl.remove();
-    renderedLeaderLimit = Math.max(0, Math.min(renderedLeaderLimit, appState.leaders.length));
-    renderLeadersBatch(false);
+    try { sessionStorage.removeItem(`osca_client_auth_${target.id}`); } catch (_) {}
+    unmarkLeaderDeleted(slotKey);
+    const nowTs = Date.now();
+    appState.leaders[targetIdx] = {
+      id: slotKey,
+      number: Number(slotKey) || slotNum || target.number,
+      name: "",
+      nameDate: "",
+      namesByDate: {},
+      lastLinkedName: "",
+      phone: "",
+      address: "",
+      portalPassword: "",
+      portalPasswordHash: "",
+      shareSecret: generateRandomBase64UrlToken(7),
+      shareSalt: generateRandomBase64UrlToken(2),
+      customShareLink: "",
+      png1: null,
+      png1Id: null,
+      png1Date: "",
+      png1Name: "",
+      png2: null,
+      png2Id: null,
+      png2Date: "",
+      png2Name: "",
+      pngsByDate: {},
+      bill: null,
+      billMeta: null,
+      isDeleted: false,
+      deletedAt: 0,
+      updatedAt: nowTs,
+    };
+    flushPendingStateSave();
+    renderSingleLeaderCard(slotKey);
     renderSavedLibrary();
     if (activeClientLeaderId === target.id || activeClientLeaderId === slotKey) {
-      enterClientSharedView(slotKey);
+      enterInvalidLeaderLinkView();
     }
     await saveStateToDB();
-    showToast(
-      `Leader #${slotKey} permanently deleted & slot removed forever!`,
-      "success",
-    );
-    await notifyDriveLeaderDeleted(
-      target.id,
-      slotNum || Number(slotKey) || 0,
-      oldName,
-      oldIds,
-      true,
-    );
+    showToast(`Leader #${slotKey} reset! All PNGs, Name & Password cleared across all dates & new link ready.`, "success");
+    await notifyDriveLeaderReset(target.id, slotNum || Number(slotKey) || 0, oldName, oldIds);
   };
   if (skipConfirm) {
-    runPermanentRemoval();
+    runReset();
     return;
   }
   showConfirm(
-    `Permanent Delete #${leader.number}?`,
-    `Remove slot #${leader.number} (${getLeaderDisplayNameForDate(leader, getContextTargetDate())}) completely from Admin list, Local Storage, and Google Drive? Card #${leader.number} will disappear permanently and link (?leader=${leader.id}) will stay closed!`,
-    runPermanentRemoval,
-    { okLabel: "Yes, Remove Forever" },
+    `Reset Leader #${leader.number}?`,
+    `Removes ALL PNG Frame 1 & Frame 2 (across all dates), Name, Phone, Address, Portal Password, and Bill for #${leader.number} (${getLeaderDisplayNameForDate(leader, getContextTargetDate())}), invalidates old shared links with a new link, and keeps Slot #${leader.number} fresh & active.`,
+    runReset,
+    { okLabel: `Yes, Reset #${leader.number}` },
   );
 }
 function deleteLeader(leaderId) {
-  const leader = appState.leaders.find((l) => l.id === leaderId);
-  if (!leader) return;
-  if (isLeaderMarkedDeleted(leader)) {
-    permanentlyRemoveDeletedLeaderSlot(leaderId);
-    return;
-  }
-  showConfirm(
-    `Delete Leader #${leader.number}?`,
-    `Choose "Disable Slot" to erase data and keep #${leader.number} (${getLeaderDisplayNameForDate(leader, getContextTargetDate())}) reusable, OR "Permanent Delete" to remove card #${leader.number} forever (link ?leader=${leader.id} stays closed).`,
-    async () => {
-      const oldName = getLeaderDisplayNameForDate(leader, getContextTargetDate());
-      const oldIds = collectAllLeaderAssetIds(leader);
-      const nowTs = Date.now();
-      wipeLeaderSlotAsDeleted(leader, nowTs);
-      await saveStateToDB();
-      renderSingleLeaderCard(leader.id);
-      renderSavedLibrary();
-      if (activeClientLeaderId === leader.id) {
-        enterClientSharedView(leader.id);
-      }
-      await notifyDriveLeaderDeleted(
-        leader.id,
-        leader.number,
-        oldName,
-        oldIds,
-        false,
-      );
-      showToast(
-        `Leader #${leader.number} disabled & Drive files deleted! Click "Permanent Delete" to remove card completely.`,
-        "info",
-      );
-    },
-    {
-      okLabel: `Disable Slot (Keep #${leader.number})`,
-      altLabel: `Permanent Delete (Remove #${leader.number})`,
-      onAlt: () => permanentlyRemoveDeletedLeaderSlot(leader.id, true),
-    },
-  );
+  resetLeaderSlot(leaderId, false);
 }
 function reactivateLeaderSlot(leaderId) {
-  const leader = appState.leaders.find((l) => l.id === leaderId);
-  if (!leader) return;
-  leader.namesByDate = {};
-  leader.nameDate = "";
-  if (!leader.name) leader.name = `Leader #${leader.number}`;
-  leader.isDeleted = false;
-  leader.deletedAt = 0;
-  leader.shareSecret = "";
-  leader.shareSalt = "";
-  leader.customShareLink = "";
-  ensureLeaderShareSecret(leader);
-  leader.updatedAt = Date.now();
-  unmarkLeaderDeleted(leader.number);
-  saveStateToDB();
-  renderSingleLeaderCard(leader.id);
-  if (appState.gdriveUrl) syncNowToCloud(true);
-  showToast(
-    `Slot #${leader.number} is now active for a new leader!`,
-    "success",
-  );
+  resetLeaderSlot(leaderId, true);
 }
 async function handleLeaderPngUpload(event, leaderId, slotKey) {
   const file = event.target.files?.[0];
@@ -5805,22 +6328,12 @@ const params = new URLSearchParams(window.location.search);
 const paramLeader = activeClientLinkToken || params.get("l") || params.get("leader");
 const leader = resolveLeaderByParam(paramLeader, { internalLeaderId: activeClientVerified ? activeClientLeaderId : null });
 if (!leader) return;
-const scope = `client_${leader.id}`;
 const input = document.getElementById("client-password-input");
 const errorEl = document.getElementById("client-password-error");
 const lockCard = document.getElementById("client-lock-screen");
-const cooldownMs = getPasswordCooldownRemainingMs(scope);
-if (cooldownMs > 0) { const secs = Math.ceil(cooldownMs / 1000);
-if (errorEl) {
-errorEl.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> कई गलत प्रयास हुए। कृपया ${secs} सेकंड बाद पुनः प्रयास करें।`;
-errorEl.classList.remove("hidden");
-}
-if (input) input.value = "";
-return;
-}
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedLeaderPasswordHash(leader);
-if (entered && expectedHash && sha256Hex(entered) === expectedHash) { clearFailedPasswordAttempts(scope);
+if (entered && expectedHash && sha256Hex(entered) === expectedHash) {
 sessionStorage.setItem(`osca_client_auth_${leader.id}`, expectedHash);
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
@@ -5828,12 +6341,9 @@ if (appState.gdriveUrl) { loadClientFastFromDrive(paramLeader, { isBackground: t
 }
 enterClientSharedView(paramLeader, { internalLeaderId: leader.id });
 showToast("लीडर पोर्टल सफलतापूर्वक खुल गया!", "success");
-} else { const failRes = recordFailedPasswordAttempt(scope);
+} else {
 if (errorEl) {
-errorEl.innerHTML =
-failRes.lockedMs > 0
-? `<i class="fa-solid fa-shield-halved mr-1"></i> कई गलत प्रयास हुए। पोर्टल ${Math.ceil(failRes.lockedMs / 1000)} सेकंड के लिए लॉक हो गया।`
-: `<i class="fa-solid fa-circle-exclamation mr-1"></i> गलत पासवर्ड (${failRes.remainingAttempts} प्रयास शेष हैं)।`;
+errorEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> गलत पासवर्ड। कृपया सही पासवर्ड दर्ज करें।`;
 errorEl.classList.remove("hidden");
 }
 if (lockCard) { lockCard.classList.remove("shake-error");
@@ -6412,6 +6922,7 @@ number: l.number,
 name: l.name,
 nameDate: l.nameDate || "",
 namesByDate: cleanNamesByDate,
+lastLinkedName: l.lastLinkedName || "",
 phone: l.phone,
 address: l.address || "",
 portalPassword: l.portalPassword || "",
@@ -7522,47 +8033,47 @@ if (leaderMissingAssets.length > 0) { const bundle = { leaderId: item.id, number
 : backgroundLeaderBundles
 ).push(bundle);
 }
-const mergedCloudNamesByDate = mergeLeaderNamesMaps(
-localIsNewer ? serializeLeaderNamesForStorage(prev) : serializeLeaderNamesForStorage(item),
-localIsNewer ? serializeLeaderNamesForStorage(item) : serializeLeaderNamesForStorage(prev),
-true,
-);
-const hasMergedCloudNameDates = Object.keys(mergedCloudNamesByDate).length > 0;
-const chosenName = hasMergedCloudNameDates
-? (Object.prototype.hasOwnProperty.call(mergedCloudNamesByDate, liveTodayStr) ? mergedCloudNamesByDate[liveTodayStr].name : "")
-: (localIsNewer ? prev.name || item.name : item.name || prev.name);
+const prevRawName = isGenericPlaceholderLeaderName(prev.name, prev.number) ? "" : String(prev.name || "").trim();
+const remRawName = isGenericPlaceholderLeaderName(item.name, item.number) ? "" : String(item.name || "").trim();
+const prevLegacyDates = sanitizeNamesByDateMap(prev.namesByDate, true);
+const remLegacyDates = sanitizeNamesByDateMap(item.namesByDate, true);
+const pickLegacyDateBest = (mp) => {
+const ents = Object.values(mp || {}).filter((e) => e && !isGenericPlaceholderLeaderName(e.name, item.number)).sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+return ents.length ? String(ents[0].name).trim() : "";
+};
+const prevFinalName = prevRawName || pickLegacyDateBest(prevLegacyDates);
+const remFinalName = remRawName || pickLegacyDateBest(remLegacyDates);
+const chosenName = localIsNewer
+? (prev.updatedAt > 0 ? prevFinalName : (prevFinalName || remFinalName))
+: (remoteActiveUpdate > 0 ? remFinalName : (remFinalName || prevFinalName));
 const chosenPhone = localIsNewer
-? prev.phone || item.phone
-: item.phone || prev.phone;
+? (prev.updatedAt > 0 ? (prev.phone || "") : (prev.phone || item.phone || ""))
+: (remoteActiveUpdate > 0 ? (item.phone || "") : (item.phone || prev.phone || ""));
 const chosenAddress = localIsNewer
-? prev.address !== undefined
-? prev.address
-: item.address || ""
-: item.address !== undefined
-? item.address
-: prev.address || "";
+? (prev.address !== undefined ? prev.address : (item.address || ""))
+: (item.address !== undefined ? item.address : (prev.address || ""));
 const chosenPassword = localIsNewer
-? prev.portalPassword !== undefined
-? prev.portalPassword
-: item.portalPassword || ""
-: item.portalPassword !== undefined
-? item.portalPassword
-: prev.portalPassword || "";
+? (prev.portalPassword !== undefined ? prev.portalPassword : (item.portalPassword || ""))
+: (item.portalPassword !== undefined ? item.portalPassword : (prev.portalPassword || ""));
 const chosenPasswordHash = localIsNewer
-? prev.portalPasswordHash || (chosenPassword ? sha256Hex(chosenPassword) : "") || item.portalPasswordHash || "" : item.portalPasswordHash || (chosenPassword ? sha256Hex(chosenPassword) : "") || prev.portalPasswordHash || "";
+? (prev.updatedAt > 0 ? (prev.portalPasswordHash || (chosenPassword ? sha256Hex(chosenPassword) : "")) : (prev.portalPasswordHash || item.portalPasswordHash || ""))
+: (remoteActiveUpdate > 0 ? (item.portalPasswordHash || (chosenPassword ? sha256Hex(chosenPassword) : "")) : (item.portalPasswordHash || prev.portalPasswordHash || ""));
 const chosenBillMeta = localIsNewer
-? prev.billMeta || item.billMeta || null
-: item.billMeta || prev.billMeta || null;
+? (prev.updatedAt > 0 ? (prev.billMeta || null) : (prev.billMeta || item.billMeta || null))
+: (remoteActiveUpdate > 0 ? (item.billMeta || null) : (item.billMeta || prev.billMeta || null));
 const chosenLink = localIsNewer
-? prev.customShareLink || item.customShareLink || ""
-: item.customShareLink || prev.customShareLink || "";
+? (prev.customShareLink || "")
+: (item.customShareLink || prev.customShareLink || "");
 const chosenShareSecret = localIsNewer
 ? prev.shareSecret || item.shareSecret || ""
 : item.shareSecret || prev.shareSecret || "";
 const chosenShareSalt = localIsNewer
 ? prev.shareSalt || item.shareSalt || ""
 : item.shareSalt || prev.shareSalt || "";
-if (Boolean(prev.isDeleted) || chosenName !== prev.name || JSON.stringify(mergedCloudNamesByDate) !== JSON.stringify(prev.namesByDate || {}) || chosenPhone !== prev.phone || chosenAddress !== (prev.address || "") || chosenPasswordHash !== (prev.portalPasswordHash || "") || chosenLink !== prev.customShareLink || (png1 || null) !== (prev.png1 || null) || (png2 || null) !== (prev.png2 || null) || (bill ? bill.id : null) !== (prev.bill ? prev.bill.id : null)
+const chosenLastLinkedName = localIsNewer
+? (prev.lastLinkedName !== undefined ? prev.lastLinkedName : chosenName)
+: (item.lastLinkedName !== undefined ? item.lastLinkedName : chosenName);
+if (Boolean(prev.isDeleted) || chosenName !== prev.name || chosenPhone !== prev.phone || chosenAddress !== (prev.address || "") || chosenPasswordHash !== (prev.portalPasswordHash || "") || chosenLink !== prev.customShareLink || (png1 || null) !== (prev.png1 || null) || (png2 || null) !== (prev.png2 || null) || (bill ? bill.id : null) !== (prev.bill ? prev.bill.id : null)
 ) { changed = true;
 }
 const mergedCloudPngsByDate = {};
@@ -7622,8 +8133,9 @@ hydratedLeaders.push(normalizeLeaderDateMaps({
 id: item.id,
 number: item.number,
 name: chosenName,
-nameDate: Object.prototype.hasOwnProperty.call(mergedCloudNamesByDate, liveTodayStr) ? liveTodayStr : (item.nameDate || prev.nameDate || ""),
-namesByDate: mergedCloudNamesByDate,
+nameDate: "",
+namesByDate: {},
+lastLinkedName: chosenLastLinkedName,
 phone: chosenPhone,
 address: chosenAddress,
 portalPassword: chosenPassword,
@@ -10406,19 +10918,26 @@ refreshLiveDateIfChanged();
 document.getElementById("header-today-date").textContent =
 `Today: ${formatDisplayDate(liveTodayStr)}`;
 const params = new URLSearchParams(window.location.search);
-const urlGdrive = params.get("gdrive");
+const shareParam = params.get("share");
+const sharedLeaderParam = params.get("l") || params.get("leader");
+const viewModeParam = params.get("view");
+const routeGuardCheck = (!shareParam && !sharedLeaderParam) ? validateAdminRouteSecurity() : { blocked: false };
+const urlGdrive = !routeGuardCheck.blocked ? params.get("gdrive") : null;
 if (urlGdrive) { appState.gdriveUrl = urlGdrive.trim();
 localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
 }
 await loadStateFromDB();
 ensureLeaderSlots();
 updateGDriveStatus();
-const shareParam = params.get("share");
-const sharedLeaderParam = params.get("l") || params.get("leader");
-const viewModeParam = params.get("view");
 if (urlGdrive) { const cleanUrl = new URL(window.location.href);
 cleanUrl.searchParams.delete("gdrive");
 window.history.replaceState({}, "", cleanUrl.toString());
+}
+if (!shareParam && !sharedLeaderParam) {
+await hydrateAdminSecurityGuardDeep();
+await probeDuplicateAdminWindow();
+syncAdminSecurityLockUi();
+if (getPasswordCooldownRemainingMs("admin") > 0) startAdminLockCountdownTicker();
 }
 if (shareParam) { await enterSelectedPhotosShareView(shareParam.trim());
 return;
@@ -10455,9 +10974,10 @@ startBackgroundCloudPolling();
 }
 } else { enterInvalidLeaderLinkView();
 }
-} else if (!isAdminUnlocked()) { document.documentElement.classList.add("admin-locked");
+} else if (routeGuardCheck.blocked || !isAdminUnlocked() || adminOtherWindowConflict) { document.documentElement.classList.add("admin-locked");
+syncAdminSecurityLockUi();
 setTimeout(() => { const pwdInput = document.getElementById("admin-password-input");
-if (pwdInput) pwdInput.focus();
+if (pwdInput && !pwdInput.disabled && !routeGuardCheck.blocked) pwdInput.focus();
 }, 80);
 } else if (viewModeParam === "leaders") { renderCalendar();
 renderLeadersBatch();
@@ -10466,7 +10986,8 @@ activateAllLeadersDirectoryTab();
 startBackgroundCloudPolling();
 if (appState.gdriveUrl) { loadFromGoogleDrive(false);
 }
-} else { renderCalendar();
+} else { registerActiveAdminWindowHeartbeat();
+renderCalendar();
 renderLeadersBatch();
 startLivePosterSlider();
 activateManagerView();
@@ -10475,7 +10996,8 @@ if (appState.gdriveUrl) { loadFromGoogleDrive(false);
 }
 }
 });
-function triggerVisibilityRefresh() { refreshLiveDateIfChanged();
+function triggerVisibilityRefresh() { flushPendingStateSave();
+refreshLiveDateIfChanged();
 if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNow && !isPullingNow && !activeShareState && Date.now() - lastCloudPullAt > 4000 && ((activeClientLeaderId && activeClientLinkToken) || isAdminUnlocked())
 ) { if (activeClientLeaderId && activeClientLinkToken) { loadClientFastFromDrive(activeClientLinkToken, { isBackground: true });
 } else if (isAdminUnlocked()) { loadFromGoogleDrive(false);
@@ -10484,7 +11006,8 @@ if (document.visibilityState === "visible" && appState.gdriveUrl && !isSyncingNo
 }
 document.addEventListener("visibilitychange", triggerVisibilityRefresh);
 window.addEventListener("focus", triggerVisibilityRefresh);
-window.addEventListener("beforeunload", (e) => { if (isSyncingNow) { e.preventDefault();
+window.addEventListener("beforeunload", (e) => { flushPendingStateSave();
+if (isSyncingNow) { e.preventDefault();
 e.returnValue = "";
 }
 });
