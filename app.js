@@ -145,8 +145,39 @@ updateShareWhatsAppHref(leader, linkVal, syncedMsg);
 }
 return tok;
 }
+const volatileClientAuthMap = new Map();
+const CLIENT_LAST_TOKEN_LS_KEY = "osca_client_last_token_v1";
+const CLIENT_LAST_DATE_LS_KEY = "osca_client_last_date_v1";
+const CLIENT_NAME_HINT_PREFIX = "osca_client_name_hint_t_";
+const PWA_INSTALLED_LS_KEY = "osca_pwa_installed_v1";
+const PWA_POPUP_SEEN_LS_KEY = "osca_pwa_popup_seen_v1";
+const PWA_DECLINED_TOKEN_PREFIX = "osca_pwa_declined_";
+let deferredPwaInstallPrompt = null;
+function setVolatileClientAuth(leaderId, expectedHash) {
+  const idStr = String(leaderId || "").replace(/^leader_/i, "").trim();
+  if (!idStr) return;
+  if (expectedHash) volatileClientAuthMap.set(idStr, String(expectedHash));
+  else volatileClientAuthMap.delete(idStr);
+}
+function getVolatileClientAuth(leaderId) {
+  const idStr = String(leaderId || "").replace(/^leader_/i, "").trim();
+  return idStr ? (volatileClientAuthMap.get(idStr) || "") : "";
+}
+function clearVolatileClientAuth(leaderId = null) {
+  if (!leaderId) { volatileClientAuthMap.clear(); }
+  else { volatileClientAuthMap.delete(String(leaderId).replace(/^leader_/i, "").trim()); }
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith("osca_client_auth_") && (!leaderId || k === `osca_client_auth_${leaderId}`)) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch (_) {}
+}
 function rotateLeaderTokenInPlace(leader, reasonName = null) {
 if (!leader || isLeaderMarkedDeleted(leader)) return "";
+clearVolatileClientAuth(leader.id);
 leader.shareSecret = generateRandomBase64UrlToken(7);
 leader.shareSalt = generateRandomBase64UrlToken(2);
 leader.customShareLink = "";
@@ -154,6 +185,9 @@ if (reasonName !== null) leader.lastLinkedName = String(reasonName).trim();
 const tok = encryptLeaderLinkToken(leader);
 updateLeaderLiveLinkDom(leader, tok);
 return tok;
+}
+function rotateLeaderShareCredentials(leader, reasonName = null) {
+return rotateLeaderTokenInPlace(leader, reasonName);
 }
 function syncLeaderTokenIfNameChanged(leader, newRawName) {
 if (!leader || isLeaderMarkedDeleted(leader)) return false;
@@ -872,7 +906,7 @@ const DRIVE_FETCH_TIMEOUT_MS = 12000;
 const PUBLIC_PORTAL_ORIGIN = "https://studio.oscaindia.com";
 const OSCA_OFFICIAL_WEBSITE = "https://oscaindia.com/";
 const OSCA_OFFICIAL_LOGO_URL =
-"https://lh3.googleusercontent.com/d/1bLOFSbhyMDfQRoz8k_ujPbw_pZ3gLuT-";
+"data:image/png;base64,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";
 const OSCA_OFFICIAL_SIGNATURE_LIGHT_URL =
 "https://lh3.googleusercontent.com/d/1hmNzn7C8DwCDjv2vwdjAwHPaubtIHFuj";
 const OSCA_OFFICIAL_SIGNATURE_DARK_URL =
@@ -1519,17 +1553,10 @@ if (Array.isArray(meta.deletedAssetIds)) { appState.deletedAssetIds = meta.delet
 }
 if (Array.isArray(meta.deletedLeaderIds)) { appState.deletedLeaderIds = meta.deletedLeaderIds.slice(-1000);
 }
-if (Array.isArray(meta.purgedLeaderIds)) { appState.purgedLeaderIds = meta.purgedLeaderIds.slice(-1000);
-}
-const backupPurged = readPurgedLeadersLocalBackup();
-if (backupPurged.length > 0) { appState.purgedLeaderIds = Array.from(new Set([...(appState.purgedLeaderIds || []), ...backupPurged])).slice(-1000);
-}
-const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
-if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-const delSet = new Set(appState.deletedLeaderIds || []);
-purgedSet.forEach((k) => delSet.add(k));
-appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
-}
+appState.purgedLeaderIds = [];
+appState.deletedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
+appState.leaders = (appState.leaders || []).map((l) => (l && l.isDeleted ? { ...l, isDeleted: false, deletedAt: 0 } : l));
 } catch (err) {}
 }
 function resolveDefaultGDriveUrl(cfgUrl) { if (!appState.gdriveUrl && cfgUrl) { appState.gdriveUrl = cfgUrl;
@@ -1652,20 +1679,17 @@ return normalizeLeaderDateMaps(copy);
 });
 if (Array.isArray(stateReq.result.deletedAssetIds)) { appState.deletedAssetIds = stateReq.result.deletedAssetIds.slice(-1500);
 }
-if (Array.isArray(stateReq.result.deletedLeaderIds)) { appState.deletedLeaderIds = stateReq.result.deletedLeaderIds.slice(-1000);
-}
-if (Array.isArray(stateReq.result.purgedLeaderIds)) { appState.purgedLeaderIds = stateReq.result.purgedLeaderIds.slice(-1000);
-}
-const dbBackupPurged = readPurgedLeadersLocalBackup();
-if (dbBackupPurged.length > 0) { appState.purgedLeaderIds = Array.from(new Set([...(appState.purgedLeaderIds || []), ...dbBackupPurged])).slice(-1000);
-}
-const purgedSet = new Set((appState.purgedLeaderIds || []).map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean));
-if (purgedSet.size > 0) { appState.leaders = (appState.leaders || []).filter((l) => l && !purgedSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-const delSet = new Set(appState.deletedLeaderIds || []);
-purgedSet.forEach((k) => delSet.add(k));
-appState.deletedLeaderIds = Array.from(delSet).slice(-1000);
-}
-if (recoveredLocalOrphan) { setTimeout(() => { saveStateToDB();
+const hadLegacyPurged = Boolean(
+(Array.isArray(stateReq.result.purgedLeaderIds) && stateReq.result.purgedLeaderIds.length > 0) ||
+(Array.isArray(stateReq.result.deletedLeaderIds) && stateReq.result.deletedLeaderIds.length > 0) ||
+readPurgedLeadersLocalBackup().length > 0 ||
+(appState.leaders || []).some((l) => l && l.isDeleted)
+);
+appState.purgedLeaderIds = [];
+appState.deletedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
+appState.leaders = (appState.leaders || []).map((l) => (l && l.isDeleted ? { ...l, isDeleted: false, deletedAt: 0 } : l));
+if (recoveredLocalOrphan || hadLegacyPurged) { setTimeout(() => { saveStateToDB();
 }, 50);
 }
 } else { restoreStateMetaBackup();
@@ -1750,7 +1774,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: l.deletedAt || 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 	if (copy[pk] && isUploadableMediaData(copy[pk])) {
 	const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -1858,6 +1882,203 @@ blobObjectUrlCache.delete(aid);
 dbCachedAssetIds.delete(aid);
 dbCachedAssetIds.delete(`thm_${aid}`);
 selectedDatePosterIds.delete(aid);
+}
+function isAppStandaloneInstalled() {
+  try {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+    if (window.navigator && window.navigator.standalone === true) return true;
+    if (localStorage.getItem(PWA_INSTALLED_LS_KEY) === "1") return true;
+  } catch (_) {}
+  return false;
+}
+function getPwaTokenKey(tokenStr = "") {
+  const raw = String(tokenStr || activeClientLinkToken || new URLSearchParams(window.location.search).get("l") || new URLSearchParams(window.location.search).get("leader") || "").trim();
+  return raw ? sha256Hex(raw).slice(0, 12) : "global";
+}
+function syncClientPwaInstallUi() {
+  const installed = isAppStandaloneInstalled();
+  try {
+    document.documentElement.classList.toggle("is-pwa-installed", installed);
+  } catch (_) {}
+  const dlBtn = document.getElementById("client-pwa-download-btn");
+  if (dlBtn) {
+    dlBtn.classList.toggle("hidden", installed);
+  }
+  const modal = document.getElementById("client-pwa-popup-modal");
+  if (modal && installed) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+}
+function markClientPwaInstalled() {
+  try {
+    localStorage.setItem(PWA_INSTALLED_LS_KEY, "1");
+    localStorage.setItem(PWA_POPUP_SEEN_LS_KEY, "1");
+  } catch (_) {}
+  deferredPwaInstallPrompt = null;
+  syncClientPwaInstallUi();
+}
+function maybeShowLifetimeClientPwaPopup(tokenStr = "") {
+  if (isPreviewingFromAdmin || isAppStandaloneInstalled()) return false;
+  try {
+    if (localStorage.getItem(PWA_POPUP_SEEN_LS_KEY) === "1") return false;
+    const tokKey = getPwaTokenKey(tokenStr);
+    if (localStorage.getItem(`${PWA_DECLINED_TOKEN_PREFIX}${tokKey}`) === "1") return false;
+    const modal = document.getElementById("client-pwa-popup-modal");
+    if (!modal) return false;
+    localStorage.setItem(PWA_POPUP_SEEN_LS_KEY, "1");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    return true;
+  } catch (_) {}
+  return false;
+}
+function declineClientPwaInstallPopup() {
+  const modal = document.getElementById("client-pwa-popup-modal");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+  try {
+    localStorage.setItem(PWA_POPUP_SEEN_LS_KEY, "1");
+    localStorage.setItem(`${PWA_DECLINED_TOKEN_PREFIX}${getPwaTokenKey()}`, "1");
+  } catch (_) {}
+}
+async function triggerClientPwaInstall(fromPopup = false) {
+  const modal = document.getElementById("client-pwa-popup-modal");
+  if (fromPopup && modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+    try { localStorage.setItem(PWA_POPUP_SEEN_LS_KEY, "1"); } catch (_) {}
+  }
+  if (isAppStandaloneInstalled()) {
+    syncClientPwaInstallUi();
+    return true;
+  }
+  if (deferredPwaInstallPrompt) {
+    try {
+      deferredPwaInstallPrompt.prompt();
+      const choice = await deferredPwaInstallPrompt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        markClientPwaInstalled();
+        showToast("OSCA INDIA ऐप सफलतापूर्वक इंस्टॉल हो गया!", "success");
+        return true;
+      }
+      if (fromPopup) declineClientPwaInstallPopup();
+      deferredPwaInstallPrompt = null;
+      return false;
+    } catch (_) {}
+  }
+  const ua = navigator.userAgent || "";
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  showToast(
+    isIos
+      ? "Safari के Share (⬆️) बटन पर टैप कर 'Add to Home Screen' चुनें!"
+      : "ब्राउज़र मेन्यू (⋮) में 'Install App / Add to Home Screen' पर टैप करें!",
+    "info",
+    4500,
+  );
+  return false;
+}
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPwaInstallPrompt = e;
+  syncClientPwaInstallUi();
+});
+window.addEventListener("appinstalled", () => {
+  markClientPwaInstalled();
+});
+function formatHindiLeaderNameLabel(rawName) {
+  const clean = String(rawName || "").trim();
+  if (!clean || /^Leader\s*#?\d*$/i.test(clean) || /^नेता\s*जी$/i.test(clean)) return "";
+  return clean;
+}
+function saveClientNameHintForToken(tokenStr, leaderObj) {
+  const tok = String(tokenStr || "").trim();
+  if (!tok || !leaderObj) return;
+  const rawName = formatHindiLeaderNameLabel(getLeaderDisplayNameForDate(leaderObj, liveTodayStr));
+  if (!rawName) return;
+  try {
+    localStorage.setItem(`${CLIENT_NAME_HINT_PREFIX}${getPwaTokenKey(tok)}`, rawName);
+  } catch (_) {}
+}
+function updateClientLoadingWelcome(leaderOrName, tokenStr = "") {
+  const welcomeEl = document.getElementById("client-loading-welcome");
+  if (!welcomeEl) return;
+  let resolvedName = "";
+  if (typeof leaderOrName === "string") {
+    resolvedName = formatHindiLeaderNameLabel(leaderOrName);
+  } else if (leaderOrName && typeof leaderOrName === "object") {
+    resolvedName = formatHindiLeaderNameLabel(getLeaderDisplayNameForDate(leaderOrName, liveTodayStr));
+  }
+  if (!resolvedName && tokenStr) {
+    try {
+      resolvedName = formatHindiLeaderNameLabel(localStorage.getItem(`${CLIENT_NAME_HINT_PREFIX}${getPwaTokenKey(tokenStr)}`) || "");
+    } catch (_) {}
+  }
+  if (resolvedName) {
+    welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">${escapeHtml(resolvedName)}</span> जी!`;
+  } else {
+    welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">नेता जी</span>`;
+  }
+}
+function purgeNonTodayClientPosters() {
+  if (!appState || !appState.postersByDate) return;
+  Object.keys(appState.postersByDate).forEach((dk) => {
+    if (dk !== liveTodayStr) {
+      const removedList = appState.postersByDate[dk] || [];
+      removedList.forEach((p) => { if (p && p.id) clearLocalAssetCachesById(p.id); });
+      delete appState.postersByDate[dk];
+    }
+  });
+}
+async function wipeAllClientDeviceCacheStorage(options = {}) {
+  clearVolatileClientAuth();
+  try { assetMemoryCache.clear(); } catch (_) {}
+  try { thumbMemoryCache.clear(); } catch (_) {}
+  try { blobAssetCache.clear(); } catch (_) {}
+  try {
+    blobObjectUrlCache.forEach((url) => {
+      if (url && String(url).startsWith("blob:")) { try { URL.revokeObjectURL(url); } catch (_) {} }
+    });
+    blobObjectUrlCache.clear();
+  } catch (_) {}
+  try { dbCachedAssetIds.clear(); } catch (_) {}
+  try { syncedAssetIds.clear(); } catch (_) {}
+  try { selectedDatePosterIds.clear(); } catch (_) {}
+  if (appState) {
+    appState.postersByDate = {};
+    appState.leaders = [];
+    appState.deletedAssetIds = [];
+    appState.deletedLeaderIds = [];
+    appState.purgedLeaderIds = [];
+  }
+  try {
+    localStorage.removeItem(STATE_META_BACKUP_KEY);
+    localStorage.removeItem(LEADER_PNG_LS_KEY);
+    localStorage.removeItem(PURGED_LEADERS_LS_KEY);
+    localStorage.removeItem(CLIENT_LAST_DATE_LS_KEY);
+    if (!options.keepLastToken) localStorage.removeItem(CLIENT_LAST_TOKEN_LS_KEY);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CLIENT_NAME_HINT_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch (_) {}
+  if (dbInstance) {
+    await new Promise((resolve) => {
+      try {
+        const tx = dbInstance.transaction([STORE_NAME, ASSETS_STORE], "readwrite");
+        tx.objectStore(STORE_NAME).clear();
+        tx.objectStore(ASSETS_STORE).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+  ensureLeaderSlots();
 }
 function collectAllLeaderAssetIds(leader) { if (!leader || typeof leader !== "object") return [];
 const ids = new Set();
@@ -1983,69 +2204,66 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" v
 </svg>`;
 return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
-function ensureLeaderSlots() { const mergedPurged = [...(appState.purgedLeaderIds || []), ...readPurgedLeadersLocalBackup()];
-const purgedSet = new Set(mergedPurged.map((x) => String(x).replace(/^leader_/i, "").trim()).filter(Boolean),);
-appState.purgedLeaderIds = Array.from(purgedSet).slice(-1000);
+function ensureLeaderSlots() {
+appState.purgedLeaderIds = [];
+appState.deletedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 const existingByNum = new Map();
 let maxSeenNum = 0;
-purgedSet.forEach((pk) => { const pn = parseInt(pk, 10);
-if (pn > maxSeenNum) maxSeenNum = pn;
-});
 const canMintSecrets = isAdminUnlocked();
 appState.leaders.forEach((l) => { const num = parseLeaderSlotNumber(l);
 if (num) { maxSeenNum = Math.max(maxSeenNum, num);
-if (purgedSet.has(String(num))) return;
 const prev = existingByNum.get(num);
-if (!prev || (l.updatedAt || 0) >= (prev.updatedAt || 0)) { const deletedFlag = Boolean(l.isDeleted || (appState.deletedLeaderIds || []).includes(String(num)),);
+if (!prev || (l.updatedAt || 0) >= (prev.updatedAt || 0)) {
+const rawName = String(l.name || "").trim();
+const cleanName = l.isDeleted ? "" : (rawName || `Leader #${num}`);
 const nextObj = {
 ...l,
 id: String(num),
 number: num,
-name: deletedFlag ? "" : l.name || `Leader #${num}`,
-nameDate: deletedFlag ? "" : l.nameDate || "",
-namesByDate: deletedFlag ? {} : sanitizeNamesByDateMap(l.namesByDate, false),
-phone: deletedFlag ? "" : l.phone || "",
-address: deletedFlag ? "" : l.address || "",
-portalPassword: deletedFlag ? "" : l.portalPassword || "",
-portalPasswordHash: deletedFlag
+name: cleanName || `Leader #${num}`,
+nameDate: l.isDeleted ? "" : l.nameDate || "",
+namesByDate: l.isDeleted ? {} : sanitizeNamesByDateMap(l.namesByDate, false),
+phone: l.isDeleted ? "" : l.phone || "",
+address: l.isDeleted ? "" : l.address || "",
+portalPassword: l.isDeleted ? "" : l.portalPassword || "",
+portalPasswordHash: l.isDeleted
 ? ""
 : l.portalPasswordHash ||
 (l.portalPassword ? sha256Hex(l.portalPassword) : ""),
-shareSecret: deletedFlag ? "" : String(l.shareSecret || ""),
-shareSalt: deletedFlag ? "" : String(l.shareSalt || ""),
-customShareLink: deletedFlag ? "" : l.customShareLink || "",
-png1: deletedFlag ? null : l.png1, png1Id: deletedFlag ? null : l.png1Id, png2: deletedFlag ? null : l.png2, png2Id: deletedFlag ? null : l.png2Id, pngsByDate: deletedFlag ? {} : (l.pngsByDate && typeof l.pngsByDate === "object" ? l.pngsByDate : {}), bill: deletedFlag ? null : l.bill, billMeta: deletedFlag ? null : l.billMeta || null, isDeleted: deletedFlag, deletedAt: deletedFlag ? l.deletedAt || l.updatedAt || Date.now() : 0, };
-if (!deletedFlag && canMintSecrets && (!nextObj.shareSecret || !nextObj.shareSalt)) { ensureLeaderShareSecret(nextObj);
+shareSecret: l.isDeleted ? "" : String(l.shareSecret || ""),
+shareSalt: l.isDeleted ? "" : String(l.shareSalt || ""),
+customShareLink: l.isDeleted ? "" : l.customShareLink || "",
+png1: l.isDeleted ? null : l.png1, png1Id: l.isDeleted ? null : l.png1Id, png2: l.isDeleted ? null : l.png2, png2Id: l.isDeleted ? null : l.png2Id, pngsByDate: l.isDeleted ? {} : (l.pngsByDate && typeof l.pngsByDate === "object" ? l.pngsByDate : {}), watermark: l.isDeleted ? null : (normalizeLeaderWatermark(l.watermark) || null), bill: l.isDeleted ? null : l.bill, billMeta: l.isDeleted ? null : l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.isDeleted ? 0 : (l.updatedAt || 0), };
+if (canMintSecrets && (!nextObj.shareSecret || !nextObj.shareSalt)) { ensureLeaderShareSecret(nextObj);
 }
 existingByNum.set(num, nextObj);
 }
 }
 });
-const targetCount = Math.max(DEFAULT_LEADER_SLOTS, appState.leaders.length, maxSeenNum,);
+const targetCount = Math.max(DEFAULT_LEADER_SLOTS, appState.leaders.length, maxSeenNum);
 const normalized = [];
-for (let num = 1; num <= targetCount; num++) { if (purgedSet.has(String(num))) continue;
+for (let num = 1; num <= targetCount; num++) {
 if (existingByNum.has(num)) { normalized.push(existingByNum.get(num));
-} else { const slotDeleted = (appState.deletedLeaderIds || []).includes(String(num),);
+} else {
 const createdSlot = {
 id: String(num),
 number: num,
-name: slotDeleted ? "" : `Leader #${num}`,
+name: `Leader #${num}`,
 nameDate: "",
 namesByDate: {},
-phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: slotDeleted, deletedAt: slotDeleted ? Date.now() : 0, };
-if (!slotDeleted && canMintSecrets) { ensureLeaderShareSecret(createdSlot);
+phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, watermark: null, bill: null, billMeta: null, isDeleted: false, deletedAt: 0, };
+if (canMintSecrets) { ensureLeaderShareSecret(createdSlot);
 }
 normalized.push(createdSlot);
 }
 }
+normalized.sort((a, b) => (a.number || 0) - (b.number || 0));
 appState.leaders = normalized.map((l) => normalizeLeaderDateMaps(l));
 saveStateToDB();
 }
 function addNewLeaderSlot() { let maxNum = 0;
 appState.leaders.forEach((l) => { const n = parseLeaderSlotNumber(l) || Number(l.number) || 0;
-if (n > maxNum) maxNum = n;
-});
-(appState.purgedLeaderIds || []).forEach((pid) => { const n = parseInt(String(pid).replace(/^leader_/i, ""), 10) || 0;
 if (n > maxNum) maxNum = n;
 });
 const nextNum = maxNum + 1;
@@ -2055,7 +2273,7 @@ number: nextNum,
 name: `Leader #${nextNum}`,
 nameDate: "",
 namesByDate: {},
-phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, };
+phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, watermark: null, bill: null, billMeta: null, };
 ensureLeaderShareSecret(newLeader);
 appState.leaders.push(newLeader);
 renderedLeaderLimit = appState.leaders.length;
@@ -2189,6 +2407,96 @@ leader.namesByDate = {};
 function getContextTargetDate() { if (activeClientLeaderId || isLeaderDirectoryReadOnly || !isAdminUnlocked()) { return liveTodayStr;
 }
 return normalizeDateKey(appState.selectedDate) || liveTodayStr;
+}
+function createDefaultLeaderWatermark() {
+  return {
+    enabled: false,
+    srcType: "osca",
+    dataUrl: "",
+    xPct: 86,
+    yPct: 10,
+    scalePct: 14,
+    opacity: 82,
+    rot: 0,
+    layout: "single",
+    placement: "top",
+    updatedAt: 0,
+  };
+}
+function normalizeLeaderWatermark(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const hasCustom = raw.srcType === "custom" && isLoadedAssetValue(raw.dataUrl);
+  return {
+    enabled: Boolean(raw.enabled),
+    srcType: hasCustom ? "custom" : "osca",
+    dataUrl: hasCustom ? String(raw.dataUrl || "") : "",
+    xPct: Math.min(96, Math.max(4, Number(raw.xPct ?? 86))),
+    yPct: Math.min(96, Math.max(4, Number(raw.yPct ?? 10))),
+    scalePct: Math.min(45, Math.max(6, Number(raw.scalePct ?? 14))),
+    opacity: Math.min(100, Math.max(10, Number(raw.opacity ?? 82))),
+    rot: Math.min(45, Math.max(-45, Number(raw.rot ?? 0))),
+    layout: raw.layout === "tile" ? "tile" : "single",
+    placement: raw.placement === "poster" ? "poster" : "top",
+    updatedAt: Number(raw.updatedAt) || 0,
+  };
+}
+function resolveLeaderWatermarkSrc(wm) {
+  if (wm && wm.srcType === "custom" && isLoadedAssetValue(wm.dataUrl)) {
+    return wm.dataUrl;
+  }
+  return OSCA_OFFICIAL_LOGO_URL;
+}
+function buildLeaderWatermarkOverlayHtml(leader, forceLayer = "") {
+  const wm = normalizeLeaderWatermark(leader?.watermark);
+  if (!wm || !wm.enabled) return "";
+  const src = getRenderSrc(resolveLeaderWatermarkSrc(wm));
+  const zClass = forceLayer === "poster" || wm.placement === "poster" ? "z-[5]" : "z-[15]";
+  const baseAlpha = (wm.opacity / 100).toFixed(2);
+  if (wm.layout === "tile") {
+    const pts = [[20, 20], [50, 20], [80, 20], [35, 50], [65, 50], [20, 80], [50, 80], [80, 80]];
+    const tileAlpha = Math.min(0.65, (wm.opacity / 100) * 0.75).toFixed(2);
+    const items = pts.map(([px, py]) =>
+      `<img src="${src}" alt="" loading="lazy" decoding="async" style="position:absolute;left:${px}%;top:${py}%;width:${wm.scalePct}%;height:auto;opacity:${tileAlpha};transform:translate(-50%,-50%) rotate(${wm.rot}deg);" class="osca-leader-watermark pointer-events-none select-none object-contain" />`
+    ).join("");
+    return `<div data-leader-watermark="tile" class="osca-leader-watermark-wrap pointer-events-none absolute inset-0 overflow-hidden ${zClass}">${items}</div>`;
+  }
+  return `<img src="${src}" alt="" data-leader-watermark="single" loading="lazy" decoding="async" style="position:absolute;left:${wm.xPct}%;top:${wm.yPct}%;width:${wm.scalePct}%;height:auto;opacity:${baseAlpha};transform:translate(-50%,-50%) rotate(${wm.rot}deg);" class="osca-leader-watermark pointer-events-none select-none object-contain drop-shadow ${zClass}" />`;
+}
+function renderWatermarkImageToCtxSync(ctx, cw, ch, wm, img) {
+  if (!wm || !wm.enabled || !img) return false;
+  const iw = img.naturalWidth || img.width || 0;
+  const ih = img.naturalHeight || img.height || 0;
+  if (!iw || !ih) return false;
+  const drawW = Math.max(20, cw * (wm.scalePct / 100));
+  const drawH = drawW * (ih / iw);
+  const rad = (wm.rot * Math.PI) / 180;
+  const pts = wm.layout === "tile"
+    ? [[0.2, 0.2], [0.5, 0.2], [0.8, 0.2], [0.35, 0.5], [0.65, 0.5], [0.2, 0.8], [0.5, 0.8], [0.8, 0.8]]
+    : [[wm.xPct / 100, wm.yPct / 100]];
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.globalAlpha = wm.layout === "tile" ? Math.min(0.65, (wm.opacity / 100) * 0.75) : (wm.opacity / 100);
+  pts.forEach(([fx, fy]) => {
+    ctx.save();
+    ctx.translate(cw * fx, ch * fy);
+    if (rad) ctx.rotate(rad);
+    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
+  });
+  ctx.restore();
+  return true;
+}
+async function drawLeaderWatermarkToCtx(ctx, cw, ch, rawWm) {
+  const wm = normalizeLeaderWatermark(rawWm);
+  if (!wm || !wm.enabled) return false;
+  const src = resolveLeaderWatermarkSrc(wm);
+  let img = await loadStudioUntaintedImage(src).catch(() => null);
+  if (!img && src !== OSCA_OFFICIAL_LOGO_URL) {
+    img = await loadStudioUntaintedImage(OSCA_OFFICIAL_LOGO_URL).catch(() => null);
+  }
+  if (!img) return false;
+  return renderWatermarkImageToCtxSync(ctx, cw, ch, wm, img);
 }
 function refreshLeaderTopLevelSlot(leader, slotKey) { if (!leader) return;
 const idProp = `${slotKey}Id`;
@@ -2853,17 +3161,28 @@ dataUrl: createSample4x5Poster(
 name: `${formatDisplayDate(dKey)} Placeholder Poster`,
 },];
 }
-function refreshLiveDateIfChanged() { const nowStr = getLiveTodayString();
-if (nowStr !== liveTodayStr) { liveTodayStr = nowStr;
+function refreshLiveDateIfChanged() {
+const nowStr = getLiveTodayString();
+if (nowStr !== liveTodayStr) {
+liveTodayStr = nowStr;
 liveTodayParts = nowStr.split("-").map(Number);
 slideIndex = 0;
-document.getElementById("header-today-date").textContent =
-`Today: ${formatDisplayDate(liveTodayStr)}`;
-if (activeClientLeaderId) { enterClientSharedView(activeClientLeaderId);
-} else if (isAdminUnlocked()) { renderCalendar();
+const hdrDate = document.getElementById("header-today-date");
+if (hdrDate) hdrDate.textContent = `Today: ${formatDisplayDate(liveTodayStr)}`;
+if (activeClientLeaderId) {
+purgeNonTodayClientPosters();
+try { localStorage.setItem(CLIENT_LAST_DATE_LS_KEY, liveTodayStr); } catch (_) {}
+enterClientSharedView(activeClientLinkToken || activeClientLeaderId, { preserveScroll: true });
+if (appState.gdriveUrl && activeClientLinkToken) {
+loadClientFastFromDrive(activeClientLinkToken, { isBackground: false });
+}
+} else if (isAdminUnlocked()) {
+renderCalendar();
 renderLeadersBatch();
 }
+return true;
 }
+return false;
 }
 function startLivePosterSlider() { if (slideInterval) clearInterval(slideInterval);
 slideInterval = setInterval(() => { refreshLiveDateIfChanged();
@@ -2874,6 +3193,13 @@ updateAllLiveSlides();
 }
 }, 3200);
 }
+setInterval(() => {
+if (activeClientLeaderId && !isPullingNow) refreshLiveDateIfChanged();
+}, 30000);
+window.addEventListener("pageshow", () => {
+refreshLiveDateIfChanged();
+syncClientPwaInstallUi();
+});
 function syncAutoSlideButtonsUI() {
 document.querySelectorAll(".autoslide-toggle-btn").forEach((btn) => {
 if (btn.id === "client-autoslide-toggle-btn") {
@@ -2994,7 +3320,7 @@ const frameIdx = getFrameSlideIndex(roPosters.length, slotKey);
 const framePosterSrc = getDisplayPosterSrc(roPosters[frameIdx]) || activePosterSrc;
 const navHiddenClass = totalSlides > 1 ? "" : "hidden";
 return `
-<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${frameIdx + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" /> ${
+<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${frameIdx + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)} ${
 pngReady
 ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
@@ -3325,7 +3651,7 @@ function renderPngFrameCard(
           ? "cursor-pointer group/frame hover:ring-2 hover:ring-cyan-400/75 transition"
           : ""
       }">
-        <img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />
+        <img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)}
         ${
           pngReady
             ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />${
@@ -3451,7 +3777,9 @@ function updateLeaderField(leaderId, field, value) {
     setLeaderNameForDate(leader, null, cleanVal, Date.now());
     syncLeaderTokenIfNameChanged(leader, cleanVal);
   } else {
+    const prevVal = String(leader[field] ?? "");
     leader[field] = value;
+    if (String(value ?? "") !== prevVal) rotateLeaderShareCredentials(leader);
   }
   leader.updatedAt = Date.now();
   flushPendingStateSave();
@@ -3480,9 +3808,10 @@ if (hasPw) { leader.portalPassword = "";
 leader.portalPasswordHash = "";
 leader.updatedAt = Date.now();
 if (inp) inp.value = "";
-try { sessionStorage.removeItem(`osca_client_auth_${leader.id}`); } catch (_) {}
+clearVolatileClientAuth(leader.id);
+rotateLeaderShareCredentials(leader);
 updateLeaderLockBadgeDom(leaderId, false);
-showToast(`Password removed for #${leader.number} — link now opens directly!`, "info");
+showToast(`Password removed for #${leader.number} — new Direct Open link ready (old link expired)!`, "info");
 await saveStateToDB();
 if (appState.gdriveUrl) await syncNowToCloud(false);
 } else { if (inp) inp.focus();
@@ -3495,15 +3824,26 @@ function updateLeaderPersonalField(leaderId, field, value, sourceEl = null) {
   let linkRotated = false;
   if (field === "portalPassword") {
     const cleanPw = String(value || "").trim();
+    const nextHash = cleanPw ? sha256Hex(cleanPw) : "";
+    const changed = String(leader.portalPasswordHash || "") !== nextHash || String(leader.portalPassword || "") !== cleanPw;
     leader.portalPassword = cleanPw;
-    leader.portalPasswordHash = cleanPw ? sha256Hex(cleanPw) : "";
+    leader.portalPasswordHash = nextHash;
     updateLeaderLockBadgeDom(leaderId, Boolean(leader.portalPasswordHash));
+    if (changed) {
+      rotateLeaderShareCredentials(leader);
+      linkRotated = true;
+    }
   } else if (field === "name") {
     const rawStr = String(value || "");
     setLeaderNameForDate(leader, null, rawStr, Date.now());
     linkRotated = syncLeaderTokenIfNameChanged(leader, rawStr);
   } else {
+    const changed = String(leader[field] ?? "") !== String(value ?? "");
     leader[field] = value;
+    if (changed && (field === "phone" || field === "address")) {
+      rotateLeaderShareCredentials(leader);
+      linkRotated = true;
+    }
   }
   leader.updatedAt = Date.now();
   const selector = `[data-leader-sync="${CSS.escape ? CSS.escape(`${leaderId}:${field}`) : `${leaderId}:${field}`}"]`;
@@ -3587,18 +3927,26 @@ async function saveLeaderDetails(leaderId) {
     const addrVal = String(addrIn?.value || "").trim();
     const pwIn = document.getElementById(`leader-pw-${leaderId}`);
     const pwVal = String(pwIn?.value || "").trim();
+    const prevPhone = String(leader.phone || "").trim();
+    const prevAddr = String(leader.address || "").trim();
+    const prevPwHash = String(getExpectedLeaderPasswordHash(leader) || "");
+    const nextPwHash = pwVal ? sha256Hex(pwVal) : "";
+    const otherFieldChanged = phoneVal !== prevPhone || addrVal !== prevAddr || nextPwHash !== prevPwHash;
     setLeaderNameForDate(leader, activeDate, nameVal, Date.now());
-    syncLeaderTokenIfNameChanged(leader, nameVal);
+    const nameRotated = syncLeaderTokenIfNameChanged(leader, nameVal);
     leader.phone = phoneVal;
     leader.address = addrVal;
     ensureLeaderShareSecret(leader);
     if (pwVal) {
       leader.portalPassword = pwVal;
-      leader.portalPasswordHash = sha256Hex(pwVal);
+      leader.portalPasswordHash = nextPwHash;
     } else {
       leader.portalPassword = "";
       leader.portalPasswordHash = "";
-      try { sessionStorage.removeItem(`osca_client_auth_${leader.id}`); } catch (_) {}
+      clearVolatileClientAuth(leader.id);
+    }
+    if (!nameRotated && otherFieldChanged) {
+      rotateLeaderShareCredentials(leader, nameVal);
     }
     updateLeaderLockBadgeDom(leader.id, Boolean(leader.portalPasswordHash));
   }
@@ -3706,7 +4054,7 @@ function resetLeaderSlot(leaderId, skipConfirm = false) {
       oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
       markAssetsDeleted(oldIds);
     }
-    try { sessionStorage.removeItem(`osca_client_auth_${target.id}`); } catch (_) {}
+    clearVolatileClientAuth(target.id);
     unmarkLeaderDeleted(slotKey);
     const nowTs = Date.now();
     appState.leaders[targetIdx] = {
@@ -3732,6 +4080,7 @@ function resetLeaderSlot(leaderId, skipConfirm = false) {
       png2Date: "",
       png2Name: "",
       pngsByDate: {},
+      watermark: null,
       bill: null,
       billMeta: null,
       isDeleted: false,
@@ -3778,6 +4127,7 @@ async function handleLeaderPngUpload(event, leaderId, slotKey) {
     const uniquePngName = buildUniqueMediaFilename(file.name || `${slotKey}_Frame`, `L${leader.number}_${slotKey}_${targetDate}`, "png");
     const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, newId, uniquePngName);
     leader.updatedAt = nowTs;
+    rotateLeaderShareCredentials(leader);
     event.target.value = "";
     renderSingleLeaderCard(leader.id);
     renderSavedLibrary();
@@ -3830,6 +4180,7 @@ async function handleLeaderBothPngUpload(event, leaderId) {
       if (old2) rawOldIds.push(old2);
     }
     leader.updatedAt = nowTs;
+    rotateLeaderShareCredentials(leader);
     event.target.value = "";
     renderSingleLeaderCard(leader.id);
     renderSavedLibrary();
@@ -3871,6 +4222,7 @@ async function setLeaderPngFromDriveLink(leaderId, slotKey) {
   const newId = `${slotKey}_${leader.id}_${targetDate}_${nowTs}`;
   const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, converted, newId);
   leader.updatedAt = nowTs;
+  rotateLeaderShareCredentials(leader);
   input.value = "";
   renderSingleLeaderCard(leader.id);
   renderSavedLibrary();
@@ -3894,6 +4246,7 @@ function removeLeaderPng(leaderId, slotKey, targetDate = null) {
   const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
   const oldId = clearLeaderPngSlotForDate(leader, slotKey, dKey);
   leader.updatedAt = Date.now();
+  rotateLeaderShareCredentials(leader);
   renderSingleLeaderCard(leader.id);
   renderSavedLibrary();
   if (activeClientLeaderId === leader.id && dKey === liveTodayStr) {
@@ -3938,6 +4291,7 @@ async function handleLeaderBillUpload(event, leaderId) {
       };
     }
     leader.updatedAt = Date.now();
+    rotateLeaderShareCredentials(leader);
     if (oldId) markAssetsDeleted([oldId]);
     event.target.value = "";
     await saveStateToDB();
@@ -3970,6 +4324,7 @@ function removeLeaderBill(leaderId) {
   leader.billMeta = null;
   delete billSourceCache[leader.id];
   leader.updatedAt = Date.now();
+  rotateLeaderShareCredentials(leader);
   renderSingleLeaderCard(leader.id);
   if (activeClientLeaderId === leader.id) {
     enterClientSharedView(leader.id, { preserveScroll: true });
@@ -4566,7 +4921,7 @@ async function renderOscaInvoicePdfBlob(details) {
         const logoFmt = logoDataUrl.startsWith("data:image/png")
           ? "PNG"
           : "JPEG";
-        doc.addImage(logoDataUrl, logoFmt, 14, 5, 42, 24.6);
+        doc.addImage(logoDataUrl, logoFmt, 14, 6, 39, 24.1);
       } catch (_) {}
     }
     doc.setFont("helvetica", "bold");
@@ -5139,6 +5494,7 @@ async function handleBillGenerateAndSend(actionMode = "send") {
       dataUrl: pdfDataUrl,
     };
     leader.updatedAt = Date.now();
+    rotateLeaderShareCredentials(leader);
     if (oldId) markAssetsDeleted([oldId]);
     await saveStateToDB();
     renderSingleLeaderCard(leader.id);
@@ -5612,9 +5968,16 @@ outCtx.imageSmoothingQuality = "high";
 outCtx.drawImage(baseCanvas, 0, 0, targetW, targetH);
 baseCanvas.width = 0;
 baseCanvas.height = 0;
+const wmCfg = normalizeLeaderWatermark(leader?.watermark);
+if (wmCfg && wmCfg.enabled && wmCfg.placement === "poster") {
+  await drawLeaderWatermarkToCtx(outCtx, targetW, targetH, wmCfg);
+}
 if (overlayCanvas) { outCtx.drawImage(overlayCanvas, 0, 0, targetW, targetH);
 overlayCanvas.width = 0;
 overlayCanvas.height = 0;
+}
+if (wmCfg && wmCfg.enabled && wmCfg.placement !== "poster") {
+  await drawLeaderWatermarkToCtx(outCtx, targetW, targetH, wmCfg);
 }
 try { const blob = await canvasToBlobAsync(outCanvas, "image/png");
 return { blob, width: targetW, height: targetH, scale: modePass, enhanced: useEnhance, };
@@ -5909,53 +6272,24 @@ billSectionBlock = [
 `\u2022 PDF फ़ाइल: ${(leader.bill && leader.bill.name) || "OSCA_Official_Bill.pdf"}`,
 "\u{1F449} ऊपर दिए गए लिंक से लॉगिन करके आप अपना Official Bill PDF भी डाउनलोड कर सकते हैं।",].join("\n");
 }
-return [
-`नमस्कार नेता जी, ${leaderName} \u{1F64F}`,
-"",
-`आज दिनांक ${hindiDate} का आपका आधिकारिक राजनीतिक पोस्टर देखने एवं डाउनलोड करने के लिए नीचे दिए गए लिंक पर क्लिक करें।`,
-"",
-"\u{1F517} पोस्टर देखने एवं डाउनलोड करने का लिंक:",
-finalLink + passwordLine + billSectionBlock,
-"",
-"\u{1F4CC} विशेष जानकारी:",
-"यह एक स्थायी लिंक है। इस लिंक को खोलने पर आपको प्रतिदिन की तारीख का नया आधिकारिक पोस्टर अपने आप दिखाई देगा। ",
-"",
-"सादर,",
-"Osca India",
-"",
-"\u{1F449} Social Media Manager & Advisor",
-"\u{1F449} Political Social Media Consultant",
-"\u{1F449} Digital Marketing Expert in Advertisement",
-"(Google Ads & Meta Ads)",
-"",
-"\u{1F4DE} Call & WhatsApp For Technical Support",
-"7321066208.",
-"",
-"\u{1F310} Official Websites & Studio Details:",
-"\u2022 Main Website: https://oscaindia.com/",
-"\u2022 Poster Studio: https://studio.oscaindia.com/",
-"\u2022 Studio Support Helpline: +91 6200177076",
-"\u2022 HQ: Bhairo Kothi, Sitamarhi, Bihar 843302",
-"\u2022 Instagram: https://www.instagram.com/political_social_media_advisor",
-"",
-"\u26A0\uFE0F कॉपीराइट एवं कानूनी अस्वीकरण (COPYRIGHT & LEGAL DISCLAIMER)",
-"",
-"\u00A9 Osca India. All Rights Reserved.",
-"",
-"इस प्लेटफॉर्म के माध्यम से उपलब्ध कराए जाने वाले सभी पोस्टर, ग्राफिक्स, डिज़ाइन, टेम्पलेट, डिजिटल सामग्री एवं अन्य क्रिएटिव संसाधनों पर Osca India के अधिकार सुरक्षित हैं, जहाँ तक उनका स्वामित्व या उपयोग-अधिकार Osca India के पास है।",
-"",
-"प्रतिबंधित गतिविधियाँ:-",
-"",
-"1. बिना अनुमति पोस्टर या डिज़ाइन की कॉपी करना।",
-"2. पोस्टर में एडिटिंग, छेड़छाड़ या अनधिकृत बदलाव करना।",
-"3. Osca India की पहचान हटाकर अपने नाम से प्रकाशित करना।",
-"4. किसी अन्य व्यक्ति या संस्था को पोस्टर का अनधिकृत वितरण करना।",
-"5. सामग्री का अनधिकृत व्यावसायिक उपयोग या पुनर्विक्रय करना।",
-"6. लिंक, डिजिटल सिस्टम या पोस्टर का दुरुपयोग करना।",
-"",
-"अधिकृत उपयोग:-",
-"यह लिंक केवल संबंधित अधिकृत नेता जी के लिए निर्धारित पोस्टर देखने और डाउनलोड करने हेतु उपलब्ध कराया गया है। पोस्टर का उपयोग निर्धारित उद्देश्य एवं लागू शर्तों के अनुसार ही किया जाना चाहिए।",
-"", "कानूनी कार्रवाई:-", "", "कॉपीराइट उल्लंघन, अनधिकृत वितरण, डिजिटल सामग्री के दुरुपयोग या सिस्टम के साथ छेड़छाड़ की स्थिति में Osca India उपलब्ध कानूनी अधिकारों के अंतर्गत उचित कार्रवाई करने का अधिकार सुरक्षित रखता है।", "", "महत्वपूर्ण सूचना: इस सामग्री को प्राप्त करना या डाउनलोड करना इसके स्वामित्व का हस्तांतरण नहीं माना जाएगा।", "", "\u00A9 All Rights Reserved \u2013 Osca India",].join("\n");
+  return [
+    `\u{1F64F} नमस्कार माननीय *${leaderName}* जी,`,
+    "",
+    `\u{1F4C5} आज दिनांक *${hindiDate}* का आपका आधिकारिक राजनीतिक पोस्टर तैयार है।`,
+    "",
+    "\u{1F517} पोस्टर देखने एवं डाउनलोड करने का लिंक:",
+    finalLink + passwordLine + billSectionBlock,
+    "",
+    "\u2728 *विशेष जानकारी:* यह आपका स्थायी लिंक है — प्रतिदिन की तारीख के अनुसार नया आधिकारिक पोस्टर अपने आप अपडेट मिलेगा।",
+    "",
+    "\u{1F310} *OSCA INDIA — पॉलिटिकल सोशल मीडिया मैनेजर*",
+    "\u2022 आधिकारिक वेबसाइट: https://oscaindia.com/",
+    "\u2022 इंस्टाग्राम: https://www.instagram.com/political_social_media_advisor",
+    "\u2022 कॉल एवं व्हाट्सएप सहायता: +91 7321066208",
+    "\u2022 कार्यालय: भैरो कोठी, सीतामढ़ी, बिहार 843302",
+    "",
+    "\u{1F6E1}\uFE0F \u00A9 Osca India • यह लिंक केवल संबंधित अधिकृत नेता जी के उपयोग हेतु है (बिना अनुमति बदलाव, कॉपी या अनधिकृत वितरण प्रतिबंधित है)।",
+  ].join("\n");
 }
 function getShareToggleFlags() { return { includePw: Boolean(document.getElementById("share-include-password")?.checked,), includeBill: Boolean(document.getElementById("share-include-bill")?.checked,), };
 }
@@ -6310,9 +6644,7 @@ function isClientPortalUnlocked(leader) { if (!leader) return false;
 if (isPreviewingFromAdmin && isAdminUnlocked()) return true;
 const expectedHash = getExpectedLeaderPasswordHash(leader);
 if (!expectedHash) return true;
-return (
-sessionStorage.getItem(`osca_client_auth_${leader.id}`) === expectedHash
-);
+return getVolatileClientAuth(leader.id) === expectedHash;
 }
 function toggleClientPasswordVisibility() { const input = document.getElementById("client-password-input");
 const icon = document.getElementById("client-pass-eye-icon");
@@ -6334,7 +6666,7 @@ const lockCard = document.getElementById("client-lock-screen");
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedLeaderPasswordHash(leader);
 if (entered && expectedHash && sha256Hex(entered) === expectedHash) {
-sessionStorage.setItem(`osca_client_auth_${leader.id}`, expectedHash);
+setVolatileClientAuth(leader.id, expectedHash);
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
 if (appState.gdriveUrl) { loadClientFastFromDrive(paramLeader, { isBackground: true, pwHash: expectedHash, });
@@ -6369,7 +6701,7 @@ phoneEl.classList.add("hidden");
 }
 function lockClientPortal() { if (!activeClientLeaderId) return;
 const lockedId = activeClientLeaderId;
-sessionStorage.removeItem(`osca_client_auth_${lockedId}`);
+clearVolatileClientAuth(lockedId);
 isPreviewingFromAdmin = false;
 scrubLockedClientDomContainers();
 const params = new URLSearchParams(window.location.search);
@@ -6483,8 +6815,17 @@ document.getElementById("mode-badge").innerHTML =
 return;
 }
 if (deletedBanner) deletedBanner.classList.add("hidden");
+if (!isPreviewingFromAdmin && activeClientLinkToken && !leader.isDeleted) {
+try {
+localStorage.setItem(CLIENT_LAST_TOKEN_LS_KEY, activeClientLinkToken);
+localStorage.setItem(CLIENT_LAST_DATE_LS_KEY, liveTodayStr);
+} catch (_) {}
+saveClientNameHintForToken(activeClientLinkToken, leader);
+updateClientLoadingWelcome(leader, activeClientLinkToken);
+}
 if (!isClientPortalUnlocked(leader)) { if (activeContent) activeContent.classList.add("hidden");
 scrubLockedClientDomContainers();
+syncClientPwaInstallUi();
 if (lockScreen) lockScreen.classList.remove("hidden");
 const lockNameEl = document.getElementById("client-lock-leader-name");
 const lockSubEl = document.getElementById("client-lock-date-subtitle");
@@ -6504,6 +6845,12 @@ return;
 }
 if (lockScreen) lockScreen.classList.add("hidden");
 if (activeContent) activeContent.classList.remove("hidden");
+syncClientPwaInstallUi();
+if (!isPreviewingFromAdmin) {
+setTimeout(() => {
+maybeShowLifetimeClientPwaPopup(activeClientLinkToken || "");
+}, 320);
+}
 const lockPortalBtn = document.getElementById("client-lock-portal-btn");
 if (lockPortalBtn) { lockPortalBtn.classList.toggle("hidden", !getExpectedLeaderPasswordHash(leader),);
 }
@@ -6558,7 +6905,7 @@ const cPoster = todaysPosters[cFrameIdx] || todaysPosters[0];
 const cPosterSrc = getDisplayPosterSrc(cPoster);
 return `
 <div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col"><div class="flex items-center justify-between mb-3 gap-2"><span class="font-display font-bold text-sm text-white flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
-PNG फ्रेम ${idx + 1} </span><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" /> ${
+PNG फ्रेम ${idx + 1} </span><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />${buildLeaderWatermarkOverlayHtml(leader)} ${
 pngReady
 ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
@@ -6618,6 +6965,7 @@ dispSrc
 ? `<img src="${dispSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="पोस्टर ${pIdx + 1}" class="w-full h-full object-cover" />`
 : `<span class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse">लोड हो रहा है...</span>`
 }
+${buildLeaderWatermarkOverlayHtml(leader, "poster")}
 ${frame1Src ? `<img src="${frame1Src}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'png1')" alt="फ्रेम 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
 </span></button>
 `;
@@ -6879,9 +7227,8 @@ return p;
 if (list.length > 0) compactPostersByDate[dateKey] = list;
 });
 // Sort strictly by leader number (#1, #2, #3...) and queue PNG 1 + PNG 2 together per leader
-const purgedLeaderSet = new Set((appState.purgedLeaderIds || []).map((id) => String(id).replace(/^leader_/i, "").trim()).filter(Boolean),);
 const orderedLeaders = [...appState.leaders]
-.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)))
+.filter(Boolean)
 .sort((a, b) => (a.number || 0) - (b.number || 0),);
 const compactLeaders = orderedLeaders.map((l) => { const compactPngsByDate = {};
 if (l.pngsByDate && typeof l.pngsByDate === "object") { Object.keys(l.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
@@ -6928,7 +7275,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, bill: l.bill, billMeta: l.billMeta || null, isDeleted: Boolean(l.isDeleted), deletedAt: Number(l.deletedAt) || 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 if (copy[pk] && isUploadableMediaData(copy[pk])) {
 const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -7088,25 +7435,10 @@ const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(remoteState
 ? remoteState.deletedAssetIds
 : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-1500);
-const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(remoteState && Array.isArray(remoteState.purgedLeaderIds)
-? remoteState.purgedLeaderIds
-: []),] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(remoteState && Array.isArray(remoteState.deletedLeaderIds)
-? remoteState.deletedLeaderIds
-: []), ...purgedLeaderSet,] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
-if (purgedLeaderSet.size > 0) { const hadPurgedLocal = appState.leaders.some((l) => l && purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-if (hadPurgedLocal) { appState.leaders = appState.leaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-needsBackgroundPull = true;
-}
-compactLeaders = compactLeaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-}
+const deletedLeaderSet = new Set();
+appState.purgedLeaderIds = [];
+appState.deletedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 if (remoteState && remoteState.postersByDate) { Object.keys(remoteState.postersByDate).forEach((dateKey) => { const localList = (compactPostersByDate[dateKey] || []).filter((p) => p && !deletedSet.has(p.id),);
 const seen = new Set(localList.map((p) => p.id));
 (remoteState.postersByDate[dateKey] || []).forEach((rItem) => { if (rItem && rItem.id && !seen.has(rItem.id) && !deletedSet.has(rItem.id)
@@ -7169,6 +7501,8 @@ merged.shareSalt = localL.shareSalt || merged.shareSalt || "";
 }
 if (!merged.billMeta && localL.billMeta)
 merged.billMeta = localL.billMeta;
+if (!merged.watermark && localL.watermark)
+merged.watermark = localL.watermark;
 if (!merged.bill && localL.bill && (!localL.bill.id || !deletedSet.has(localL.bill.id))
 )
 merged.bill = localL.bill;
@@ -7199,8 +7533,8 @@ if (mergeLeaderDateMapsForSync(localL, remoteL, deletedSet)) { needsBackgroundPu
 }
 });
 }
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
-appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+appState.deletedLeaderIds = [];
+appState.purgedLeaderIds = [];
 const uploadStatePayloadAndAssets = async (useChunk, curPosters, curLeaders, curAssets) => { const payload = { postersByDate: curPosters, leaders: curLeaders, deletedAssetIds: appState.deletedAssetIds, deletedLeaderIds: appState.deletedLeaderIds, purgedLeaderIds: appState.purgedLeaderIds, savedAt: Date.now(), };
 	if (useChunk && curAssets.length > 0) { const CHUNK_THRESHOLD = 750000;
 	const isChunkedItem = (a) => isBlobRefValue(a.dataUrl) || (a.dataUrl || "").length > CHUNK_THRESHOLD;
@@ -7492,7 +7826,7 @@ const oldIds = collectAllLeaderAssetIds(prev);
 if (oldIds.length) { oldIds.forEach((aid) => clearLocalAssetCachesById(aid));
 markAssetsDeleted(oldIds);
 }
-appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", nameDate: "", namesByDate: {}, phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
+appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", nameDate: "", namesByDate: {}, phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, watermark: null, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
 return appState.leaders[idx];
 }
 return null;
@@ -7584,7 +7918,7 @@ customShareLink: remoteLeader.customShareLink || prev.customShareLink || "",
 png1: mPng1.val,
 png1Id: mPng1.id,
 png1Date: remoteLeader.png1Date !== undefined ? (remoteLeader.png1Date || "") : (prev.png1Date || ""),
-png2: mPng2.val, png2Id: mPng2.id, png2Date: remoteLeader.png2Date !== undefined ? (remoteLeader.png2Date || "") : (prev.png2Date || ""), pngsByDate: mergedPngsByDate, bill: mBill, billMeta: remoteLeader.billMeta !== undefined ? remoteLeader.billMeta : prev.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: Math.max(prev.updatedAt || 0, remoteLeader.updatedAt || 0), });
+png2: mPng2.val, png2Id: mPng2.id, png2Date: remoteLeader.png2Date !== undefined ? (remoteLeader.png2Date || "") : (prev.png2Date || ""), pngsByDate: mergedPngsByDate, watermark: normalizeLeaderWatermark(remoteLeader.watermark !== undefined ? remoteLeader.watermark : prev.watermark) || null, bill: mBill, billMeta: remoteLeader.billMeta !== undefined ? remoteLeader.billMeta : prev.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: Math.max(prev.updatedAt || 0, remoteLeader.updatedAt || 0), });
 if (merged.png1 && merged.png1Id) syncedAssetIds.add(merged.png1Id);
 if (merged.png2 && merged.png2Id) syncedAssetIds.add(merged.png2Id);
 if (idx !== -1) { appState.leaders[idx] = merged;
@@ -7613,49 +7947,40 @@ const cleanedParam = String(decodedToken.id);
 const matchedLocal = appState.leaders.find((l) => l.id === cleanedParam || String(l.number) === cleanedParam,);
 const authPwHash =
 options.pwHash ||
-sessionStorage.getItem(`osca_client_auth_${cleanedParam}`) ||
-(matchedLocal
-? sessionStorage.getItem(`osca_client_auth_${matchedLocal.id}`)
-: "") || "";
+getVolatileClientAuth(cleanedParam) ||
+(matchedLocal ? getVolatileClientAuth(matchedLocal.id) : "") || "";
 const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&token=${encodeURIComponent(resolvedToken)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
 const data = await fetchJsonWithTimeout(fastUrl, { cache: "no-store" }, 22000,);
 if (!data) { if (!isBg && !activeClientVerified) enterInvalidLeaderLinkView();
 return false;
 }
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
-if (data.leaderInvalidToken) { enterInvalidLeaderLinkView();
+if (data.leaderInvalidToken) {
+await wipeAllClientDeviceCacheStorage();
+enterInvalidLeaderLinkView();
 return false;
 }
 const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(Array.isArray(data.deletedAssetIds) ? data.deletedAssetIds : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-500);
-const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(Array.isArray(data.purgedLeaderIds) ? data.purgedLeaderIds : []),] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []), ...purgedLeaderSet,] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
-appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
-if (purgedLeaderSet.has(cleanedParam)) { markLeaderPurged(cleanedParam);
-appState.leaders = appState.leaders.filter((l) => l && l.id !== cleanedParam && String(l.number) !== cleanedParam);
-activeClientLeaderId = cleanedParam;
-activeClientLinkToken = resolvedToken;
-saveStateToDB();
-enterClientSharedView(resolvedToken, { preserveScroll: isBg });
-return true;
-}
+const deletedLeaderSet = new Set();
+appState.deletedLeaderIds = [];
+appState.purgedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 const existingLocalLeader = matchedLocal;
 const existingToday = appState.postersByDate[liveTodayStr] || [];
 const existingById = new Map(existingToday.filter((p) => p && p.id).map((p) => [p.id, p]),);
 let extraPosterRefs = [];
-if (data.fastBundle) { if (data.lockedByServer && data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
+if (data.fastBundle) { if (data.lockedByServer && data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) {
+await wipeAllClientDeviceCacheStorage();
+enterInvalidLeaderLinkView();
 return false;
 }
 unmarkLeaderDeleted(data.leader.number || data.leader.id);
 const lockedMerged = upsertClientLeaderInState(data.leader);
 if (lockedMerged && !lockedMerged.shareSecret) lockedMerged.shareSecret = decodedToken.secret;
+updateClientLoadingWelcome(lockedMerged || data.leader, resolvedToken);
+saveClientNameHintForToken(resolvedToken, lockedMerged || data.leader);
+if (!isBg) { setClientLoadingStatus("आपका पोर्टल सुरक्षित है — कृपया पासवर्ड दर्ज करें..."); await new Promise((r) => setTimeout(r, 180)); }
 activeClientLeaderId = lockedMerged ? lockedMerged.id : cleanedParam;
 activeClientLinkToken = resolvedToken;
 activeClientVerified = true;
@@ -7664,7 +7989,9 @@ saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) { wipeLeaderSlotAsDeleted(cleanedParam, data.leader?.deletedAt || Date.now(),);
+if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) {
+await wipeAllClientDeviceCacheStorage();
+wipeLeaderSlotAsDeleted(cleanedParam, data.leader?.deletedAt || Date.now(),);
 activeClientLeaderId = cleanedParam;
 activeClientLinkToken = resolvedToken;
 ensureLeaderSlots();
@@ -7672,7 +7999,9 @@ saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
+if (data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) {
+await wipeAllClientDeviceCacheStorage();
+enterInvalidLeaderLinkView();
 return false;
 }
 const localDeletedAt = existingLocalLeader?.isDeleted ? Math.max(Number(existingLocalLeader.deletedAt) || 0, Number(existingLocalLeader.updatedAt) || 0,)
@@ -7690,6 +8019,12 @@ return true;
 unmarkLeaderDeleted(data.leader.number || data.leader.id);
 const fastMerged = upsertClientLeaderInState(data.leader);
 if (fastMerged && !fastMerged.shareSecret) fastMerged.shareSecret = decodedToken.secret;
+updateClientLoadingWelcome(fastMerged || data.leader, resolvedToken);
+saveClientNameHintForToken(resolvedToken, fastMerged || data.leader);
+if (!isBg) {
+setClientLoadingStatus("आपका आज का आधिकारिक पोस्टर और PNG फ्रेम तैयार हो रहा है...");
+await new Promise((r) => setTimeout(r, 220));
+}
 activeClientLeaderId = fastMerged ? fastMerged.id : cleanedParam;
 activeClientLinkToken = resolvedToken;
 activeClientVerified = true;
@@ -7768,7 +8103,9 @@ saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
 return true;
 }
-if (!remoteLeader || !leaderSecretMatchesDecoded(remoteLeader.shareSecret, decodedToken)) { enterInvalidLeaderLinkView();
+if (!remoteLeader || !leaderSecretMatchesDecoded(remoteLeader.shareSecret, decodedToken)) {
+await wipeAllClientDeviceCacheStorage();
+enterInvalidLeaderLinkView();
 return false;
 }
 activeClientLeaderId = remoteLeader.id;
@@ -7871,16 +8208,10 @@ let changed = false;
 const deletedSet = new Set([...(appState.deletedAssetIds || []), ...(Array.isArray(data.deletedAssetIds) ? data.deletedAssetIds : []),]);
 appState.deletedAssetIds = Array.from(deletedSet).slice(-1500);
 const priorityLibDate = appState.selectedDate || (libraryFilterMode === "date" ? libraryFilterDate : liveTodayStr) || liveTodayStr;
-const purgedLeaderSet = new Set([...(appState.purgedLeaderIds || []), ...(Array.isArray(data.purgedLeaderIds) ? data.purgedLeaderIds : []),] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-const deletedLeaderSet = new Set([...(appState.deletedLeaderIds || []), ...(Array.isArray(data.deletedLeaderIds) ? data.deletedLeaderIds : []), ...purgedLeaderSet,] .map((id) => String(id)
-.replace(/^leader_/i, "")
-.trim(),)
-.filter(Boolean),);
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
-appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
+const deletedLeaderSet = new Set();
+appState.deletedLeaderIds = [];
+appState.purgedLeaderIds = [];
+try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 let todayFirstTask = null;
 const todayRestTasks = [];
 const otherDateTasks = [];
@@ -7946,14 +8277,6 @@ return num ? { ...item, id: String(num), number: num } : null;
 const hydratedLeaders = [];
 normalizedRemote.forEach((item, idx) => { const prev = existingByNum.get(item.number) || {};
 const leaderKey = String(item.number);
-if (purgedLeaderSet.has(leaderKey)) { deletedLeaderSet.add(leaderKey);
-const staleIds = collectAllLeaderAssetIds(prev);
-if (staleIds.length > 0) { staleIds.forEach((aid) => clearLocalAssetCachesById(aid));
-markAssetsDeleted(staleIds);
-}
-if (prev && prev.id) changed = true;
-return;
-}
 const localDeletedAt = prev.isDeleted
 ? Math.max(Number(prev.deletedAt) || 0, Number(prev.updatedAt) || 0)
 : 0;
@@ -7968,19 +8291,7 @@ const remoteActiveUpdate = !item.isDeleted
 ? Number(item.updatedAt) || 0
 : 0;
 const newestActiveUpdate = Math.max(localActiveUpdate, remoteActiveUpdate,);
-const isTombstoned = (effectiveDeletedAt > 0 && effectiveDeletedAt >= newestActiveUpdate) || (deletedLeaderSet.has(leaderKey) && newestActiveUpdate <= effectiveDeletedAt);
-if (isTombstoned) { deletedLeaderSet.add(leaderKey);
-const staleIds = collectAllLeaderAssetIds(prev);
-if (staleIds.length > 0) { staleIds.forEach((aid) => clearLocalAssetCachesById(aid));
-markAssetsDeleted(staleIds);
-}
-if (!prev.isDeleted || prev.name || prev.phone || prev.address || prev.portalPassword || prev.portalPasswordHash || prev.customShareLink || prev.png1 || prev.png2 || prev.bill) { changed = true;
-}
-hydratedLeaders.push({ id: item.id, number: item.number, name: "", phone: "", address: "", portalPassword: "", portalPasswordHash: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, bill: null, billMeta: null, isDeleted: true, deletedAt: effectiveDeletedAt || Date.now(), updatedAt: effectiveDeletedAt || Date.now(), });
-return;
-}
-if (newestActiveUpdate > effectiveDeletedAt) { deletedLeaderSet.delete(leaderKey);
-}
+deletedLeaderSet.delete(leaderKey);
 const localIsNewer = localActiveUpdate > remoteActiveUpdate;
 const isPriorityLeader = idx < renderedLeaderLimit;
 const leaderMissingAssets = [];
@@ -8129,6 +8440,9 @@ hasB = true;
 });
 if (hasB) mergedCloudPngsByDate[dk] = outB;
 });
+const chosenWatermark = localIsNewer
+? normalizeLeaderWatermark(prev.watermark !== undefined ? prev.watermark : item.watermark)
+: normalizeLeaderWatermark(item.watermark !== undefined ? item.watermark : prev.watermark);
 hydratedLeaders.push(normalizeLeaderDateMaps({
 id: item.id,
 number: item.number,
@@ -8139,22 +8453,12 @@ lastLinkedName: chosenLastLinkedName,
 phone: chosenPhone,
 address: chosenAddress,
 portalPassword: chosenPassword,
-portalPasswordHash: chosenPasswordHash, shareSecret: chosenShareSecret, shareSalt: chosenShareSalt, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", pngsByDate: mergedCloudPngsByDate, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
+portalPasswordHash: chosenPasswordHash, shareSecret: chosenShareSecret, shareSalt: chosenShareSalt, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", pngsByDate: mergedCloudPngsByDate, watermark: chosenWatermark || null, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
 });
 appState.leaders = hydratedLeaders;
 }
-appState.purgedLeaderIds = Array.from(purgedLeaderSet).slice(-1000);
-if (purgedLeaderSet.size > 0) { appState.leaders = appState.leaders.filter((l) => l && !purgedLeaderSet.has(String(parseLeaderSlotNumber(l) || l.number || l.id)));
-purgedLeaderSet.forEach((pk) => deletedLeaderSet.add(pk));
-}
-appState.deletedLeaderIds = Array.from(deletedLeaderSet).slice(-1000);
-deletedLeaderSet.forEach((key) => { if (purgedLeaderSet.has(key)) return;
-const slot = appState.leaders.find((l) => l.id === key || String(l.number) === key,);
-if (slot && !slot.isDeleted && !(slot.updatedAt > 0 && Array.isArray(data.leaders) && data.leaders.length > 0)
-) { wipeLeaderSlotAsDeleted(slot, Date.now());
-changed = true;
-}
-});
+appState.purgedLeaderIds = [];
+appState.deletedLeaderIds = [];
 ensureLeaderSlots();
 if (isAdminUnlocked() && ensureAllAdminShareSecrets()) { saveStateToDB();
 }
@@ -8893,6 +9197,20 @@ let studioPointerWired = false;
 let studioViewportObserver = null;
 let studioCompareHold = false;
 let studioRenderRaf = 0;
+let studioWatermarkImgCache = { src: "", img: null };
+async function ensureStudioWatermarkImageLoaded() {
+	if (!studioState) return null;
+	const src = resolveLeaderWatermarkSrc(studioState.wm);
+	if (studioWatermarkImgCache.src === src && studioWatermarkImgCache.img) {
+		return studioWatermarkImgCache.img;
+	}
+	const img = await loadStudioUntaintedImage(src).catch(() => null);
+	if (img && studioState) {
+		studioWatermarkImgCache = { src, img };
+		scheduleStudioRender();
+	}
+	return img;
+}
 function makeDefaultStudioAdj() { return { brightness: 0, contrast: 0, saturation: 0, vibrance: 0, warmth: 0, hue: 0, highlights: 0, shadows: 0, fade: 0, sharpness: 0, vignette: 0, blur: 0, opacity: 100 };
 }
 function canUseAdminStudioEditor() { const htmlEl = document.documentElement;
@@ -8933,7 +9251,7 @@ function registerStudioRaster(imgOrCanvas, maxDim = 2400) { if (!imgOrCanvas) re
 function scheduleStudioRender() { if (studioRenderRaf) return;
 	studioRenderRaf = requestAnimationFrame(() => { studioRenderRaf = 0; renderStudioCanvas(); });
 }
-function cloneStudioSnapshot(st) { return JSON.parse(JSON.stringify({ canvasW: st.canvasW, canvasH: st.canvasH, bgMode: st.bgMode, bgValue: st.bgValue, bgEnd: st.bgEnd || "", baseRasterId: st.baseRasterId, baseOrigRasterId: st.baseOrigRasterId, baseFit: st.baseFit, baseLocked: Boolean(st.baseLocked), baseVisible: st.baseVisible !== false, baseScale: st.baseScale || 100, rot90: st.rot90, angle: st.angle, flipH: st.flipH, flipV: st.flipV, adj: st.adj, paintRasterId: st.paintRasterId, paintLocked: Boolean(st.paintLocked), paintVisible: st.paintVisible !== false, layers: st.layers, }),);
+function cloneStudioSnapshot(st) { return JSON.parse(JSON.stringify({ canvasW: st.canvasW, canvasH: st.canvasH, bgMode: st.bgMode, bgValue: st.bgValue, bgEnd: st.bgEnd || "", baseRasterId: st.baseRasterId, baseOrigRasterId: st.baseOrigRasterId, baseFit: st.baseFit, baseLocked: Boolean(st.baseLocked), baseVisible: st.baseVisible !== false, baseScale: st.baseScale || 100, baseX: st.baseX || 0, baseY: st.baseY || 0, rot90: st.rot90, angle: st.angle, flipH: st.flipH, flipV: st.flipV, adj: st.adj, paintRasterId: st.paintRasterId, paintLocked: Boolean(st.paintLocked), paintVisible: st.paintVisible !== false, layers: st.layers, wm: st.wm ? normalizeLeaderWatermark(st.wm) : createDefaultLeaderWatermark(), }),);
 }
 function commitStudioHistory(label = "") { if (!studioState) return;
 	const snap = cloneStudioSnapshot(studioState);
@@ -8950,13 +9268,14 @@ function commitStudioHistory(label = "") { if (!studioState) return;
 }
 function restoreStudioSnapshot(entryOrSnap) { if (!studioState || !entryOrSnap) return;
 	const snap = entryOrSnap.snap || entryOrSnap;
-	Object.assign(studioState, { canvasW: snap.canvasW, canvasH: snap.canvasH, bgMode: snap.bgMode, bgValue: snap.bgValue, bgEnd: snap.bgEnd || "", baseRasterId: snap.baseRasterId, baseOrigRasterId: snap.baseOrigRasterId, baseFit: snap.baseFit, baseLocked: Boolean(snap.baseLocked), baseVisible: snap.baseVisible !== false, baseScale: snap.baseScale || 100, rot90: snap.rot90, angle: snap.angle, flipH: snap.flipH, flipV: snap.flipV, adj: { ...makeDefaultStudioAdj(), ...(snap.adj || {}) }, paintRasterId: snap.paintRasterId, paintLocked: Boolean(snap.paintLocked), paintVisible: snap.paintVisible !== false, layers: JSON.parse(JSON.stringify(snap.layers || [])), });
+	Object.assign(studioState, { canvasW: snap.canvasW, canvasH: snap.canvasH, bgMode: snap.bgMode, bgValue: snap.bgValue, bgEnd: snap.bgEnd || "", baseRasterId: snap.baseRasterId, baseOrigRasterId: snap.baseOrigRasterId, baseFit: snap.baseFit, baseLocked: Boolean(snap.baseLocked), baseVisible: snap.baseVisible !== false, baseScale: snap.baseScale || 100, baseX: snap.baseX || 0, baseY: snap.baseY || 0, rot90: snap.rot90, angle: snap.angle, flipH: snap.flipH, flipV: snap.flipV, adj: { ...makeDefaultStudioAdj(), ...(snap.adj || {}) }, paintRasterId: snap.paintRasterId, paintLocked: Boolean(snap.paintLocked), paintVisible: snap.paintVisible !== false, layers: JSON.parse(JSON.stringify(snap.layers || [])), wm: snap.wm ? normalizeLeaderWatermark(snap.wm) : createDefaultLeaderWatermark(), });
 	if (studioState.selectedLayerId && !studioState.layers.some((l) => l.id === studioState.selectedLayerId)
 	) { studioState.selectedLayerId = null;
-	studioState.targetRef = "__BASE__";
+	if (studioState.targetRef !== "__WM__" && studioState.targetRef !== "__PAINT__") studioState.targetRef = "__BASE__";
 	}
 	studioBaseFilteredCache.key = "";
 	studioLayerFilteredCache.clear();
+	ensureStudioWatermarkImageLoaded();
 	const szSel = document.getElementById("se-canvas-size");
 	const curKey = `${studioState.canvasW}x${studioState.canvasH}`;
 	if (szSel && STUDIO_CANVAS_SIZES[curKey]) szSel.value = curKey;
@@ -9107,12 +9426,18 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	id: `sl_${++studioLayerSeq}`,
 	type: "image", name: cfg.slotKey === "png2" ? "PNG Frame 2" : "PNG Frame 1", visible: true, locked: false, x: Math.round(cw / 2), y: Math.round(ch / 2), w: Math.round(sw * sc), h: Math.round(sh * sc), rot: 0, flipH: false, flipV: false, opacity: 1, blendMode: "source-over", shadowEnabled: false, adj: makeDefaultStudioAdj(), rasterId: baseRid, origRasterId: baseRid, clip: "rect", borderWidth: 0, borderColor: "#facc15", });
 	}
+	const initialWmLeaderObj = (cfg.leaderId ? appState.leaders.find((l) => l && l.id === cfg.leaderId) : null)
+		|| appState.leaders.find((l) => l && !isLeaderMarkedDeleted(l) && (!isGenericPlaceholderLeaderName(l.name, l.number) || l.watermark?.enabled || l.number === 1))
+		|| appState.leaders[0];
+	const initialWm = normalizeLeaderWatermark(initialWmLeaderObj?.watermark) || createDefaultLeaderWatermark();
 	studioState = {
 	mode: cfg.mode || "poster",
 	targetDate: cfg.dateKey || normalizeDateKey(appState.selectedDate) || liveTodayStr,
 	posterId: cfg.posterId || "",
 	leaderId: cfg.leaderId || "",
 	slotKey: cfg.slotKey || "png1",
+	wmLeaderId: initialWmLeaderObj?.id || "1",
+	wm: initialWm,
 	canvasW: cw,
 	canvasH: ch,
 	bgMode: isPngMode ? "transparent" : baseRid ? "transparent" : "grad",
@@ -9124,6 +9449,9 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	baseLocked: false,
 	baseVisible: true,
 	baseScale: 100,
+	baseX: 0,
+	baseY: 0,
+	moveStepPx: 10,
 	rot90: 0,
 	angle: 0,
 	flipH: false,
@@ -9192,6 +9520,8 @@ async function openStudioWithConfig(cfg) { if (!canUseAdminStudioEditor()) { sho
 	if (slotSwitch) slotSwitch.classList.add("hidden");
 	}
 	populateStudioManageDropdown();
+	populateStudioWatermarkLeaderDropdown();
+	await ensureStudioWatermarkImageLoaded();
 	commitStudioHistory("Init");
 	switchStudioTab(studioState.activeTab);
 	setStudioPointerMode("select");
@@ -9335,10 +9665,15 @@ function switchStudioTab(tabKey) { if (!studioState) return;
 	activeBtn.classList.add("border-cyan-400", "text-cyan-300", "bg-slate-900/80");
 	}
 	if (tabKey === "text" || tabKey === "elements") refreshStudioSmartRecommendations(false);
+	if (tabKey === "watermark") {
+		syncStudioWatermarkControls();
+		ensureStudioWatermarkImageLoaded();
+	}
 }
 function selectStudioUniversalTarget(ref) { if (!studioState) return;
-	if (ref === "__BASE__" || ref === "__PAINT__") { studioState.selectedLayerId = null; studioState.targetRef = ref; }
+	if (ref === "__BASE__" || ref === "__PAINT__" || ref === "__WM__") { studioState.selectedLayerId = null; studioState.targetRef = ref; }
 	else if (studioState.layers.some((l) => l.id === ref)) { studioState.selectedLayerId = ref; studioState.targetRef = ref; }
+	if (ref === "__WM__") ensureStudioWatermarkImageLoaded();
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
@@ -9603,7 +9938,7 @@ function applyStudioCrop() { if (!studioState || !studioState.cropState) return;
 	studioState.baseRasterId = newRid;
 	studioState.baseOrigRasterId = newRid;
 	studioState.baseRestoreRasterId = "";
-	studioState.rot90 = 0; studioState.angle = 0; studioState.flipH = false; studioState.flipV = false; studioState.baseScale = 100;
+	studioState.rot90 = 0; studioState.angle = 0; studioState.flipH = false; studioState.flipV = false; studioState.baseScale = 100; studioState.baseX = 0; studioState.baseY = 0;
 	studioState.baseFit = "contain";
 	if (isCirc) studioState.bgMode = "transparent";
 	studioState.layers.forEach((l) => { l.x -= cr.x; l.y -= cr.y; });
@@ -10069,17 +10404,419 @@ function reorderStudioLayerById(id, dir) { if (!studioState) return;
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
-function nudgeSelectedStudioLayer(dx, dy) { const l = getSelectedStudioLayer();
-	if (!l || !studioState || !guardStudioTargetUnlocked()) return;
-	l.x = Math.round((l.x || 0) + dx);
-	l.y = Math.round((l.y || 0) + dy);
-	commitStudioHistory("Nudge");
+function setStudioMoveStep(val) {
+	if (!studioState) return;
+	studioState.moveStepPx = Math.max(1, Math.min(100, Number(val) || 10));
+}
+function getStudioActiveMoveTargetInfo() {
+	if (!studioState) return { kind: "none", x: 0, y: 0, label: "" };
+	const sel = getSelectedStudioLayer();
+	if (sel) return { kind: "layer", layer: sel, x: Math.round(sel.x || 0), y: Math.round(sel.y || 0), label: sel.name || sel.type };
+	if (studioState.targetRef === "__WM__") {
+		const wm = studioState.wm || createDefaultLeaderWatermark();
+		return { kind: "wm", wm, x: Math.round(wm.xPct || 86), y: Math.round(wm.yPct || 10), label: "Watermark" };
+	}
+	return { kind: "base", x: Math.round(studioState.baseX || 0), y: Math.round(studioState.baseY || 0), label: studioState.baseRasterId ? "Base Image" : "Canvas" };
+}
+function nudgeStudioActiveTarget(dirX, dirY, overridePx = null) {
+	if (!studioState || !guardStudioTargetUnlocked()) return;
+	const step = overridePx !== null ? overridePx : (studioState.moveStepPx || 10);
+	const sel = getSelectedStudioLayer();
+	if (sel) {
+		sel.x = Math.round((sel.x || 0) + dirX * step);
+		sel.y = Math.round((sel.y || 0) + dirY * step);
+		commitStudioHistory("Nudge Layer");
+		syncStudioControlsFromState();
+		renderStudioCanvas();
+		return;
+	}
+	if (studioState.targetRef === "__WM__") {
+		const pctStep = Math.max(1, Math.round((step / 10) * 2));
+		nudgeStudioWatermark(dirX * pctStep, dirY * pctStep);
+		return;
+	}
+	if (!studioState.baseRasterId && !studioState.baseOrigRasterId) {
+		showToast("Select a Layer, Watermark, or Base Image to move.", "info");
+		return;
+	}
+	studioState.baseX = Math.round((studioState.baseX || 0) + dirX * step);
+	studioState.baseY = Math.round((studioState.baseY || 0) + dirY * step);
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("Move Base");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function centerStudioActiveTarget() {
+	if (!studioState || !guardStudioTargetUnlocked()) return;
+	const sel = getSelectedStudioLayer();
+	if (sel) {
+		sel.x = Math.round(studioState.canvasW / 2);
+		sel.y = Math.round(studioState.canvasH / 2);
+		commitStudioHistory("Center Layer");
+		syncStudioControlsFromState();
+		renderStudioCanvas();
+		return;
+	}
+	if (studioState.targetRef === "__WM__") {
+		setStudioWatermarkPreset("center");
+		return;
+	}
+	studioState.baseX = 0;
+	studioState.baseY = 0;
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("Center Base");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function populateStudioWatermarkLeaderDropdown() {
+	const sel = document.getElementById("se-wm-leader-select");
+	if (!sel || !studioState) return;
+	const dKey = studioState.targetDate || liveTodayStr;
+	const curId = String(studioState.wmLeaderId || studioState.leaderId || "1");
+	const candidates = (appState.leaders || []).filter((l) => l && !isLeaderMarkedDeleted(l) && (
+		String(l.id) === curId || l.number <= 25 || !isGenericPlaceholderLeaderName(l.name, l.number) || Boolean(l.watermark?.enabled) || Boolean(getLeaderPngForDateStrict(l, "png1", dKey).data)
+	)).slice(0, 100);
+	sel.innerHTML = candidates.map((l) => {
+		const nm = getLeaderDisplayNameForDate(l, dKey).slice(0, 22);
+		const wmMark = l.watermark?.enabled ? " ★WM" : "";
+		return `<option value="${l.id}" ${String(l.id) === curId ? "selected" : ""}>#${l.number} ${escapeHtml(nm)}${wmMark}</option>`;
+	}).join("");
+	sel.value = curId;
+}
+function syncStudioWatermarkControls() {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	const wm = studioState.wm;
+	const lid = String(studioState.wmLeaderId || studioState.leaderId || "1");
+	const lObj = appState.leaders.find((l) => String(l.id) === lid);
+	const lNum = lObj?.number || lid;
+	const badge = document.getElementById("se-wm-scope-badge");
+	if (badge) badge.textContent = wm.enabled ? `Leader #${lNum} Active` : `Leader #${lNum} Only`;
+	const lSel = document.getElementById("se-wm-leader-select");
+	if (lSel && lSel.value !== lid) lSel.value = lid;
+	const enChk = document.getElementById("se-wm-enabled");
+	if (enChk) enChk.checked = Boolean(wm.enabled);
+	const srcBadge = document.getElementById("se-wm-src-badge");
+	if (srcBadge) srcBadge.textContent = wm.srcType === "custom" && isLoadedAssetValue(wm.dataUrl) ? "Custom Watermark PNG" : "OSCA Transparent PNG";
+	const prevImg = document.getElementById("se-wm-preview-img");
+	if (prevImg) prevImg.src = resolveLeaderWatermarkSrc(wm);
+	const szInp = document.getElementById("se-wm-size");
+	const opInp = document.getElementById("se-wm-opacity");
+	const rotInp = document.getElementById("se-wm-rot");
+	if (szInp) szInp.value = String(wm.scalePct);
+	if (opInp) opInp.value = String(wm.opacity);
+	if (rotInp) rotInp.value = String(wm.rot);
+	const vSz = document.getElementById("se-val-wm-size");
+	const vOp = document.getElementById("se-val-wm-opacity");
+	const vRot = document.getElementById("se-val-wm-rot");
+	if (vSz) vSz.textContent = `${wm.scalePct}%`;
+	if (vOp) vOp.textContent = `${wm.opacity}%`;
+	if (vRot) vRot.textContent = `${wm.rot}°`;
+	const pBadge = document.getElementById("se-wm-pos-badge");
+	if (pBadge) pBadge.textContent = `${Math.round(wm.xPct)}%, ${Math.round(wm.yPct)}%`;
+	document.getElementById("se-wm-layout-single")?.classList.toggle("bg-cyan-500/20", wm.layout !== "tile");
+	document.getElementById("se-wm-layout-single")?.classList.toggle("border-cyan-400", wm.layout !== "tile");
+	document.getElementById("se-wm-layout-tile")?.classList.toggle("bg-cyan-500/20", wm.layout === "tile");
+	document.getElementById("se-wm-layout-tile")?.classList.toggle("border-cyan-400", wm.layout === "tile");
+	document.getElementById("se-wm-place-top")?.classList.toggle("bg-cyan-500/20", wm.placement !== "poster");
+	document.getElementById("se-wm-place-top")?.classList.toggle("border-cyan-400", wm.placement !== "poster");
+	document.getElementById("se-wm-place-poster")?.classList.toggle("bg-cyan-500/20", wm.placement === "poster");
+	document.getElementById("se-wm-place-poster")?.classList.toggle("border-cyan-400", wm.placement === "poster");
+	const saveBtn = document.getElementById("se-wm-save-leader-btn");
+	if (saveBtn) saveBtn.innerHTML = `<i class="fa-solid fa-check-double mr-1"></i>Save Watermark for Leader #${lNum} Only`;
+}
+function onStudioWatermarkLeaderChange(leaderId) {
+	if (!studioState) return;
+	const cleanId = String(leaderId || "1").trim();
+	const targetL = appState.leaders.find((l) => String(l.id) === cleanId);
+	if (!targetL) return;
+	studioState.wmLeaderId = targetL.id;
+	studioState.wm = normalizeLeaderWatermark(targetL.watermark) || createDefaultLeaderWatermark();
+	ensureStudioWatermarkImageLoaded();
+	syncStudioWatermarkControls();
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function toggleStudioWatermarkEnabled(enabled) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.enabled = Boolean(enabled);
+	studioState.wm.updatedAt = Date.now();
+	if (studioState.wm.enabled) studioState.targetRef = "__WM__";
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory(enabled ? "Enable Watermark" : "Disable Watermark");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function useOscaDefaultWatermark() {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.srcType = "osca";
+	studioState.wm.dataUrl = "";
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	studioState.targetRef = "__WM__";
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("OSCA Watermark Logo");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("OSCA INDIA transparent PNG logo loaded as watermark!", "success");
+}
+async function uploadCustomStudioWatermark(event) {
+	const file = event?.target?.files?.[0];
+	if (event?.target) event.target.value = "";
+	if (!file || !studioState) return;
+	try {
+		const rawDataUrl = await new Promise((res, rej) => {
+			const r = new FileReader();
+			r.onload = () => res(String(r.result || ""));
+			r.onerror = rej;
+			r.readAsDataURL(file);
+		});
+		const img = await loadStudioUntaintedImage(rawDataUrl);
+		if (!img) throw new Error("Invalid image");
+		const scale = Math.min(1, 480 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+		const dw = Math.max(32, Math.round((img.naturalWidth || 1) * scale));
+		const dh = Math.max(32, Math.round((img.naturalHeight || 1) * scale));
+		const c = makeStudioBlankCanvas(dw, dh);
+		const cx = c.getContext("2d");
+		cx.imageSmoothingEnabled = true;
+		cx.imageSmoothingQuality = "high";
+		cx.drawImage(img, 0, 0, dw, dh);
+		const compactPng = c.toDataURL("image/png");
+		if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+		studioState.wm.srcType = "custom";
+		studioState.wm.dataUrl = compactPng;
+		studioState.wm.enabled = true;
+		studioState.wm.updatedAt = Date.now();
+		studioState.targetRef = "__WM__";
+		await ensureStudioWatermarkImageLoaded();
+		commitStudioHistory("Upload Custom Watermark");
+		syncStudioControlsFromState();
+		renderStudioCanvas();
+		showToast("Custom Watermark uploaded cleanly!", "success");
+	} catch (err) {
+		console.error(err);
+		showToast("Could not load watermark image.", "error");
+	}
+}
+async function cleanCustomWatermarkBg() {
+	if (!studioState || !studioState.wm) return;
+	if (studioState.wm.srcType !== "custom" || !isLoadedAssetValue(studioState.wm.dataUrl)) {
+		showToast("OSCA logo is already a transparent PNG!", "info");
+		return;
+	}
+	const img = await loadStudioUntaintedImage(studioState.wm.dataUrl).catch(() => null);
+	if (!img) return;
+	const c = cloneStudioCanvas(img);
+	const cx = c.getContext("2d", { willReadFrequently: true });
+	const imgD = cx.getImageData(0, 0, c.width, c.height);
+	const d = imgD.data;
+	const w = c.width; const h = c.height;
+	const samples = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].map(([sx, sy]) => {
+		const idx = (Math.max(0, sy) * w + Math.max(0, sx)) * 4;
+		return [d[idx], d[idx + 1], d[idx + 2], d[idx + 3]];
+	}).filter((s) => s[3] > 200);
+	if (!samples.length) { showToast("Watermark already has transparent corners!", "info"); return; }
+	const bgR = Math.round(samples.reduce((a, b) => a + b[0], 0) / samples.length);
+	const bgG = Math.round(samples.reduce((a, b) => a + b[1], 0) / samples.length);
+	const bgB = Math.round(samples.reduce((a, b) => a + b[2], 0) / samples.length);
+	const tol = 46;
+	for (let i = 0; i < d.length; i += 4) {
+		if (d[i + 3] === 0) continue;
+		const dist = Math.hypot(d[i] - bgR, d[i + 1] - bgG, d[i + 2] - bgB);
+		if (dist < tol * 0.72) d[i + 3] = 0;
+		else if (dist < tol) d[i + 3] = Math.round(d[i + 3] * ((dist - tol * 0.72) / (tol * 0.28)));
+	}
+	cx.putImageData(imgD, 0, 0);
+	studioState.wm.dataUrl = c.toDataURL("image/png");
+	studioState.wm.updatedAt = Date.now();
+	await ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Clean Watermark BG");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("Watermark background converted to transparent PNG!", "success");
+}
+function setStudioWatermarkSizePct(pct) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.scalePct = Math.min(45, Math.max(6, Number(pct) || 14));
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Watermark Size");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function onStudioWatermarkInput() {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.scalePct = Math.min(45, Math.max(6, Number(document.getElementById("se-wm-size")?.value ?? 14)));
+	studioState.wm.opacity = Math.min(100, Math.max(10, Number(document.getElementById("se-wm-opacity")?.value ?? 82)));
+	studioState.wm.rot = Math.min(45, Math.max(-45, Number(document.getElementById("se-wm-rot")?.value ?? 0)));
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	syncStudioWatermarkControls();
+	scheduleStudioRender();
+}
+function setStudioWatermarkLayout(layout) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.layout = layout === "tile" ? "tile" : "single";
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Watermark Layout");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function setStudioWatermarkPlacement(placement) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.placement = placement === "poster" ? "poster" : "top";
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Watermark Layer");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function setStudioWatermarkPreset(pos) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	const presets = { tl: [14, 10], tr: [86, 10], center: [50, 50], bl: [14, 88], br: [86, 88] };
+	const [xp, yp] = presets[pos] || [86, 10];
+	studioState.wm.xPct = xp;
+	studioState.wm.yPct = yp;
+	studioState.wm.layout = "single";
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory(`Watermark ${pos.toUpperCase()}`);
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function nudgeStudioWatermark(dxPct, dyPct) {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.enabled = true;
+	studioState.wm.xPct = Math.min(96, Math.max(4, Math.round((studioState.wm.xPct + dxPct) * 10) / 10));
+	studioState.wm.yPct = Math.min(96, Math.max(4, Math.round((studioState.wm.yPct + dyPct) * 10) / 10));
+	studioState.wm.updatedAt = Date.now();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Move Watermark");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+function clearStudioWatermark() {
+	if (!studioState) return;
+	studioState.wm = createDefaultLeaderWatermark();
+	ensureStudioWatermarkImageLoaded();
+	commitStudioHistory("Remove Watermark");
+	persistStudioWatermarkToTargetLeader(true);
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("Watermark removed from selected leader.", "info");
+}
+async function persistStudioWatermarkToTargetLeader(silent = false) {
+	if (!studioState) return false;
+	const lid = String(studioState.wmLeaderId || studioState.leaderId || "");
+	const leader = appState.leaders.find((l) => l && String(l.id) === lid);
+	if (!leader) return false;
+	const norm = normalizeLeaderWatermark(studioState.wm);
+	leader.watermark = norm && norm.enabled ? { ...norm, updatedAt: Date.now() } : null;
+	leader.updatedAt = Date.now();
+	rotateLeaderShareCredentials(leader);
+	renderSingleLeaderCard(leader.id);
+	populateStudioWatermarkLeaderDropdown();
+	await saveStateToDB();
+	if (appState.gdriveUrl) syncNowToCloud(false);
+	if (!silent) {
+		const msg = leader.watermark
+			? `Watermark saved for Leader #${leader.number} only (other leaders unchanged)!`
+			: `Watermark cleared for Leader #${leader.number}.`;
+		showToast(msg, "success");
+	}
+	return true;
+}
+async function applyWatermarkToLeaderOnly() {
+	if (!studioState) return;
+	if (!studioState.wm) studioState.wm = createDefaultLeaderWatermark();
+	studioState.wm.enabled = true;
+	studioState.wm.updatedAt = Date.now();
+	await ensureStudioWatermarkImageLoaded();
+	await persistStudioWatermarkToTargetLeader(false);
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+}
+async function stampStudioWatermarkAsLayer() {
+	if (!studioState) return;
+	const wm = normalizeLeaderWatermark(studioState.wm) || createDefaultLeaderWatermark();
+	const src = resolveLeaderWatermarkSrc(wm);
+	const img = await loadStudioUntaintedImage(src).catch(() => null);
+	if (!img) { showToast("Could not stamp watermark image.", "error"); return; }
+	const rid = registerStudioRaster(img, 1000);
+	const cw = studioState.canvasW || 1080;
+	const ch = studioState.canvasH || 1350;
+	const dw = Math.max(40, Math.round(cw * ((wm.scalePct || 14) / 100)));
+	const dh = Math.max(20, Math.round(dw * ((img.naturalHeight || 1) / Math.max(1, img.naturalWidth || 1))));
+	const layerObj = {
+		id: `sl_${++studioLayerSeq}`,
+		type: "image",
+		name: "Watermark Stamp",
+		visible: true,
+		locked: false,
+		x: Math.round(cw * ((wm.xPct || 86) / 100)),
+		y: Math.round(ch * ((wm.yPct || 10) / 100)),
+		w: dw,
+		h: dh,
+		rot: wm.rot || 0,
+		flipH: false,
+		flipV: false,
+		opacity: Math.max(0.1, Math.min(1, (wm.opacity || 82) / 100)),
+		blendMode: "source-over",
+		shadowEnabled: false,
+		adj: makeDefaultStudioAdj(),
+		rasterId: rid,
+		origRasterId: rid,
+		clip: "rect",
+		borderWidth: 0,
+		borderColor: "#facc15",
+	};
+	studioState.layers.push(layerObj);
+	studioState.selectedLayerId = layerObj.id;
+	studioState.targetRef = layerObj.id;
+	commitStudioHistory("Stamp Watermark Layer");
+	syncStudioControlsFromState();
+	renderStudioCanvas();
+	showToast("Watermark stamped as editable canvas layer!", "success");
+}
+function nudgeSelectedStudioLayer(dx, dy) { if (!studioState || !guardStudioTargetUnlocked()) return;
+	const l = getSelectedStudioLayer();
+	if (l) {
+		l.x = Math.round((l.x || 0) + dx);
+		l.y = Math.round((l.y || 0) + dy);
+		commitStudioHistory("Nudge");
+		syncStudioControlsFromState();
+		renderStudioCanvas();
+		return;
+	}
+	if (studioState.targetRef === "__WM__") {
+		nudgeStudioWatermark(Math.round((dx / 10) * 2), Math.round((dy / 10) * 2));
+		return;
+	}
+	studioState.baseX = Math.round((studioState.baseX || 0) + dx);
+	studioState.baseY = Math.round((studioState.baseY || 0) + dy);
+	studioBaseFilteredCache.key = "";
+	commitStudioHistory("Move Base");
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function centerSelectedStudioLayer() { const l = getSelectedStudioLayer();
 	if (!l || !studioState || !guardStudioTargetUnlocked()) return;
 	l.x = studioState.canvasW / 2;
 	commitStudioHistory("Center Layer");
+	syncStudioControlsFromState();
 	renderStudioCanvas();
 }
 function duplicateSelectedStudioLayer() { if (!studioState || !studioState.selectedLayerId) return;
@@ -10231,10 +10968,20 @@ function syncStudioControlsFromState() { if (!studioState) return;
 	if (tgtSelEl) {
 	const opts = [`<option value="__BASE__">Base (${studioState.baseRasterId ? "Image/BG" : "Transparent/BG"}${studioState.baseLocked ? " • Locked" : ""})</option>`];
 	studioState.layers.forEach((l) => opts.push(`<option value="${l.id}">${escapeHtml(l.name || l.type)} (${l.type}${l.locked ? " • Locked" : ""})</option>`));
+	opts.push(`<option value="__WM__">Watermark (${studioState.wm?.enabled ? "Active" : "Off"})</option>`);
 	opts.push(`<option value="__PAINT__">Paint Overlay${studioState.paintLocked ? " • Locked" : ""}</option>`);
 	tgtSelEl.innerHTML = opts.join("");
-	tgtSelEl.value = sel ? sel.id : (studioState.targetRef === "__PAINT__" ? "__PAINT__" : "__BASE__");
+	tgtSelEl.value = sel ? sel.id : (studioState.targetRef === "__PAINT__" ? "__PAINT__" : studioState.targetRef === "__WM__" ? "__WM__" : "__BASE__");
 	}
+	const stepSelEl = document.getElementById("se-move-step");
+	if (stepSelEl) stepSelEl.value = String(studioState.moveStepPx || 10);
+	const posBadgeEl = document.getElementById("se-tr-pos-badge");
+	if (posBadgeEl) {
+		const info = getStudioActiveMoveTargetInfo();
+		const unit = info.kind === "wm" ? "%" : "";
+		posBadgeEl.textContent = `X: ${info.x}${unit} • Y: ${info.y}${unit}`;
+	}
+	syncStudioWatermarkControls();
 	const uLockBtn = document.getElementById("se-target-lock-btn");
 	const fLockBtn = document.getElementById("se-float-lock-btn");
 	[uLockBtn, fLockBtn].forEach((b) => { if (!b) return;
@@ -10321,7 +11068,7 @@ function syncStudioControlsFromState() { if (!studioState) return;
 function applyColorFilterPipelineToCanvas(srcCanvas, adj, outW, outH, transformOpts = null) { const c = makeStudioBlankCanvas(outW, outH);
 	const ctx = c.getContext("2d", { willReadFrequently: true });
 	ctx.save();
-	if (transformOpts) { ctx.translate(outW / 2, outH / 2);
+	if (transformOpts) { ctx.translate(outW / 2 + (transformOpts.offsetX || 0), outH / 2 + (transformOpts.offsetY || 0));
 	ctx.rotate(((transformOpts.rotDeg || 0) * Math.PI) / 180);
 	ctx.scale(transformOpts.flipH ? -1 : 1, transformOpts.flipV ? -1 : 1);
 	}
@@ -10367,7 +11114,7 @@ function buildBaseFilteredCanvas(rawCompare = false) { const st = studioState;
 	const cw = st.canvasW; const ch = st.canvasH; const adj = st.adj;
 	const key = rawCompare
 	? `RAW_${cw}_${ch}_${st.baseOrigRasterId}_${st.bgMode}_${st.bgValue}_${st.baseFit}`
-	: JSON.stringify([cw, ch, st.baseRasterId, st.bgMode, st.bgValue, st.baseFit, st.baseVisible, st.baseScale, st.rot90, st.angle, st.flipH, st.flipV, adj]);
+	: JSON.stringify([cw, ch, st.baseRasterId, st.bgMode, st.bgValue, st.baseFit, st.baseVisible, st.baseScale, st.baseX || 0, st.baseY || 0, st.rot90, st.angle, st.flipH, st.flipV, adj]);
 	if (!rawCompare && studioBaseFilteredCache.key === key && studioBaseFilteredCache.canvas) { return studioBaseFilteredCache.canvas;
 	}
 	const c = makeStudioBlankCanvas(cw, ch);
@@ -10388,7 +11135,7 @@ function buildBaseFilteredCanvas(rawCompare = false) { const st = studioState;
 	const dw = sw * scale; const dh = sh * scale;
 	const filtered = rawCompare
 	? (() => { const rc = makeStudioBlankCanvas(cw, ch); const rcx = rc.getContext("2d"); rcx.drawImage(baseSrc, (cw - dw) / 2, (ch - dh) / 2, dw, dh); return rc; })()
-	: applyColorFilterPipelineToCanvas(baseSrc, adj, cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw, dh });
+	: applyColorFilterPipelineToCanvas(baseSrc, adj, cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw, dh, offsetX: st.baseX || 0, offsetY: st.baseY || 0 });
 	ctx.save();
 	if (!rawCompare && (adj.opacity ?? 100) < 100) ctx.globalAlpha = Math.max(0.1, (adj.opacity ?? 100) / 100);
 	ctx.drawImage(filtered, 0, 0);
@@ -10515,7 +11262,7 @@ function drawStudioLayersToCtx(ctx, st) { st.layers.forEach((l) => { if (!l.visi
 	ctx.restore();
 	});
 }
-function renderStudioExportCanvas(forPreview = false) { const st = studioState;
+function renderStudioExportCanvas(forPreview = false, includeWatermark = forPreview) { const st = studioState;
 	const cw = st.canvasW; const ch = st.canvasH;
 	const out = makeStudioBlankCanvas(cw, ch);
 	const ctx = out.getContext("2d");
@@ -10534,9 +11281,18 @@ function renderStudioExportCanvas(forPreview = false) { const st = studioState;
 	}
 	const baseC = buildBaseFilteredCanvas(forPreview && studioCompareHold);
 	ctx.drawImage(baseC, 0, 0);
-	if (!(forPreview && studioCompareHold)) { drawStudioLayersToCtx(ctx, st);
+	const wmNorm = includeWatermark ? normalizeLeaderWatermark(st.wm) : null;
+	const wmImg = (wmNorm && wmNorm.enabled && studioWatermarkImgCache.src === resolveLeaderWatermarkSrc(wmNorm)) ? studioWatermarkImgCache.img : null;
+	if (!(forPreview && studioCompareHold)) {
+		if (wmNorm && wmNorm.enabled && wmNorm.placement === "poster" && wmImg) {
+			renderWatermarkImageToCtxSync(ctx, cw, ch, wmNorm, wmImg);
+		}
+		drawStudioLayersToCtx(ctx, st);
 	const paintC = (st.paintVisible !== false && st.paintRasterId) ? studioRasterCache.get(st.paintRasterId) : null;
 	if (paintC) ctx.drawImage(paintC, 0, 0, cw, ch);
+		if (wmNorm && wmNorm.enabled && wmNorm.placement !== "poster" && wmImg) {
+			renderWatermarkImageToCtxSync(ctx, cw, ch, wmNorm, wmImg);
+		}
 	if (forPreview && studioPointerDrag && studioPointerDrag.kind === "linePreview") { const d = studioPointerDrag;
 	ctx.save(); ctx.strokeStyle = st.brush.color || "#22d3ee"; ctx.lineWidth = Math.max(2, st.brush.size); ctx.lineCap = "round"; ctx.globalAlpha = st.brush.opacity ?? 1;
 	ctx.beginPath(); ctx.moveTo(d.startPt.x, d.startPt.y); ctx.lineTo(d.curPt.x, d.curPt.y); ctx.stroke(); ctx.restore();
@@ -10613,7 +11369,7 @@ function getStudioAlignedBaseOrigCanvas() { const st = studioState;
 	const rw = swapDims ? ch : cw; const rh = swapDims ? cw : ch;
 	const scFac = (st.baseScale || 100) / 100;
 	const scale = (st.baseFit === "contain" ? Math.min(rw / origSrc.width, rh / origSrc.height) : Math.max(rw / origSrc.width, rh / origSrc.height)) * scFac;
-	const aligned = applyColorFilterPipelineToCanvas(origSrc, makeDefaultStudioAdj(), cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw: origSrc.width * scale, dh: origSrc.height * scale });
+	const aligned = applyColorFilterPipelineToCanvas(origSrc, makeDefaultStudioAdj(), cw, ch, { rotDeg: st.rot90 + (st.angle || 0), flipH: st.flipH, flipV: st.flipV, dw: origSrc.width * scale, dh: origSrc.height * scale, offsetX: st.baseX || 0, offsetY: st.baseY || 0 });
 	st.baseRestoreRasterId = registerStudioRaster(aligned, 2400);
 	return aligned;
 }
@@ -10693,7 +11449,7 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	const fullC = cloneStudioCanvas(buildBaseFilteredCanvas(false));
 	const origC = isRestore ? getStudioAlignedBaseOrigCanvas() : null;
 	st.baseRasterId = registerStudioRaster(fullC, 2400);
-	st.rot90 = 0; st.angle = 0; st.flipH = false; st.flipV = false; st.baseScale = 100;
+	st.rot90 = 0; st.angle = 0; st.flipH = false; st.flipV = false; st.baseScale = 100; st.baseX = 0; st.baseY = 0;
 	st.bgMode = "transparent"; studioBaseFilteredCache.key = "";
 	stampStudioBrushDot(fullC.getContext("2d"), pt.x, pt.y, st.pointerMode, origC);
 	studioPointerDrag = { kind: "eraseBase", brushMode: st.pointerMode, lastPt: pt, targetCanvas: fullC, origCanvas: origC };
@@ -10725,8 +11481,24 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	return;
 	}
 	}
+	if (st.wm?.enabled && st.wm.layout !== "tile") {
+		const wmCx = (st.wm.xPct / 100) * st.canvasW;
+		const wmCy = (st.wm.yPct / 100) * st.canvasH;
+		const wmR = Math.max(65, (st.canvasW * (st.wm.scalePct || 14)) / 180);
+		if (Math.hypot(pt.x - wmCx, pt.y - wmCy) <= wmR) {
+			st.selectedLayerId = null;
+			st.targetRef = "__WM__";
+			studioPointerDrag = { kind: "moveWm", startPt: pt, origX: st.wm.xPct, origY: st.wm.yPct, moved: false };
+			syncStudioControlsFromState();
+			renderStudioCanvas();
+			return;
+		}
+	}
 	st.selectedLayerId = null;
 	st.targetRef = "__BASE__";
+	if (st.baseRasterId && !st.baseLocked && st.pointerMode === "select") {
+		studioPointerDrag = { kind: "moveBase", startPt: pt, origX: st.baseX || 0, origY: st.baseY || 0, moved: false };
+	}
 	syncStudioControlsFromState();
 	renderStudioCanvas();
 	});
@@ -10777,6 +11549,31 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	cr.w = Math.min(st.canvasW - cr.x, nw); cr.h = Math.min(st.canvasH - cr.y, nh);
 	syncStudioCropDimsLabel(); scheduleStudioRender(); return;
 	}
+	if (d.kind === "moveBase") {
+		const dx = pt.x - d.startPt.x;
+		const dy = pt.y - d.startPt.y;
+		if (!d.moved && Math.hypot(dx, dy) < 4) return;
+		let nx = Math.round(d.origX + dx);
+		let ny = Math.round(d.origY + dy);
+		if (Math.abs(nx) < 12) nx = 0;
+		if (Math.abs(ny) < 12) ny = 0;
+		st.baseX = nx; st.baseY = ny;
+		studioBaseFilteredCache.key = "";
+		d.snapX = nx === 0; d.snapY = ny === 0; d.moved = true;
+		scheduleStudioRender();
+		return;
+	}
+	if (d.kind === "moveWm" && st.wm) {
+		const dx = pt.x - d.startPt.x;
+		const dy = pt.y - d.startPt.y;
+		if (!d.moved && Math.hypot(dx, dy) < 4) return;
+		st.wm.xPct = Math.min(96, Math.max(4, Math.round((d.origX + (dx / Math.max(1, st.canvasW)) * 100) * 10) / 10));
+		st.wm.yPct = Math.min(96, Math.max(4, Math.round((d.origY + (dy / Math.max(1, st.canvasH)) * 100) * 10) / 10));
+		st.wm.updatedAt = Date.now();
+		d.moved = true;
+		scheduleStudioRender();
+		return;
+	}
 	if (d.kind === "move") { let nx = d.origX + (pt.x - d.startPt.x); let ny = d.origY + (pt.y - d.startPt.y);
 	d.snapX = Math.abs(nx - st.canvasW / 2) < 12; d.snapY = Math.abs(ny - st.canvasH / 2) < 12;
 	if (d.snapX) nx = st.canvasW / 2; if (d.snapY) ny = st.canvasH / 2;
@@ -10805,7 +11602,7 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	commitStudioHistory("Line"); syncStudioControlsFromState(); renderStudioCanvas();
 	return;
 	}
-	if (d.moved || d.kind === "paint" || d.kind === "eraseBase" || d.kind === "eraseLayer") { commitStudioHistory(d.kind === "move" ? "Move" : d.kind === "scale" ? "Resize" : d.kind === "rotate" ? "Rotate" : "Brush");
+	if (d.moved || d.kind === "paint" || d.kind === "eraseBase" || d.kind === "eraseLayer") { commitStudioHistory(d.kind === "move" ? "Move" : d.kind === "moveBase" ? "Move Base" : d.kind === "moveWm" ? "Move Watermark" : d.kind === "scale" ? "Resize" : d.kind === "rotate" ? "Rotate" : "Brush");
 	syncStudioControlsFromState();
 	}
 	renderStudioCanvas();
@@ -10816,9 +11613,9 @@ function wireStudioCanvasPointer() { if (studioPointerWired) return;
 	if (sel && sel.type === "text") { switchStudioTab("text"); document.getElementById("se-text-content")?.focus(); }
 	});
 }
-async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES, format = "png") {
+async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES, format = "png", includeWatermark = false) {
 	if (typeof maxBytes === "string") { format = maxBytes; maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES; }
-	const fullCanvas = renderStudioExportCanvas(false);
+	const fullCanvas = renderStudioExportCanvas(false, includeWatermark);
 	const isJpg = format === "jpg";
 	let exportCanvas = fullCanvas;
 	if (isJpg) { exportCanvas = makeStudioBlankCanvas(fullCanvas.width, fullCanvas.height); const eCtx = exportCanvas.getContext("2d"); eCtx.fillStyle = "#ffffff"; eCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height); eCtx.drawImage(fullCanvas, 0, 0); }
@@ -10840,7 +11637,7 @@ async function buildStudioExportPngBlob(maxBytes = MAX_EXPORT_PNG_DOWNLOAD_BYTES
 }
 async function downloadStudioCanvasPng(format = "png") { if (!canUseAdminStudioEditor() || !studioState) return;
 	const fmt = format === "jpg" ? "jpg" : "png";
-	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES, fmt);
+	try { const blob = await buildStudioExportPngBlob(MAX_EXPORT_PNG_DOWNLOAD_BYTES, fmt, true);
 	const base = studioState.mode === "png" ? `OSCA_PNG_${studioState.slotKey}` : "OSCA_Edited_Poster";
 	const fname = ensureUniqueDownloadFilename(`${base}_${studioState.targetDate}`, fmt);
 	triggerBlobDownload(blob, fname);
@@ -10861,7 +11658,12 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 	const dataUrl = await readMediaInputAsset(pngFile, newPngId);
 	const uniquePngName = buildUniqueMediaFilename(`Studio_${targetSlot}`, `L${leader.number}_${targetSlot}_${dKey}`, "png");
 	const oldId = setLeaderPngSlotForDate(leader, targetSlot, dKey, dataUrl, newPngId, uniquePngName);
+	if (String(studioState.wmLeaderId || leader.id) === String(leader.id)) {
+		const wmNorm = normalizeLeaderWatermark(studioState.wm);
+		leader.watermark = wmNorm && wmNorm.enabled ? { ...wmNorm, updatedAt: nowTs } : null;
+	}
 	leader.updatedAt = nowTs;
+	rotateLeaderShareCredentials(leader);
 	renderSingleLeaderCard(leader.id);
 	renderSavedLibrary();
 	if (oldId && oldId !== newPngId) { await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
@@ -10904,7 +11706,7 @@ document.addEventListener("keydown", (e) => { if (!studioState) return;
 	studioRedo();
 	} else if (e.key.toLowerCase() === "l") { e.preventDefault();
 	toggleStudioTargetLock();
-	} else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && studioState.selectedLayerId) { e.preventDefault();
+	} else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && (studioState.selectedLayerId || studioState.targetRef === "__BASE__" || studioState.targetRef === "__WM__")) { e.preventDefault();
 	const step = e.shiftKey ? 10 : 2;
 	nudgeSelectedStudioLayer(e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0, e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0);
 	} else if ((e.key === "Delete" || e.key === "Backspace") && studioState.selectedLayerId) { e.preventDefault();
@@ -10914,6 +11716,7 @@ document.addEventListener("keydown", (e) => { if (!studioState) return;
 window.addEventListener("DOMContentLoaded", async () => { if ("serviceWorker" in navigator && window.location.protocol !== "file:") { navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 syncDownloadQualityControlsUI();
+syncClientPwaInstallUi();
 refreshLiveDateIfChanged();
 document.getElementById("header-today-date").textContent =
 `Today: ${formatDisplayDate(liveTodayStr)}`;
@@ -10943,32 +11746,47 @@ if (shareParam) { await enterSelectedPhotosShareView(shareParam.trim());
 return;
 }
 if (sharedLeaderParam) { isPreviewingFromAdmin = false;
-const decodedTok = decryptEncryptedLeaderToken(sharedLeaderParam);
-if (!decodedTok) { enterInvalidLeaderLinkView();
+const cleanSharedTok = String(sharedLeaderParam || "").trim();
+const prevClientTok = (() => { try { return localStorage.getItem(CLIENT_LAST_TOKEN_LS_KEY) || ""; } catch (_) { return ""; } })();
+const prevClientDate = (() => { try { return localStorage.getItem(CLIENT_LAST_DATE_LS_KEY) || ""; } catch (_) { return ""; } })();
+const decodedTok = decryptEncryptedLeaderToken(cleanSharedTok);
+if (!decodedTok) {
+if (appState.gdriveUrl) await wipeAllClientDeviceCacheStorage();
+enterInvalidLeaderLinkView();
 return;
 }
-const matchedByNum = appState.leaders.find((l) => l.id === decodedTok.id || String(l.number) === String(decodedTok.number));
+const tokenChanged = Boolean(prevClientTok && prevClientTok !== cleanSharedTok);
+const dateRolledOver = Boolean(prevClientDate && prevClientDate !== liveTodayStr);
+let matchedByNum = appState.leaders.find((l) => l.id === decodedTok.id || String(l.number) === String(decodedTok.number));
+let localSecretMatches = Boolean(matchedByNum && leaderSecretMatchesDecoded(matchedByNum.shareSecret, decodedTok));
+if (appState.gdriveUrl && (tokenChanged || (matchedByNum && !localSecretMatches))) {
+await wipeAllClientDeviceCacheStorage();
+matchedByNum = null;
+localSecretMatches = false;
+} else if (dateRolledOver) {
+purgeNonTodayClientPosters();
+}
+updateClientLoadingWelcome(localSecretMatches ? matchedByNum : null, cleanSharedTok);
 const isDeletedLocal = isLeaderMarkedDeleted(matchedByNum, decodedTok.id);
-const localSecretMatches = Boolean(matchedByNum && leaderSecretMatchesDecoded(matchedByNum.shareSecret, decodedTok));
 const hasCachedTodayFirst = Boolean((appState.postersByDate[liveTodayStr] || []).some((p) => p && p.dataUrl && !p.isAssetRef,),);
 const hasCachedFrames = Boolean(matchedByNum && (isLoadedAssetValue(matchedByNum.png1) || isLoadedAssetValue(matchedByNum.png2)),);
 if (isDeletedLocal) { activeClientLeaderId = decodedTok.id;
-activeClientLinkToken = sharedLeaderParam;
-enterClientSharedView(sharedLeaderParam);
+activeClientLinkToken = cleanSharedTok;
+enterClientSharedView(cleanSharedTok);
 startLivePosterSlider();
 startBackgroundCloudPolling();
-if (appState.gdriveUrl) { loadClientFastFromDrive(sharedLeaderParam, { isBackground: true });
+if (appState.gdriveUrl) { loadClientFastFromDrive(cleanSharedTok, { isBackground: true });
 }
-} else if (localSecretMatches && (hasCachedTodayFirst || hasCachedFrames || !appState.gdriveUrl)) { activeClientLeaderId = matchedByNum.id;
-activeClientLinkToken = sharedLeaderParam;
+} else if (localSecretMatches && (!appState.gdriveUrl || (!tokenChanged && !dateRolledOver)) && (hasCachedTodayFirst || hasCachedFrames || !appState.gdriveUrl)) { activeClientLeaderId = matchedByNum.id;
+activeClientLinkToken = cleanSharedTok;
 activeClientVerified = true;
-enterClientSharedView(sharedLeaderParam);
+enterClientSharedView(cleanSharedTok);
 startLivePosterSlider();
 startBackgroundCloudPolling();
-if (appState.gdriveUrl) { loadClientFastFromDrive(sharedLeaderParam, { isBackground: true });
+if (appState.gdriveUrl) { loadClientFastFromDrive(cleanSharedTok, { isBackground: true });
 }
-} else if (appState.gdriveUrl) { const driveOk = await loadClientFastFromDrive(sharedLeaderParam, { isBackground: false });
-if (driveOk && activeClientLeaderId) { enterClientSharedView(sharedLeaderParam);
+} else if (appState.gdriveUrl) { const driveOk = await loadClientFastFromDrive(cleanSharedTok, { isBackground: false });
+if (driveOk && activeClientLeaderId) { enterClientSharedView(cleanSharedTok);
 startLivePosterSlider();
 startBackgroundCloudPolling();
 }

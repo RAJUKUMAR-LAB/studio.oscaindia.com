@@ -9,7 +9,10 @@ html.is-client-link #mobile-app-nav {
 html.is-share-link #client-view {
   display: none !important;
 }
-html.is-client-link:not(.client-ready) #site-official-footer {
+html.is-client-link #site-official-footer,
+html.is-share-link #site-official-footer,
+html.is-client-link .admin-only-info,
+html.is-share-link .admin-only-info {
   display: none !important;
 }
 html.is-client-link #client-loading-screen {
@@ -381,4 +384,43 @@ html.admin-route-blocked #admin-login-form-wrap {
 
 html.admin-route-blocked #admin-tamper-alert {
   display: block !important;
+}
+
+html.is-pwa-installed .hide-when-installed {
+  display: none !important;
+}
+
+@keyframes oscaLogoFloat {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+    filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.28));
+  }
+  50% {
+    transform: translateY(-4px) scale(1.025);
+    filter: drop-shadow(0 0 28px rgba(56, 189, 248, 0.48));
+  }
+}
+
+@keyframes oscaProgressShimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(210%);
+  }
+}
+
+.osca-logo-float {
+  animation: oscaLogoFloat 2.6s ease-in-out infinite;
+}
+
+.osca-progress-bar::after {
+  content: "";
+  display: block;
+  width: 55%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #22d3ee, #34d399, transparent);
+  animation: oscaProgressShimmer 1.35s ease-in-out infinite;
 }

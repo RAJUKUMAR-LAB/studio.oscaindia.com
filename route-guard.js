@@ -1,5 +1,14 @@
 (function () {
   var docEl = document.documentElement;
+  try {
+    if (
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true ||
+      localStorage.getItem("osca_pwa_installed_v1") === "1"
+    ) {
+      docEl.classList.add("is-pwa-installed");
+    }
+  } catch (_) {}
   var params = new URLSearchParams(window.location.search);
   var hash = window.location.hash || "";
   var pName = window.location.pathname || "/";
