@@ -3,7 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer" />
-    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover"
@@ -3027,6 +3026,16 @@ function doGet(e) {
               <span class="hidden sm:inline">Preview</span>
             </button>
             <button
+              id="admin-security-settings-btn"
+              type="button"
+              onclick="openAdminSecurityModal()"
+              title="Admin Password &amp; Security Settings"
+              class="app-tap flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-xs font-bold text-amber-300 transition"
+            >
+              <i class="fa-solid fa-sliders"></i>
+              <span class="hidden sm:inline">Security</span>
+            </button>
+            <button
               onclick="copySecuredAdminLink()"
               title="Copy Secured Admin Access Link"
               class="app-tap flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/35 text-xs font-semibold text-cyan-300 transition"
@@ -3133,7 +3142,10 @@ function doGet(e) {
             >
               Admin Login
             </h2>
-            <p class="text-[11px] text-slate-400 mt-1">
+            <p
+              id="admin-lock-policy-subtitle"
+              class="text-[11px] text-slate-400 mt-1"
+            >
               Protected • 3 wrong attempts = 1 Hour Lock (then 3x escalation)
             </p>
           </div>
@@ -7803,6 +7815,491 @@ function doGet(e) {
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+       ADMIN PASSWORD CHANGE & SECURITY SETTINGS MODAL
+  ====================================================================== -->
+    <div
+      id="admin-security-settings-modal"
+      class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-950/85 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
+    >
+      <div
+        class="relative w-full max-w-2xl rounded-3xl border border-cyan-500/35 bg-[#080d1c] text-slate-100 shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col"
+      >
+        <div
+          class="pointer-events-none h-[3px] w-full osca-tricolor-bar shrink-0"
+        ></div>
+
+        <!-- Modal Header -->
+        <div
+          class="px-4 sm:px-6 py-4 bg-gradient-to-r from-slate-900 via-[#0d1630] to-slate-900 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <div
+              class="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center text-lg shrink-0"
+            >
+              <i class="fa-solid fa-user-shield"></i>
+            </div>
+            <div class="min-w-0">
+              <h3
+                class="font-display font-extrabold text-base sm:text-lg text-white truncate"
+              >
+                Admin Password &amp; Security Settings
+              </h3>
+              <p
+                id="adm-sec-status-badge"
+                class="text-[11px] text-cyan-300 font-semibold truncate"
+              >
+                Custom Security Vault • SHA-256 Encrypted
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick="closeAdminSecurityModal()"
+            class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <!-- Scrollable Body -->
+        <div class="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+          <!-- CARD 1: CHANGE ADMIN PASSWORD (VARIOUS PASSWORD MODES) -->
+          <section
+            class="rounded-2xl border border-slate-800 bg-slate-900/65 p-4 space-y-3.5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4
+                class="font-display font-bold text-sm text-white flex items-center gap-2"
+              >
+                <i class="fa-solid fa-key text-cyan-400"></i>
+                Change Admin Password
+              </h4>
+              <span
+                id="adm-sec-pw-mode-pill"
+                class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold"
+              >
+                6-Digit PIN Mode
+              </span>
+            </div>
+
+            <!-- Various Password Type Pills -->
+            <div>
+              <p class="text-[11px] font-semibold text-slate-400 mb-1.5">
+                Select Password Type:
+              </p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  data-adm-pw-mode="pin6"
+                  onclick="selectAdminPwMode('pin6')"
+                  class="adm-pw-mode-btn px-3 py-2 rounded-xl border border-cyan-400/60 bg-cyan-500/15 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <i class="fa-solid fa-hashtag"></i>
+                  <span>Numeric PIN (4–12)</span>
+                </button>
+                <button
+                  type="button"
+                  data-adm-pw-mode="alnum"
+                  onclick="selectAdminPwMode('alnum')"
+                  class="adm-pw-mode-btn px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/90 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <i class="fa-solid fa-font"></i>
+                  <span>Letters + Digits</span>
+                </button>
+                <button
+                  type="button"
+                  data-adm-pw-mode="strong"
+                  onclick="selectAdminPwMode('strong')"
+                  class="adm-pw-mode-btn px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/90 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <i class="fa-solid fa-shield-halved"></i>
+                  <span>Strong Passphrase</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Current / New / Confirm Inputs -->
+            <div class="grid grid-cols-1 gap-3">
+              <div>
+                <label
+                  for="adm-sec-cur-pw"
+                  class="block text-[11px] font-bold text-slate-300 mb-1"
+                  >Current Admin Password</label
+                >
+                <div class="relative">
+                  <input
+                    id="adm-sec-cur-pw"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Enter current admin password..."
+                    class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onclick="
+                      toggleAdminModalPwField(
+                        'adm-sec-cur-pw',
+                        'adm-sec-cur-eye',
+                      )
+                    "
+                    class="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-cyan-300 flex items-center"
+                  >
+                    <i id="adm-sec-cur-eye" class="fa-regular fa-eye"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label
+                      for="adm-sec-new-pw"
+                      class="text-[11px] font-bold text-slate-300"
+                      >New Password</label
+                    >
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onclick="generateSuggestedAdminPassword()"
+                        class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-indigo-200 transition"
+                      >
+                        <i class="fa-solid fa-wand-magic-sparkles mr-0.5"></i>
+                        Generate
+                      </button>
+                      <button
+                        type="button"
+                        onclick="copyNewAdminPwField()"
+                        class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 transition"
+                      >
+                        <i class="fa-regular fa-copy"></i>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <input
+                      id="adm-sec-new-pw"
+                      type="password"
+                      autocomplete="new-password"
+                      oninput="updateAdminNewPwStrength()"
+                      placeholder="New PIN or password..."
+                      class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onclick="
+                        toggleAdminModalPwField(
+                          'adm-sec-new-pw',
+                          'adm-sec-new-eye',
+                        )
+                      "
+                      class="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-cyan-300 flex items-center"
+                    >
+                      <i id="adm-sec-new-eye" class="fa-regular fa-eye"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    for="adm-sec-conf-pw"
+                    class="block text-[11px] font-bold text-slate-300 mb-1"
+                    >Confirm New Password</label
+                  >
+                  <div class="relative">
+                    <input
+                      id="adm-sec-conf-pw"
+                      type="password"
+                      autocomplete="new-password"
+                      oninput="updateAdminNewPwStrength()"
+                      placeholder="Re-enter new password..."
+                      class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onclick="
+                        toggleAdminModalPwField(
+                          'adm-sec-conf-pw',
+                          'adm-sec-conf-eye',
+                        )
+                      "
+                      class="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-cyan-300 flex items-center"
+                    >
+                      <i id="adm-sec-conf-eye" class="fa-regular fa-eye"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Strength Meter & Hint -->
+              <div class="space-y-1">
+                <div
+                  class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden"
+                >
+                  <div
+                    id="adm-sec-strength-bar"
+                    class="h-full w-0 bg-slate-600 transition-all duration-200"
+                  ></div>
+                </div>
+                <p
+                  id="adm-sec-strength-text"
+                  class="text-[11px] text-slate-400"
+                >
+                  Enter a new PIN/password matching the selected format.
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                id="adm-sec-save-pw-btn"
+                type="button"
+                onclick="saveAdminCustomPassword()"
+                class="app-tap px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 text-xs font-extrabold shadow transition flex items-center gap-1.5"
+              >
+                <i class="fa-solid fa-check-double"></i>
+                <span>Update Admin Password</span>
+              </button>
+              <button
+                id="adm-sec-reset-pw-btn"
+                type="button"
+                onclick="resetAdminPasswordToDefault()"
+                class="app-tap px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <i class="fa-solid fa-rotate-left"></i>
+                <span>Reset to Default PIN</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- CARD 2: ON / OFF SECURITY CONTROLS -->
+          <section
+            class="rounded-2xl border border-slate-800 bg-slate-900/65 p-4 space-y-3"
+          >
+            <h4
+              class="font-display font-bold text-sm text-white flex items-center gap-2"
+            >
+              <i class="fa-solid fa-toggle-on text-emerald-400"></i>
+              Password &amp; Portal Security Controls (ON / OFF)
+            </h4>
+
+            <div class="divide-y divide-slate-800/80">
+              <!-- Toggle 1: Mandatory Password on Every Refresh / Reopen / Back -->
+              <label
+                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-100">
+                    Require Password on Every Refresh / Re-Open / Back
+                  </p>
+                  <p class="text-[11px] text-slate-400">
+                    Forces Admin &amp; protected portals to ask password on
+                    every reload, new tab, or Back gesture.
+                  </p>
+                </div>
+                <input
+                  id="adm-tog-strict-reauth"
+                  type="checkbox"
+                  checked
+                  class="sr-only peer"
+                />
+                <div
+                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                ></div>
+              </label>
+
+              <!-- Toggle 2: Brute-Force Wrong Attempt Lockout + Limits -->
+              <div class="py-2.5 space-y-2">
+                <label
+                  class="flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-slate-100">
+                      Wrong-Password Lockout Shield (3× Escalation)
+                    </p>
+                    <p class="text-[11px] text-slate-400">
+                      Locks device with live HH:MM:SS timer after repeated wrong
+                      Admin attempts.
+                    </p>
+                  </div>
+                  <input
+                    id="adm-tog-bruteforce"
+                    type="checkbox"
+                    checked
+                    class="sr-only peer"
+                  />
+                  <div
+                    class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                  ></div>
+                </label>
+                <div class="flex flex-wrap items-center gap-2 pl-1">
+                  <span class="text-[11px] text-slate-400">Max Attempts:</span>
+                  <select
+                    id="adm-sel-max-attempts"
+                    class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-cyan-300 outline-none"
+                  >
+                    <option value="3">3 Attempts (Strict)</option>
+                    <option value="5">5 Attempts (Relaxed)</option>
+                  </select>
+                  <span class="text-[11px] text-slate-400 ml-1"
+                    >Base Lock:</span
+                  >
+                  <select
+                    id="adm-sel-base-lock"
+                    class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-cyan-300 outline-none"
+                  >
+                    <option value="60">1 Hour (then 3×)</option>
+                    <option value="30">30 Min (then 3×)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Toggle 3: Idle Auto-Lock Timeout -->
+              <div
+                class="py-2.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <label
+                  class="flex-1 flex items-center justify-between gap-3 cursor-pointer min-w-[230px]"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-slate-100">
+                      Inactivity Auto-Lock Timer
+                    </p>
+                    <p class="text-[11px] text-slate-400">
+                      Automatically locks Admin Panel if left idle without
+                      clicks/typing.
+                    </p>
+                  </div>
+                  <input
+                    id="adm-tog-idle-lock"
+                    type="checkbox"
+                    checked
+                    class="sr-only peer"
+                  />
+                  <div
+                    class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                  ></div>
+                </label>
+                <select
+                  id="adm-sel-idle-mins"
+                  class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-cyan-300 outline-none shrink-0"
+                >
+                  <option value="15">15 Minutes</option>
+                  <option value="30" selected>30 Minutes</option>
+                  <option value="60">60 Minutes</option>
+                </select>
+              </div>
+
+              <!-- Toggle 4: Strict Admin URL Tamper Guard -->
+              <label
+                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-100">
+                    Strict Admin URL Tamper Block (?a=)
+                  </p>
+                  <p class="text-[11px] text-slate-400">
+                    Permanently blocks Admin login if unknown parameters, path
+                    changes, or altered ?a= signature appear.
+                  </p>
+                </div>
+                <input
+                  id="adm-tog-url-guard"
+                  type="checkbox"
+                  checked
+                  class="sr-only peer"
+                />
+                <div
+                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                ></div>
+              </label>
+
+              <!-- Toggle 5: Media Anti-Download / Long-Press / Right-Click Shield -->
+              <label
+                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-100">
+                    Block Direct Image Copy / Long-Press / Save
+                  </p>
+                  <p class="text-[11px] text-slate-400">
+                    Blocks browser right-click, drag, &amp; mobile long-press
+                    save menus (official Download buttons keep working).
+                  </p>
+                </div>
+                <input
+                  id="adm-tog-media-shield"
+                  type="checkbox"
+                  checked
+                  class="sr-only peer"
+                />
+                <div
+                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                ></div>
+              </label>
+
+              <!-- Toggle 6: Lock Screen Security Policy Hint -->
+              <label
+                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-100">
+                    Show Security Policy Hint on Login Card
+                  </p>
+                  <p class="text-[11px] text-slate-400">
+                    Displays attempt limit &amp; lock duration warning under
+                    Admin Login title.
+                  </p>
+                </div>
+                <input
+                  id="adm-tog-lock-hint"
+                  type="checkbox"
+                  checked
+                  class="sr-only peer"
+                />
+                <div
+                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
+                ></div>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <!-- Sticky Footer -->
+        <div
+          class="px-4 sm:px-6 py-3.5 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0"
+        >
+          <button
+            type="button"
+            onclick="
+              closeAdminSecurityModal();
+              lockAdminPanel();
+            "
+            class="app-tap px-3.5 py-2 rounded-xl bg-red-600/90 hover:bg-red-500 text-white text-xs font-bold transition flex items-center gap-1.5"
+          >
+            <i class="fa-solid fa-lock"></i> Lock Admin Now
+          </button>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onclick="closeAdminSecurityModal()"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
+            >
+              Close
+            </button>
+            <button
+              id="adm-sec-save-settings-btn"
+              type="button"
+              onclick="saveAdminSecuritySettings()"
+              class="app-tap px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold shadow transition flex items-center gap-1.5"
+            >
+              <i class="fa-solid fa-shield-check"></i> Save Security Settings
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 

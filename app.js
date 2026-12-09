@@ -347,8 +347,72 @@ const num = parseInt(parsed[1], 10);
 if (!num || num < 1) return null;
 return { version: 2, id: String(num), number: num, secret: parsed[2], token: tok };
 }
-function getExpectedAdminPasswordHash() { const custom = String(ADMIN_ACCESS_PASSWORD_CUSTOM || "").trim();
-return custom ? sha256Hex(custom) : ADMIN_ACCESS_PASSWORD_HASH;
+const ADMIN_SEC_CFG_LS_KEY = "osca_admin_sec_cfg_v1";
+function getDefaultAdminSecurityConfig() {
+  return {
+    passwordHash: ADMIN_ACCESS_PASSWORD_HASH,
+    passwordMode: "pin6",
+    strictReauthOnRefresh: true,
+    bruteForceLockEnabled: true,
+    maxFailedAttempts: 3,
+    baseLockMinutes: 60,
+    idleAutoLockEnabled: true,
+    idleTimeoutMinutes: 30,
+    urlTamperGuardEnabled: true,
+    mediaCopyShieldEnabled: true,
+    showLockPolicySubtitle: true,
+    updatedAt: 0,
+  };
+}
+function normalizeAdminSecurityConfig(raw) {
+  const def = getDefaultAdminSecurityConfig();
+  if (!raw || typeof raw !== "object") return def;
+  const h = String(raw.passwordHash || "").trim().toLowerCase();
+  const mode = ["pin6", "alnum", "strong"].includes(String(raw.passwordMode || ""))
+    ? String(raw.passwordMode)
+    : def.passwordMode;
+  const maxAtt = Number(raw.maxFailedAttempts) === 5 ? 5 : 3;
+  const baseMin = Number(raw.baseLockMinutes) === 30 ? 30 : 60;
+  const idleMin = [15, 30, 60].includes(Number(raw.idleTimeoutMinutes)) ? Number(raw.idleTimeoutMinutes) : 30;
+  return {
+    passwordHash: /^[a-f0-9]{64}$/.test(h) ? h : def.passwordHash,
+    passwordMode: mode,
+    strictReauthOnRefresh: raw.strictReauthOnRefresh !== false,
+    bruteForceLockEnabled: raw.bruteForceLockEnabled !== false,
+    maxFailedAttempts: maxAtt,
+    baseLockMinutes: baseMin,
+    idleAutoLockEnabled: raw.idleAutoLockEnabled !== false,
+    idleTimeoutMinutes: idleMin,
+    urlTamperGuardEnabled: raw.urlTamperGuardEnabled !== false,
+    mediaCopyShieldEnabled: raw.mediaCopyShieldEnabled !== false,
+    showLockPolicySubtitle: raw.showLockPolicySubtitle !== false,
+    updatedAt: Number(raw.updatedAt) || 0,
+  };
+}
+function getAdminSecurityConfig() {
+  try {
+    if (typeof appState !== "undefined" && appState && appState.adminSecurityConfig) {
+      return normalizeAdminSecurityConfig(appState.adminSecurityConfig);
+    }
+  } catch (_) {}
+  try {
+    const raw = localStorage.getItem(ADMIN_SEC_CFG_LS_KEY);
+    if (raw) return normalizeAdminSecurityConfig(JSON.parse(raw));
+  } catch (_) {}
+  return getDefaultAdminSecurityConfig();
+}
+function applyAdminSecurityConfigRuntime(cfgInput = null) {
+  const cfg = normalizeAdminSecurityConfig(cfgInput || getAdminSecurityConfig());
+  try { localStorage.setItem(ADMIN_SEC_CFG_LS_KEY, JSON.stringify(cfg)); } catch (_) {}
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.classList.toggle("osca-media-shield-off", !cfg.mediaCopyShieldEnabled);
+  }
+  return cfg;
+}
+function getExpectedAdminPasswordHash() {
+  const custom = String(ADMIN_ACCESS_PASSWORD_CUSTOM || "").trim();
+  if (custom) return sha256Hex(custom);
+  return getAdminSecurityConfig().passwordHash || ADMIN_ACCESS_PASSWORD_HASH;
 }
 function generateAdminLinkToken() { const saltBytes = new Uint8Array(4);
 if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(saltBytes);
@@ -373,6 +437,14 @@ let adminRouteTamperedState = { blocked: false, reason: "" };
 function validateAdminRouteSecurity() { const params = new URLSearchParams(window.location.search);
 if (params.get("share") || params.get("l") || params.get("leader")) { adminRouteTamperedState = { blocked: false, reason: "" };
 document.documentElement.classList.remove("admin-route-blocked");
+return adminRouteTamperedState;
+}
+const secCfg = getAdminSecurityConfig();
+if (secCfg.urlTamperGuardEnabled === false) {
+adminRouteTamperedState = { blocked: false, reason: "" };
+document.documentElement.classList.remove("admin-route-blocked");
+const tamperElOff = document.getElementById("admin-tamper-alert");
+if (tamperElOff) tamperElOff.classList.add("hidden");
 return adminRouteTamperedState;
 }
 const pName = window.location.pathname || "/";
@@ -609,6 +681,7 @@ syncAdminSecurityLockUi();
 }
 function getPasswordCooldownRemainingMs(scope) {
 if (scope !== "admin") return 0;
+if (getAdminSecurityConfig().bruteForceLockEnabled === false) return 0;
 const st = getAuthGuardState("admin");
 return Math.max(0, (Number(st.lockUntil) || 0) - Date.now());
 }
@@ -624,29 +697,35 @@ return { hrs, mins, secs, hh, mm, ss, clock: `${hh}:${mm}:${ss}`, verbose: `${hh
 }
 function recordFailedPasswordAttempt(scope) {
 if (scope !== "admin") return { lockedMs: 0, remainingAttempts: 999999, strikes: 0 };
+const secCfg = getAdminSecurityConfig();
+if (secCfg.bruteForceLockEnabled === false) {
+return { lockedMs: 0, remainingAttempts: 999999, strikes: 0 };
+}
+const maxAttempts = Number(secCfg.maxFailedAttempts) === 5 ? 5 : AUTH_MAX_FAILED_ATTEMPTS;
+const baseLockMs = (Number(secCfg.baseLockMinutes) === 30 ? 30 : 60) * 60 * 1000;
 const st = getAuthGuardState("admin");
 const fp = getAdminDeviceFingerprintHash();
 const curStrikes = Number(st.strikes) || 0;
 const now = Date.now();
 if (curStrikes >= 1) {
 const nextStrikes = Math.min(ADMIN_MAX_STRIKES, curStrikes + 1);
-const waitMs = ADMIN_BASE_LOCK_MS * Math.pow(ADMIN_ESCALATION_MULTIPLIER, nextStrikes - 1);
+const waitMs = baseLockMs * Math.pow(ADMIN_ESCALATION_MULTIPLIER, nextStrikes - 1);
 const lockUntil = now + waitMs;
 persistAdminSecurityGuard({ fails: 0, strikes: nextStrikes, lockUntil, lockedAt: now, lastSeenWallTs: now, deviceFp: fp }, false, true);
 startAdminLockCountdownTicker();
 return { lockedMs: waitMs, remainingAttempts: 0, strikes: nextStrikes };
 }
 const fails = (Number(st.fails) || 0) + 1;
-if (fails >= AUTH_MAX_FAILED_ATTEMPTS) {
+if (fails >= maxAttempts) {
 const nextStrikes = 1;
-const waitMs = ADMIN_BASE_LOCK_MS;
+const waitMs = baseLockMs;
 const lockUntil = now + waitMs;
 persistAdminSecurityGuard({ fails: 0, strikes: nextStrikes, lockUntil, lockedAt: now, lastSeenWallTs: now, deviceFp: fp }, false, true);
 startAdminLockCountdownTicker();
 return { lockedMs: waitMs, remainingAttempts: 0, strikes: nextStrikes };
 }
 persistAdminSecurityGuard({ fails, strikes: 0, lockUntil: 0, lockedAt: 0, lastSeenWallTs: now, deviceFp: fp }, false, true);
-return { lockedMs: 0, remainingAttempts: Math.max(0, AUTH_MAX_FAILED_ATTEMPTS - fails), strikes: 0 };
+return { lockedMs: 0, remainingAttempts: Math.max(0, maxAttempts - fails), strikes: 0 };
 }
 function clearFailedPasswordAttempts(scope) {
 if (scope !== "admin") return;
@@ -660,6 +739,18 @@ if (adminCountdownTimer) { clearInterval(adminCountdownTimer); adminCountdownTim
 }
 function syncAdminSecurityLockUi() {
 const routeCheck = validateAdminRouteSecurity();
+const secCfg = getAdminSecurityConfig();
+const subEl = document.getElementById("admin-lock-policy-subtitle");
+if (subEl) {
+subEl.classList.toggle("hidden", secCfg.showLockPolicySubtitle === false);
+if (secCfg.bruteForceLockEnabled === false) {
+subEl.textContent = "Protected Vault • Security Lockout Shield: OFF";
+} else {
+const maxAtt = Number(secCfg.maxFailedAttempts) === 5 ? 5 : AUTH_MAX_FAILED_ATTEMPTS;
+const baseLabel = Number(secCfg.baseLockMinutes) === 30 ? "30 Min" : "1 Hour";
+subEl.textContent = `Protected • ${maxAtt} wrong attempts = ${baseLabel} Lock (then 3x escalation)`;
+}
+}
 const banner = document.getElementById("admin-device-lock-banner");
 const cdEl = document.getElementById("admin-lock-countdown");
 const cdLblEl = document.getElementById("admin-lock-countdown-label");
@@ -763,6 +854,9 @@ else syncAdminSecurityLockUi();
 let volatileAdminUnlockedToken = "";
 let volatileAdminLastActiveTs = 0;
 function enforceStrictNavigationSecurity(reason = "nav") {
+const secCfg = getAdminSecurityConfig();
+const strictAdmin = secCfg.strictReauthOnRefresh !== false;
+if (strictAdmin) {
 volatileAdminUnlockedToken = "";
 volatileAdminLastActiveTs = 0;
 try {
@@ -770,6 +864,7 @@ sessionStorage.removeItem("osca_admin_unlocked");
 sessionStorage.removeItem("osca_admin_token");
 sessionStorage.removeItem("osca_admin_last_active");
 } catch (_) {}
+}
 clearVolatileClientAuth();
 isPreviewingFromAdmin = false;
 adminPreviewDate = "";
@@ -785,7 +880,7 @@ activeClientVerified = false;
 if (document.getElementById("client-view")) {
 enterClientSharedView(navTok, { internalLeaderId: null });
 }
-} else if (!sp) {
+} else if (!sp && strictAdmin) {
 if (document.getElementById("admin-lock-screen")) {
 lockAdminPanel({ silent: true, fromBroadcast: true });
 } else {
@@ -802,11 +897,13 @@ return Boolean(el);
 if (window.__oscaMediaShieldInstalled) return;
 window.__oscaMediaShieldInstalled = true;
 document.addEventListener("contextmenu", (e) => {
+if (getAdminSecurityConfig().mediaCopyShieldEnabled === false) return;
 if (isEditableMediaBypassTarget(e.target)) return;
 e.preventDefault();
 e.stopPropagation();
 }, true);
 document.addEventListener("dragstart", (e) => {
+if (getAdminSecurityConfig().mediaCopyShieldEnabled === false) return;
 const t = e.target;
 if (!t || t.nodeType !== 1) return;
 if (t.tagName === "IMG" || t.tagName === "CANVAS" || t.closest(".osca-media-shield, .photo-grid-card, .leader-card, .osca-frame-card, #photo-lightbox-modal")) {
@@ -815,10 +912,12 @@ e.stopPropagation();
 }
 }, true);
 document.addEventListener("selectstart", (e) => {
+if (getAdminSecurityConfig().mediaCopyShieldEnabled === false) return;
 if (isEditableMediaBypassTarget(e.target)) return;
 e.preventDefault();
 }, true);
 document.addEventListener("keydown", (e) => {
+if (getAdminSecurityConfig().mediaCopyShieldEnabled === false) return;
 if (e && (e.ctrlKey || e.metaKey)) {
 const k = String(e.key || "").toLowerCase();
 if (k === "s" || k === "u" || k === "p") {
@@ -848,19 +947,45 @@ enforceStrictNavigationSecurity("pageshow-bfcache");
 }
 });
 window.addEventListener("beforeunload", () => releaseActiveAdminWindowHeartbeat());
-function touchAdminSessionActivity() { if (volatileAdminUnlockedToken) { volatileAdminLastActiveTs = Date.now();
+function touchAdminSessionActivity() {
+const secCfg = getAdminSecurityConfig();
+if (volatileAdminUnlockedToken) {
+volatileAdminLastActiveTs = Date.now();
+}
+if (secCfg.strictReauthOnRefresh === false && sessionStorage.getItem("osca_admin_unlocked") === "true") {
+try { sessionStorage.setItem("osca_admin_last_active", String(Date.now())); } catch (_) {}
 }
 }
 function isAdminUnlocked() {
 if (validateAdminRouteSecurity().blocked) return false;
 if (getPasswordCooldownRemainingMs("admin") > 0) return false;
-if (!volatileAdminUnlockedToken) return false;
-if (!constantTimeEqual(volatileAdminUnlockedToken, getExpectedAdminPasswordHash())) return false;
-if (volatileAdminLastActiveTs && Date.now() - volatileAdminLastActiveTs > ADMIN_SESSION_IDLE_MS) { volatileAdminUnlockedToken = "";
+const secCfg = getAdminSecurityConfig();
+const expected = getExpectedAdminPasswordHash();
+const idleLimitMs = (secCfg.idleAutoLockEnabled === false)
+? 0
+: ((Number(secCfg.idleTimeoutMinutes) || 30) * 60 * 1000);
+if (volatileAdminUnlockedToken && constantTimeEqual(volatileAdminUnlockedToken, expected)) {
+if (idleLimitMs > 0 && volatileAdminLastActiveTs && Date.now() - volatileAdminLastActiveTs > idleLimitMs) {
+volatileAdminUnlockedToken = "";
 volatileAdminLastActiveTs = 0;
 return false;
 }
 return true;
+}
+if (secCfg.strictReauthOnRefresh === false && sessionStorage.getItem("osca_admin_unlocked") === "true") {
+const ssTok = sessionStorage.getItem("osca_admin_token");
+if (ssTok && constantTimeEqual(ssTok, expected)) {
+const lastAct = Number(sessionStorage.getItem("osca_admin_last_active") || "0");
+if (idleLimitMs > 0 && lastAct && Date.now() - lastAct > idleLimitMs) {
+sessionStorage.removeItem("osca_admin_unlocked");
+sessionStorage.removeItem("osca_admin_token");
+sessionStorage.removeItem("osca_admin_last_active");
+return false;
+}
+return true;
+}
+}
+return false;
 }
 function toggleAdminPasswordVisibility() { const input = document.getElementById("admin-password-input");
 const icon = document.getElementById("admin-pass-eye-icon");
@@ -898,12 +1023,19 @@ const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedAdminPasswordHash();
 if (entered && constantTimeEqual(sha256Hex(entered), expectedHash)) { clearFailedPasswordAttempts("admin");
 await _secGuardWriteQueue;
+const secCfg = getAdminSecurityConfig();
 volatileAdminUnlockedToken = expectedHash;
 volatileAdminLastActiveTs = Date.now();
 try {
+if (secCfg.strictReauthOnRefresh === false) {
+sessionStorage.setItem("osca_admin_unlocked", "true");
+sessionStorage.setItem("osca_admin_token", expectedHash);
+sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
+} else {
 sessionStorage.removeItem("osca_admin_unlocked");
 sessionStorage.removeItem("osca_admin_token");
 sessionStorage.removeItem("osca_admin_last_active");
+}
 } catch (_) {}
 registerActiveAdminWindowHeartbeat();
 if (adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_UNLOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID }); } catch (_) {} }
@@ -925,14 +1057,19 @@ showToast("Admin Panel unlocked!", "success");
 if (appState.gdriveUrl) { await loadFromGoogleDrive(false);
 }
 } else { const failRes = recordFailedPasswordAttempt("admin");
+const failCfg = getAdminSecurityConfig();
 if (errorEl) {
-if (failRes.lockedMs > 0) {
+if (failCfg.bruteForceLockEnabled === false) {
+errorEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect Admin password! Please try again.`;
+} else if (failRes.lockedMs > 0) {
 const fmt = formatDurationHms(failRes.lockedMs);
 errorEl.innerHTML = `<i class="fa-solid fa-shield-halved mr-1"></i> WARNING: Device &amp; Admin locked for ${fmt.clock}! All windows locked; next fail multiplies 3x.`;
 } else if (failRes.remainingAttempts === 1) {
-errorEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-400"></i> FINAL WARNING: Incorrect password! Only 1 attempt left before 1-Hour Device Lock.`;
+const lockLbl = Number(failCfg.baseLockMinutes) === 30 ? "30-Min" : "1-Hour";
+errorEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-400"></i> FINAL WARNING: Incorrect password! Only 1 attempt left before ${lockLbl} Device Lock.`;
 } else {
-errorEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> Warning: Incorrect password (${failRes.remainingAttempts} attempts left before 1-Hour Lock).`;
+const lockLbl = Number(failCfg.baseLockMinutes) === 30 ? "30-Min" : "1-Hour";
+errorEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> Warning: Incorrect password (${failRes.remainingAttempts} attempts left before ${lockLbl} Lock).`;
 }
 errorEl.classList.remove("hidden");
 }
@@ -948,6 +1085,7 @@ if (!input.disabled) input.focus();
 }
 function lockAdminPanel(opts = {}) { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
 if (typeof closePhotoLightbox === "function") closePhotoLightbox();
+if (typeof closeAdminSecurityModal === "function") closeAdminSecurityModal();
 volatileAdminUnlockedToken = "";
 volatileAdminLastActiveTs = 0;
 try {
@@ -976,10 +1114,288 @@ if (input && !input.disabled) input.focus();
 ["click", "keydown"].forEach((evtName) => { window.addEventListener(evtName, () => { touchAdminSessionActivity(); registerActiveAdminWindowHeartbeat(); }, { passive: true, });
 });
 setInterval(() => { if (isAdminUnlocked()) registerActiveAdminWindowHeartbeat();
-if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && volatileAdminUnlockedToken && !isAdminUnlocked()
+if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && (volatileAdminUnlockedToken || sessionStorage.getItem("osca_admin_unlocked") === "true") && !isAdminUnlocked()
 ) { lockAdminPanel();
 }
 }, 5000);
+let selectedAdminModalPwMode = "pin6";
+function syncAdminPwModeButtonsUi(mode) {
+const m = ["pin6", "alnum", "strong"].includes(String(mode || "")) ? String(mode) : "pin6";
+selectedAdminModalPwMode = m;
+document.querySelectorAll(".adm-pw-mode-btn").forEach((btn) => {
+const active = btn.getAttribute("data-adm-pw-mode") === m;
+btn.className = active
+? "adm-pw-mode-btn px-3 py-2 rounded-xl border border-cyan-400/70 bg-cyan-500/15 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
+: "adm-pw-mode-btn px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/90 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition hover:border-slate-500";
+});
+const pillEl = document.getElementById("adm-sec-pw-mode-pill");
+if (pillEl) {
+pillEl.textContent = m === "pin6" ? "Numeric PIN Mode" : m === "alnum" ? "Letters + Digits Mode" : "Strong Passphrase Mode";
+}
+const newEl = document.getElementById("adm-sec-new-pw");
+const confEl = document.getElementById("adm-sec-conf-pw");
+if (newEl) {
+newEl.inputMode = m === "pin6" ? "numeric" : "text";
+newEl.placeholder = m === "pin6" ? "Enter 4 to 12 digit PIN..." : m === "alnum" ? "Min 6 letters + numbers..." : "Min 8 strong chars (@#$&)...";
+}
+if (confEl) {
+confEl.inputMode = m === "pin6" ? "numeric" : "text";
+}
+}
+function selectAdminPwMode(mode) {
+syncAdminPwModeButtonsUi(mode);
+updateAdminNewPwStrength();
+}
+function toggleAdminModalPwField(inputId, iconId) {
+const inp = document.getElementById(inputId);
+const ico = document.getElementById(iconId);
+if (!inp) return;
+if (inp.type === "password") {
+inp.type = "text";
+if (ico) ico.className = "fa-regular fa-eye-slash";
+} else {
+inp.type = "password";
+if (ico) ico.className = "fa-regular fa-eye";
+}
+}
+function updateAdminNewPwStrength() {
+const newVal = String(document.getElementById("adm-sec-new-pw")?.value || "");
+const confVal = String(document.getElementById("adm-sec-conf-pw")?.value || "");
+const bar = document.getElementById("adm-sec-strength-bar");
+const txt = document.getElementById("adm-sec-strength-text");
+if (!bar || !txt) return;
+if (!newVal) {
+bar.style.width = "0%";
+bar.className = "h-full bg-slate-600 transition-all duration-200";
+txt.textContent = "Enter a new PIN/password matching the selected format.";
+txt.className = "text-[11px] text-slate-400";
+return;
+}
+let score = 0;
+if (newVal.length >= 6) score += 25;
+if (newVal.length >= 8) score += 20;
+if (/[A-Za-z]/.test(newVal)) score += 20;
+if (/\d/.test(newVal)) score += 15;
+if (/[^A-Za-z0-9]/.test(newVal)) score += 20;
+const pct = Math.min(100, Math.max(15, score));
+bar.style.width = `${pct}%`;
+let label = "Weak";
+let colorCls = "h-full bg-red-500 transition-all duration-200";
+let txtCls = "text-[11px] text-red-300";
+if (pct >= 80) { label = "Fortress Strong"; colorCls = "h-full bg-emerald-400 transition-all duration-200"; txtCls = "text-[11px] text-emerald-300"; }
+else if (pct >= 55) { label = "Good / Strong"; colorCls = "h-full bg-cyan-400 transition-all duration-200"; txtCls = "text-[11px] text-cyan-300"; }
+else if (pct >= 35) { label = "Medium PIN"; colorCls = "h-full bg-amber-400 transition-all duration-200"; txtCls = "text-[11px] text-amber-300"; }
+bar.className = colorCls;
+const matchNote = confVal ? (newVal === confVal ? " • Passwords Match ✓" : " • Passwords do NOT match!") : "";
+txt.textContent = `Strength: ${label} (${newVal.length} chars)${matchNote}`;
+txt.className = confVal && newVal !== confVal ? "text-[11px] text-red-300 font-bold" : txtCls;
+}
+function generateSuggestedAdminPassword() {
+const m = selectedAdminModalPwMode || "pin6";
+const rnd = (n) => {
+const b = new Uint32Array(1);
+if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(b);
+else b[0] = Math.floor(Math.random() * 0xffffffff);
+return b[0] % n;
+};
+let gen = "";
+if (m === "pin6") {
+for (let i = 0; i < 6; i++) gen += String(rnd(10));
+if (sha256Hex(gen) === ADMIN_ACCESS_PASSWORD_HASH) gen = "749285";
+} else if (m === "alnum") {
+const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+for (let i = 0; i < 8; i++) gen += chars.charAt(rnd(chars.length));
+} else {
+const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#&!$%";
+for (let i = 0; i < 12; i++) gen += chars.charAt(rnd(chars.length));
+}
+const nInp = document.getElementById("adm-sec-new-pw");
+const cInp = document.getElementById("adm-sec-conf-pw");
+if (nInp) { nInp.value = gen; nInp.type = "text"; }
+if (cInp) { cInp.value = gen; cInp.type = "text"; }
+const nEye = document.getElementById("adm-sec-new-eye");
+const cEye = document.getElementById("adm-sec-conf-eye");
+if (nEye) nEye.className = "fa-regular fa-eye-slash";
+if (cEye) cEye.className = "fa-regular fa-eye-slash";
+updateAdminNewPwStrength();
+showToast("Strong password generated! Save it before updating.", "info");
+}
+function copyNewAdminPwField() {
+const val = String(document.getElementById("adm-sec-new-pw")?.value || "");
+if (!val) { showToast("Enter or generate a new password first.", "info"); return; }
+if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(val).catch(() => {});
+} else {
+const t = document.createElement("input");
+t.value = val; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+}
+showToast("New password copied to clipboard!", "success");
+}
+function persistUpdatedAdminSecurityCfg(nextCfg) {
+const normalized = normalizeAdminSecurityConfig({ ...nextCfg, updatedAt: Date.now() });
+appState.adminSecurityConfig = normalized;
+applyAdminSecurityConfigRuntime(normalized);
+syncAdminSecurityLockUi();
+saveStateToDB();
+if (appState.gdriveUrl) syncNowToCloud(true);
+return normalized;
+}
+function openAdminSecurityModal() {
+if (!isAdminUnlocked()) {
+showToast("Please unlock Admin Panel first.", "error");
+return;
+}
+const cfg = getAdminSecurityConfig();
+syncAdminPwModeButtonsUi(cfg.passwordMode);
+const badge = document.getElementById("adm-sec-status-badge");
+if (badge) {
+const isDefaultPin = constantTimeEqual(getExpectedAdminPasswordHash(), ADMIN_ACCESS_PASSWORD_HASH);
+badge.textContent = isDefaultPin
+? "Default Admin PIN Active • All Security Shields Ready"
+: "Custom Admin Password Active • SHA-256 Encrypted & Synced";
+}
+const curEl = document.getElementById("adm-sec-cur-pw");
+const newEl = document.getElementById("adm-sec-new-pw");
+const confEl = document.getElementById("adm-sec-conf-pw");
+if (curEl) curEl.value = "";
+if (newEl) newEl.value = "";
+if (confEl) confEl.value = "";
+updateAdminNewPwStrength();
+const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+setChk("adm-tog-strict-reauth", cfg.strictReauthOnRefresh);
+setChk("adm-tog-bruteforce", cfg.bruteForceLockEnabled);
+setVal("adm-sel-max-attempts", cfg.maxFailedAttempts);
+setVal("adm-sel-base-lock", cfg.baseLockMinutes);
+setChk("adm-tog-idle-lock", cfg.idleAutoLockEnabled);
+setVal("adm-sel-idle-mins", cfg.idleTimeoutMinutes);
+setChk("adm-tog-url-guard", cfg.urlTamperGuardEnabled);
+setChk("adm-tog-media-shield", cfg.mediaCopyShieldEnabled);
+setChk("adm-tog-lock-hint", cfg.showLockPolicySubtitle);
+const modal = document.getElementById("admin-security-settings-modal");
+if (modal) {
+modal.classList.remove("hidden");
+modal.classList.add("flex");
+}
+}
+function closeAdminSecurityModal() {
+const modal = document.getElementById("admin-security-settings-modal");
+if (modal) {
+modal.classList.add("hidden");
+modal.classList.remove("flex");
+}
+}
+function saveAdminCustomPassword() {
+if (!isAdminUnlocked()) return;
+const cur = String(document.getElementById("adm-sec-cur-pw")?.value || "").trim();
+const nw = String(document.getElementById("adm-sec-new-pw")?.value || "").trim();
+const cf = String(document.getElementById("adm-sec-conf-pw")?.value || "").trim();
+const expected = getExpectedAdminPasswordHash();
+if (!cur || !constantTimeEqual(sha256Hex(cur), expected)) {
+showToast("Current Admin password does not match!", "error");
+return;
+}
+const mode = selectedAdminModalPwMode || "pin6";
+if (mode === "pin6" && !/^\d{4,12}$/.test(nw)) {
+showToast("Numeric PIN mode requires 4 to 12 digits only (0-9).", "error");
+return;
+}
+if (mode === "alnum" && (nw.length < 6 || !(/[A-Za-z]/.test(nw) && /\d/.test(nw)))) {
+showToast("Letters + Digits mode requires at least 6 chars with both letters & digits.", "error");
+return;
+}
+if (mode === "strong" && nw.length < 8) {
+showToast("Strong Passphrase mode requires at least 8 characters.", "error");
+return;
+}
+if (nw !== cf) {
+showToast("New Password and Confirm Password do not match!", "error");
+return;
+}
+const newHash = sha256Hex(nw);
+const prevCfg = getAdminSecurityConfig();
+persistUpdatedAdminSecurityCfg({
+...prevCfg,
+passwordHash: newHash,
+passwordMode: mode,
+});
+volatileAdminUnlockedToken = newHash;
+volatileAdminLastActiveTs = Date.now();
+if (prevCfg.strictReauthOnRefresh === false) {
+try { sessionStorage.setItem("osca_admin_token", newHash); } catch (_) {}
+}
+const curEl = document.getElementById("adm-sec-cur-pw");
+const newEl = document.getElementById("adm-sec-new-pw");
+const confEl = document.getElementById("adm-sec-conf-pw");
+if (curEl) curEl.value = "";
+if (newEl) newEl.value = "";
+if (confEl) confEl.value = "";
+updateAdminNewPwStrength();
+const badge = document.getElementById("adm-sec-status-badge");
+if (badge) badge.textContent = "Custom Admin Password Active • SHA-256 Encrypted & Synced";
+showToast("Admin password updated & encrypted! Next login uses your new password.", "success");
+}
+function resetAdminPasswordToDefault() {
+if (!isAdminUnlocked()) return;
+const cur = String(document.getElementById("adm-sec-cur-pw")?.value || "").trim();
+if (!cur || !constantTimeEqual(sha256Hex(cur), getExpectedAdminPasswordHash())) {
+showToast("Enter current Admin password first to reset to Factory PIN.", "error");
+return;
+}
+const prevCfg = getAdminSecurityConfig();
+persistUpdatedAdminSecurityCfg({
+...prevCfg,
+passwordHash: ADMIN_ACCESS_PASSWORD_HASH,
+passwordMode: "pin6",
+});
+volatileAdminUnlockedToken = ADMIN_ACCESS_PASSWORD_HASH;
+volatileAdminLastActiveTs = Date.now();
+if (prevCfg.strictReauthOnRefresh === false) {
+try { sessionStorage.setItem("osca_admin_token", ADMIN_ACCESS_PASSWORD_HASH); } catch (_) {}
+}
+syncAdminPwModeButtonsUi("pin6");
+const curEl = document.getElementById("adm-sec-cur-pw");
+if (curEl) curEl.value = "";
+const badge = document.getElementById("adm-sec-status-badge");
+if (badge) badge.textContent = "Default Admin PIN Active • All Security Shields Ready";
+showToast("Admin password reset to Factory PIN cleanly.", "success");
+}
+function saveAdminSecuritySettings() {
+if (!isAdminUnlocked()) return;
+const prevCfg = getAdminSecurityConfig();
+const readChk = (id, defVal) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : defVal; };
+const readNum = (id, defVal) => { const el = document.getElementById(id); return el ? (Number(el.value) || defVal) : defVal; };
+const updated = persistUpdatedAdminSecurityCfg({
+...prevCfg,
+strictReauthOnRefresh: readChk("adm-tog-strict-reauth", true),
+bruteForceLockEnabled: readChk("adm-tog-bruteforce", true),
+maxFailedAttempts: readNum("adm-sel-max-attempts", 3) === 5 ? 5 : 3,
+baseLockMinutes: readNum("adm-sel-base-lock", 60) === 30 ? 30 : 60,
+idleAutoLockEnabled: readChk("adm-tog-idle-lock", true),
+idleTimeoutMinutes: [15, 30, 60].includes(readNum("adm-sel-idle-mins", 30)) ? readNum("adm-sel-idle-mins", 30) : 30,
+urlTamperGuardEnabled: readChk("adm-tog-url-guard", true),
+mediaCopyShieldEnabled: readChk("adm-tog-media-shield", true),
+showLockPolicySubtitle: readChk("adm-tog-lock-hint", true),
+});
+if (updated.bruteForceLockEnabled === false) {
+clearFailedPasswordAttempts("admin");
+}
+if (updated.strictReauthOnRefresh === false) {
+try {
+sessionStorage.setItem("osca_admin_unlocked", "true");
+sessionStorage.setItem("osca_admin_token", getExpectedAdminPasswordHash());
+sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
+} catch (_) {}
+} else {
+try {
+sessionStorage.removeItem("osca_admin_unlocked");
+sessionStorage.removeItem("osca_admin_token");
+sessionStorage.removeItem("osca_admin_last_active");
+} catch (_) {}
+}
+closeAdminSecurityModal();
+showToast("Admin security settings saved & applied across devices!", "success");
+}
 /*************************************************************************
  * 1. CONSTANTS, PROMO DATA & LIVE SYSTEM DATE ENGINE
  *************************************************************************/
@@ -1076,7 +1492,8 @@ function isLoadedAssetValue(val) { return Boolean(val && typeof val === "string"
 }
 let liveTodayStr = getLiveTodayString();
 let liveTodayParts = liveTodayStr.split("-").map(Number);
-let appState = { selectedYear: liveTodayParts[0], selectedMonth: liveTodayParts[1] - 1, selectedDate: liveTodayStr, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [], gdriveUrl: resolveInitialGDriveUrl(), };
+let appState = { selectedYear: liveTodayParts[0], selectedMonth: liveTodayParts[1] - 1, selectedDate: liveTodayStr, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [], gdriveUrl: resolveInitialGDriveUrl(), adminSecurityConfig: null, };
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(null);
 let libraryFilterMode = "date"; // "date" | "all"
 let libraryFilterDate = liveTodayStr;
 let libraryTypeFilter = "all"; // "all" | "posters" | "pngs"
@@ -1593,6 +2010,13 @@ function restoreStateMetaBackup() { try { const rawMeta = localStorage.getItem("
 if (!rawMeta) return;
 const meta = JSON.parse(rawMeta);
 if (!meta) return;
+if (meta.adminSecurityConfig && typeof meta.adminSecurityConfig === "object") {
+const rCfg = normalizeAdminSecurityConfig(meta.adminSecurityConfig);
+const lCfg = getAdminSecurityConfig();
+if (rCfg.updatedAt >= lCfg.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(rCfg);
+}
+}
 const delSet = new Set(Array.isArray(meta.deletedAssetIds) ? meta.deletedAssetIds : [],);
 const canRecoverFromDrive = Boolean(appState.gdriveUrl || resolveInitialGDriveUrl(),);
 const fallbackMap = readLeaderPngLocalFallback();
@@ -1795,6 +2219,13 @@ return normalizeLeaderDateMaps(copy);
 });
 if (Array.isArray(stateReq.result.deletedAssetIds)) { appState.deletedAssetIds = stateReq.result.deletedAssetIds.slice(-1500);
 }
+if (stateReq.result.adminSecurityConfig && typeof stateReq.result.adminSecurityConfig === "object") {
+const dbCfg = normalizeAdminSecurityConfig(stateReq.result.adminSecurityConfig);
+const curCfg = getAdminSecurityConfig();
+if (dbCfg.updatedAt >= curCfg.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(dbCfg);
+}
+}
 const hadLegacyPurged = Boolean(
 (Array.isArray(stateReq.result.purgedLeaderIds) && stateReq.result.purgedLeaderIds.length > 0) ||
 (Array.isArray(stateReq.result.deletedLeaderIds) && stateReq.result.deletedLeaderIds.length > 0) ||
@@ -1910,7 +2341,7 @@ return copy;
 const isClientCtx = Boolean(activeClientLeaderId) && !isAdminUnlocked();
 const compactSnapshot = { postersByDate: compactPosters, leaders: isClientCtx ? compactLeaders .filter((l) => l && (l.id === activeClientLeaderId || String(l.number) === String(activeClientLeaderId)),)
 .map((l) => ({ ...l, phone: "", portalPassword: "", customShareLink: "", }))
-: compactLeaders, deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500), deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-1000), purgedLeaderIds: (appState.purgedLeaderIds || []).slice(-1000), updatedAt: Date.now(), };
+: compactLeaders, deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500), deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-1000), purgedLeaderIds: (appState.purgedLeaderIds || []).slice(-1000), adminSecurityConfig: isClientCtx ? undefined : getAdminSecurityConfig(), updatedAt: Date.now(), };
 // Never store plaintext passwords, personal phones/addresses, or link secrets in unencrypted localStorage backups
 const redactedMetaBackup = { ...compactSnapshot, leaders: (compactSnapshot.leaders || []).map((l) => l ? { ...l, phone: "", address: "", portalPassword: "", shareSecret: "", shareSalt: "", }
 : l,), };
@@ -7928,7 +8359,7 @@ if (mergeLeaderDateMapsForSync(localL, remoteL, deletedSet)) { needsBackgroundPu
 }
 appState.deletedLeaderIds = [];
 appState.purgedLeaderIds = [];
-const uploadStatePayloadAndAssets = async (useChunk, curPosters, curLeaders, curAssets) => { const payload = { postersByDate: curPosters, leaders: curLeaders, deletedAssetIds: appState.deletedAssetIds, deletedLeaderIds: appState.deletedLeaderIds, purgedLeaderIds: appState.purgedLeaderIds, savedAt: Date.now(), };
+const uploadStatePayloadAndAssets = async (useChunk, curPosters, curLeaders, curAssets) => { const payload = { postersByDate: curPosters, leaders: curLeaders, deletedAssetIds: appState.deletedAssetIds, deletedLeaderIds: appState.deletedLeaderIds, purgedLeaderIds: appState.purgedLeaderIds, adminSecurityConfig: getAdminSecurityConfig(), savedAt: Date.now(), };
 	if (useChunk && curAssets.length > 0) { const CHUNK_THRESHOLD = 750000;
 	const isChunkedItem = (a) => isBlobRefValue(a.dataUrl) || (a.dataUrl || "").length > CHUNK_THRESHOLD;
 	const chunkedAssets = curAssets.filter(isChunkedItem);
@@ -8129,6 +8560,14 @@ if (!data || data.error) { loadedDatePages.delete(pageKey);
 return false;
 }
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+if (data.adminSecurityConfig && typeof data.adminSecurityConfig === "object") {
+const remoteSec = normalizeAdminSecurityConfig(data.adminSecurityConfig);
+const localSec = getAdminSecurityConfig();
+if (remoteSec.updatedAt > localSec.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remoteSec);
+syncAdminSecurityLockUi();
+}
+}
 const delSet = new Set(appState.deletedAssetIds || []);
 const existing = appState.postersByDate[dateStr] || [];
 const byId = new Map(existing.filter((x) => x && x.id).map((x) => [x.id, x]));
@@ -8366,6 +8805,14 @@ if (!isBg && !activeClientVerified) enterInvalidLeaderLinkView();
 return false;
 }
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+if (data.adminSecurityConfig && typeof data.adminSecurityConfig === "object") {
+const remoteSec = normalizeAdminSecurityConfig(data.adminSecurityConfig);
+const localSec = getAdminSecurityConfig();
+if (remoteSec.updatedAt > localSec.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remoteSec);
+syncAdminSecurityLockUi();
+}
+}
 if (data.leaderInvalidToken) {
 await wipeAllClientDeviceCacheStorage();
 enterInvalidLeaderLinkView();
@@ -8615,6 +9062,14 @@ if (!data || (!data.postersByDate && !data.leaders && !data.deletedLeaderIds && 
 )
 return false;
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
+if (data.adminSecurityConfig && typeof data.adminSecurityConfig === "object") {
+const remoteSec = normalizeAdminSecurityConfig(data.adminSecurityConfig);
+const localSec = getAdminSecurityConfig();
+if (remoteSec.updatedAt > localSec.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remoteSec);
+syncAdminSecurityLockUi();
+}
+}
 if (data.availableDates && typeof data.availableDates === "object") { availableDateCounts = { ...data.availableDates };
 }
 let changed = false;
@@ -12126,7 +12581,9 @@ document.addEventListener("keydown", (e) => { if (!studioState) return;
 	deleteSelectedStudioLayer();
 	}
 });
-window.addEventListener("DOMContentLoaded", async () => { if ("serviceWorker" in navigator && window.location.protocol !== "file:") { navigator.serviceWorker.register("./sw.js").catch(() => {});
+window.addEventListener("DOMContentLoaded", async () => { window.__oscaStartupDone = false;
+try {
+if ("serviceWorker" in navigator && window.location.protocol !== "file:") { navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 syncDownloadQualityControlsUI();
 syncClientPwaInstallUi();
@@ -12138,6 +12595,7 @@ const shareParam = params.get("share");
 const sharedLeaderParam = params.get("l") || params.get("leader");
 const viewModeParam = params.get("view");
 const routeGuardCheck = (!shareParam && !sharedLeaderParam) ? validateAdminRouteSecurity() : { blocked: false };
+if (!shareParam && !sharedLeaderParam) { syncAdminSecurityLockUi(); }
 const urlGShort = !routeGuardCheck.blocked ? params.get("g") : null;
 const urlGdrive = !routeGuardCheck.blocked
   ? (params.get("gdrive") || (urlGShort ? `https://script.google.com/macros/s/${urlGShort.trim()}/exec` : null))
@@ -12146,8 +12604,22 @@ if (urlGdrive) { appState.gdriveUrl = urlGdrive.trim();
 localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
 }
 await loadStateFromDB();
+applyAdminSecurityConfigRuntime();
 ensureLeaderSlots();
 updateGDriveStatus();
+if (!shareParam && !sharedLeaderParam && appState.gdriveUrl && !isAdminUnlocked()) {
+try {
+const metaCfgRes = await fetchJsonWithTimeout(`${appState.gdriveUrl}?action=getState&metaOnly=1&t=${Date.now()}`, { cache: "no-store" }, 6000);
+if (metaCfgRes && metaCfgRes.adminSecurityConfig && typeof metaCfgRes.adminSecurityConfig === "object") {
+const remSec = normalizeAdminSecurityConfig(metaCfgRes.adminSecurityConfig);
+const locSec = getAdminSecurityConfig();
+if (remSec.updatedAt > locSec.updatedAt) {
+appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remSec);
+syncAdminSecurityLockUi();
+}
+}
+} catch (_) {}
+}
 if (urlGdrive) { const cleanUrl = new URL(window.location.href);
 cleanUrl.searchParams.delete("gdrive");
 cleanUrl.searchParams.delete("g");
@@ -12230,6 +12702,7 @@ startBackgroundCloudPolling();
 if (appState.gdriveUrl) { loadFromGoogleDrive(false);
 }
 }
+} finally { window.__oscaStartupDone = true; }
 });
 function triggerVisibilityRefresh() { flushPendingStateSave();
 refreshLiveDateIfChanged();

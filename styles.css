@@ -707,15 +707,15 @@ html.is-pwa-installed .hide-when-installed {
 }
 
 /* Unauthorized Browser Image Copy/Download/Share Shield (Admin + Leader Panels) */
-#admin-view .photo-grid-card img,
-#admin-view .leader-card img,
-#client-view img.live-today-poster-img,
-#client-view .photo-grid-card img,
-#client-frames-container img,
-#shared-photos-grid img,
-#photo-lightbox-img,
-img.studio-brand-logo,
-.osca-protected-media {
+html:not(.osca-media-shield-off) #admin-view .photo-grid-card img,
+html:not(.osca-media-shield-off) #admin-view .leader-card img,
+html:not(.osca-media-shield-off) #client-view img.live-today-poster-img,
+html:not(.osca-media-shield-off) #client-view .photo-grid-card img,
+html:not(.osca-media-shield-off) #client-frames-container img,
+html:not(.osca-media-shield-off) #shared-photos-grid img,
+html:not(.osca-media-shield-off) #photo-lightbox-img,
+html:not(.osca-media-shield-off) img.studio-brand-logo,
+html:not(.osca-media-shield-off) .osca-protected-media {
   -webkit-touch-callout: none !important;
   -webkit-user-select: none !important;
   user-select: none !important;
@@ -723,17 +723,21 @@ img.studio-brand-logo,
   pointer-events: none !important;
 }
 
-#admin-view .photo-grid-card,
-#admin-view .leader-card,
-#client-view .osca-frame-card,
-#client-view .osca-poster-tile,
-#client-view .photo-grid-card,
-#shared-photos-grid .photo-grid-card,
-#studio-editor-canvas {
+html:not(.osca-media-shield-off) #admin-view .photo-grid-card,
+html:not(.osca-media-shield-off) #admin-view .leader-card,
+html:not(.osca-media-shield-off) #client-view .osca-frame-card,
+html:not(.osca-media-shield-off) #client-view .osca-poster-tile,
+html:not(.osca-media-shield-off) #client-view .photo-grid-card,
+html:not(.osca-media-shield-off) #shared-photos-grid .photo-grid-card,
+html:not(.osca-media-shield-off) #studio-editor-canvas {
   -webkit-touch-callout: none !important;
   -webkit-user-select: none !important;
   user-select: none !important;
   -webkit-user-drag: none !important;
+}
+
+html.osca-media-shield-off .osca-media-shield {
+  pointer-events: none !important;
 }
 
 .osca-media-shield {

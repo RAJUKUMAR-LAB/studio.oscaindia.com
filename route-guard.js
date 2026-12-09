@@ -1,24 +1,37 @@
 (function () {
   var docEl = document.documentElement;
-  function wipeOscaSessionUnlocks() {
+  var secCfg = {};
+  try {
+    secCfg = JSON.parse(localStorage.getItem("osca_admin_sec_cfg_v1") || "{}") || {};
+  } catch (_) { secCfg = {}; }
+  if (secCfg.mediaCopyShieldEnabled === false) {
+    docEl.classList.add("osca-media-shield-off");
+  } else {
+    docEl.classList.remove("osca-media-shield-off");
+  }
+  function wipeOscaSessionUnlocks(forceWipeAdmin) {
     try {
-      sessionStorage.removeItem("osca_admin_unlocked");
-      sessionStorage.removeItem("osca_admin_token");
-      sessionStorage.removeItem("osca_admin_last_active");
+      if (forceWipeAdmin !== false) {
+        sessionStorage.removeItem("osca_admin_unlocked");
+        sessionStorage.removeItem("osca_admin_token");
+        sessionStorage.removeItem("osca_admin_last_active");
+      }
       for (var si = sessionStorage.length - 1; si >= 0; si--) {
         var sk = sessionStorage.key(si);
         if (sk && sk.indexOf("osca_client_auth_") === 0) sessionStorage.removeItem(sk);
       }
     } catch (_) {}
   }
-  wipeOscaSessionUnlocks();
+  wipeOscaSessionUnlocks(secCfg.strictReauthOnRefresh !== false);
   window.addEventListener("pageshow", function (ev) {
     var nav = (typeof performance !== "undefined" && performance.getEntriesByType) ? performance.getEntriesByType("navigation")[0] : null;
     if ((ev && ev.persisted) || (nav && nav.type === "back_forward")) {
-      wipeOscaSessionUnlocks();
+      var curCfg = {};
+      try { curCfg = JSON.parse(localStorage.getItem("osca_admin_sec_cfg_v1") || "{}") || {}; } catch (_) {}
+      wipeOscaSessionUnlocks(curCfg.strictReauthOnRefresh !== false);
       var pNow = new URLSearchParams(window.location.search);
       if (!pNow.get("share") && !pNow.get("l") && !pNow.get("leader")) {
-        docEl.classList.add("admin-locked");
+        if (curCfg.strictReauthOnRefresh !== false) docEl.classList.add("admin-locked");
       }
     }
   });
@@ -72,8 +85,9 @@
       } catch (_) {}
     }
   }
+  if (secCfg.urlTamperGuardEnabled === false) tampered = false;
   if (tampered || activeLockUntil > Date.now()) {
-    wipeOscaSessionUnlocks();
+    wipeOscaSessionUnlocks(secCfg.strictReauthOnRefresh !== false);
   }
   if (tampered) docEl.classList.add("admin-route-blocked");
 })();
