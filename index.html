@@ -18,7 +18,7 @@
     <title>OSCA INDIA — Political Social Media Manager &amp; Studio</title>
 
     <!-- PWA App Manifest & Direct Official OSCA INDIA Icons -->
-    <link rel="manifest" href="manifest.webmanifest?v=3.30" />
+    <link rel="manifest" href="manifest.webmanifest?v=3.31" />
     <link
       rel="icon"
       type="image/png"
@@ -42,10 +42,10 @@
     />
 
     <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-    <script src="route-guard.js?v=3.30" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.31" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.30" />
+    <link rel="stylesheet" href="styles.css?v=3.31" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
@@ -2160,8 +2160,7 @@ function doGet(e) {
   } catch (err) {
     return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [] });
   }
-}</textarea
-            >
+}</textarea>
           </div>
         </div>
       </div>
@@ -3417,7 +3416,7 @@ function doGet(e) {
         >
           <div
             id="date-uploader-bar"
-            class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 min-w-0"
+            class="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 min-w-0"
           >
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
@@ -3468,16 +3467,16 @@ function doGet(e) {
             </div>
 
             <div
-              class="flex flex-wrap xl:flex-nowrap items-center gap-2 w-full xl:w-auto xl:justify-end min-w-0"
+              class="flex flex-wrap items-center gap-2 w-full 2xl:w-auto 2xl:justify-end min-w-0"
             >
               <div
-                class="flex items-center gap-1.5 w-full basis-full xl:basis-auto xl:w-auto min-w-0"
+                class="flex items-center gap-1.5 w-full basis-full md:basis-auto md:flex-1 2xl:w-auto min-w-0"
               >
                 <input
                   id="date-gdrive-link-input"
                   type="url"
                   placeholder="Paste Google Drive poster link..."
-                  class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 min-w-0 flex-1 xl:w-52 focus:ring-2 focus:ring-cyan-400 outline-none"
+                  class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 min-w-0 flex-1 2xl:w-56 focus:ring-2 focus:ring-cyan-400 outline-none"
                 />
                 <button
                   type="button"
@@ -3489,16 +3488,16 @@ function doGet(e) {
               </div>
 
               <div
-                class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full basis-full sm:w-auto xl:basis-auto min-w-0"
+                class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full basis-full sm:w-auto md:basis-auto shrink-0"
               >
                 <label
                   id="upload-date-posters-btn"
-                  class="cursor-pointer inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 whitespace-nowrap transition min-w-0"
+                  class="cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 whitespace-nowrap shrink-0 transition"
                 >
                   <i
                     class="fa-solid fa-cloud-arrow-up text-sm sm:text-base shrink-0"
                   ></i>
-                  <span class="truncate">Upload 4:5 Poster(s)</span>
+                  <span>Upload 4:5 Poster(s)</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -3513,10 +3512,10 @@ function doGet(e) {
                   type="button"
                   onclick="openNewPosterStudio()"
                   title="Design a new 4:5 Poster or edit photo inside Admin Studio"
-                  class="admin-edit-btn app-tap inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-[11px] sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 whitespace-nowrap transition min-w-0"
+                  class="admin-edit-btn app-tap inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-[11px] sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 whitespace-nowrap shrink-0 transition"
                 >
                   <i class="fa-solid fa-wand-magic-sparkles shrink-0"></i>
-                  <span class="truncate">Create Poster</span>
+                  <span>Create Poster</span>
                 </button>
               </div>
             </div>
@@ -8306,6 +8305,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.30" charset="UTF-8"></script>
+    <script src="app.js?v=3.31" charset="UTF-8"></script>
   </body>
 </html>

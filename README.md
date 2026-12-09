@@ -7,9 +7,9 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
 ## Key Features
 
 - **High-Security Password Gates & Client Route Guard**:
-  - Admin Panel is protected by SHA-256 hash verification (`ADMIN_ACCESS_PASSWORD_HASH` / `ADMIN_ACCESS_PASSWORD_CUSTOM` in `app.js`), session-token validation, 30-minute inactivity auto-lock, DOM wiping on lock, and a 5-attempt brute-force cooldown shield.
-  - Each Leader's **Personal Details Form** supports a per-leader **Portal Password** (with auto 6-digit PIN generator) that strictly locks `#client-active-content` behind `#client-lock-screen` (posters, PNG frames, and bills are not rendered into the DOM until unlocked) and generates named leader URLs (`?leader=<leader-slug>&id=<num>`).
-  - Pre-render `route-guard.js` hides admin panels immediately on `?leader=` URLs.
+  - Admin Panel is protected by volatile RAM-only unlock sessions (re-authenticates on every reload/re-open/Back), configurable password types (Numeric PIN, Alphanumeric, Strong Passphrase) + ON/OFF Security Settings (`#admin-security-settings-modal`), brute-force lockout with `3×` exponential escalation, inactivity auto-lock, URL tamper blocking (`?a=` token), and browser media copy/long-press shields.
+  - Each Leader's **Personal Details Form** supports an optional per-leader **Portal Password** (unlimited retries on leader portal) and generates ultra-short 15-character encrypted `v4` links (`?l=4...`), keeping `#client-active-content` hidden behind `#client-lock-screen` until unlocked.
+  - Pre-render `route-guard.js` hides admin panels immediately on `?l=` / `?leader=` / `?share=` URLs.
 - **12-Month Calendar & Daily 4:5 Poster Engine**: Organize and upload multiple `1080x1350` posters per date (`YYYY-MM-DD`) or attach Google Drive image links. Only the live current date (`liveTodayStr`) unlocks on shared client links.
 - **Numbered Leaders Directory (`#1`–`#500`)**:
   - Fast chunked rendering with CSS `content-visibility: auto`, quick range jump pills (`#1`, `#100`–`#500`), dedicated `?view=leaders` directory view, and a sticky bottom search bar (name, phone, or `#slot`).
@@ -37,9 +37,10 @@ All production files reside in the project root directory:
 | `styles.css`                  | Route-guard visibility rules, `content-visibility: auto`, `.glass-clean`/`.glass-card` dark glass styling, `.aspect-4-5`, safe-area mobile utilities, and `overflow-x: clip` scroll preservation                                |
 | `route-guard.js`              | Pre-render query guard switching `is-client-link` / `is-share-link` on `?leader=` and `?share=` URLs to prevent admin UI flashes                                                                                                |
 | `tailwind-config.js`          | Tailwind CSS CDN theme extension matching `oscaindia.com`                                                                                                                                                                       |
-| `manifest.webmanifest`        | PWA manifest configuring `standalone` display, theme colors, shortcuts, and official icons                                                                                                                                      |
+| `manifest.webmanifest`        | PWA manifest configuring `standalone` display, theme colors, shortcuts, and OSCA INDIA app icons                                                                                                                                      |
 | `sw.js`                       | Service Worker for offline app-shell caching while bypassing Google Apps Script (`script.google.com`) and verification files                                                                                                    |
 | `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file                                                                                                                                                                     |
+| `CNAME`                       | GitHub Pages custom domain binding (`studio.oscaindia.com`)                                                                                                                                                                     |
 | `README.md`                   | Project documentation and setup guide                                                                                                                                                                                           |
 
 ---
@@ -71,8 +72,9 @@ Then open `http://127.0.0.1:8123/` in your browser.
 
 ---
 
-## Deploying to Production & Verification
+## Deploying to GitHub Pages (`studio.oscaindia.com`)
 
-1. Upload all files from the project root directory to your static web host (e.g., `https://studio.oscaindia.com/`). Ensure HTTPS is enabled so mobile and desktop browsers support PWA installation.
-2. Keep `googlef5157d5a05adca06.html` at the site root (`https://studio.oscaindia.com/googlef5157d5a05adca06.html`) to retain Google Search Console verification.
-3. Set `ADMIN_ACCESS_PASSWORD_CUSTOM` and `DEFAULT_GDRIVE_URL` inside `app.js` prior to public deployment if customizing the Admin password or pre-linking a Drive Web App endpoint.
+1. Upload all 10 root files (`index.html`, `app.js`, `styles.css`, `route-guard.js`, `tailwind-config.js`, `manifest.webmanifest`, `sw.js`, `googlef5157d5a05adca06.html`, `CNAME`, `README.md`) to the `main` branch root of your GitHub repository.
+2. **Recommended (Zero Actions Setup)**: Go to repository **Settings -> Pages -> Build and deployment -> Source**, select **`Deploy from a branch`**, choose Branch **`main`** and folder **`/ (root)`**, then click **Save**. GitHub reads `CNAME` (`studio.oscaindia.com`) automatically.
+3. **If using GitHub Actions instead**: Split `.github/workflows/static.yml` into separate `build` (`actions/upload-pages-artifact@v4` with `path: '.'`) and `deploy` (`needs: build`, `actions/deploy-pages@v5`) jobs so `deploy-pages` finds the `github-pages` artifact cleanly.
+4. Keep `googlef5157d5a05adca06.html` at the site root (`https://studio.oscaindia.com/googlef5157d5a05adca06.html`) to retain Google Search Console verification, and ensure **Enforce HTTPS** is checked for PWA support.
