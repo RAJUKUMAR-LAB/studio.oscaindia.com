@@ -772,6 +772,7 @@ sessionStorage.removeItem("osca_admin_last_active");
 } catch (_) {}
 clearVolatileClientAuth();
 isPreviewingFromAdmin = false;
+adminPreviewDate = "";
 if (typeof closeStudioEditor === "function") closeStudioEditor(true);
 if (typeof closePhotoLightbox === "function") closePhotoLightbox();
 if (typeof scrubLockedClientDomContainers === "function") scrubLockedClientDomContainers();
@@ -1085,6 +1086,7 @@ let slideInterval = null;
 let autoSlideEnabled = true;
 let dbInstance = null;
 let isPreviewingFromAdmin = false;
+let adminPreviewDate = "";
 let activeClientLeaderId = null;
 let activeClientLinkToken = "";
 let activeClientVerified = false;
@@ -2606,9 +2608,20 @@ leader.name = String(rawValue ?? "");
 leader.nameDate = "";
 leader.namesByDate = {};
 }
-function getContextTargetDate() { if (activeClientLeaderId || isLeaderDirectoryReadOnly || !isAdminUnlocked()) { return liveTodayStr;
+function getActiveClientViewDate() {
+  if (isPreviewingFromAdmin && isAdminUnlocked()) {
+    return normalizeDateKey(adminPreviewDate || appState.selectedDate) || liveTodayStr;
+  }
+  return liveTodayStr;
 }
-return normalizeDateKey(appState.selectedDate) || liveTodayStr;
+function getContextTargetDate() {
+  if (isPreviewingFromAdmin && isAdminUnlocked()) {
+    return getActiveClientViewDate();
+  }
+  if (activeClientLeaderId || isLeaderDirectoryReadOnly || !isAdminUnlocked()) {
+    return liveTodayStr;
+  }
+  return normalizeDateKey(appState.selectedDate) || liveTodayStr;
 }
 function createDefaultLeaderWatermark() {
   return {
@@ -3151,6 +3164,118 @@ updateAllLiveSlides();
 }
 if (appState.gdriveUrl) { loadDateStateFromDrive(appState.selectedDate, 0, DATE_GALLERY_PAGE_SIZE);
 }
+}
+function addDaysToDateKey(dateKey, deltaDays = 0) {
+  const clean = normalizeDateKey(dateKey) || liveTodayStr;
+  const parts = clean.split("-").map(Number);
+  const dt = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, (parts[2] || 1) + Number(deltaDays || 0)));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function shiftSelectedAdminDate(deltaDays = 0) {
+  const nextDate = addDaysToDateKey(appState.selectedDate || liveTodayStr, deltaDays);
+  const pts = nextDate.split("-").map(Number);
+  appState.selectedYear = pts[0];
+  appState.selectedMonth = (pts[1] || 1) - 1;
+  selectDate(nextDate);
+}
+function openAdminDatePreview(leaderId = null, targetDate = null) {
+  if (!isAdminUnlocked()) {
+    showToast("Admin must be unlocked to preview any date.", "error");
+    return;
+  }
+  const chosenDate = normalizeDateKey(targetDate || appState.selectedDate) || liveTodayStr;
+  let targetLeader = leaderId
+    ? appState.leaders.find((l) => l && !l.isDeleted && l.id === String(leaderId))
+    : null;
+  if (!targetLeader && activeClientLeaderId) {
+    targetLeader = appState.leaders.find((l) => l && !l.isDeleted && l.id === String(activeClientLeaderId)) || null;
+  }
+  if (!targetLeader) {
+    targetLeader =
+      appState.leaders.find((l) => l && !l.isDeleted && !/^Leader\s*#?\d*$/i.test(String(getLeaderNameForDateStrict(l, chosenDate) || l.name || ""))) ||
+      appState.leaders.find((l) => l && !l.isDeleted) ||
+      null;
+  }
+  if (!targetLeader) {
+    showToast("No active leader slot available to preview.", "error");
+    return;
+  }
+  adminPreviewDate = chosenDate;
+  isPreviewingFromAdmin = true;
+  slideIndex = 0;
+  const encTok = encryptLeaderLinkToken(targetLeader);
+  activeClientLinkToken = encTok || "";
+  activeClientVerified = true;
+  enterClientSharedView(encTok || targetLeader.id, { internalLeaderId: targetLeader.id });
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(chosenDate, 0, DATE_GALLERY_PAGE_SIZE).then((hasNew) => {
+      if (hasNew && isPreviewingFromAdmin && isAdminUnlocked() && getActiveClientViewDate() === chosenDate) {
+        enterClientSharedView(targetLeader.id, { internalLeaderId: targetLeader.id, preserveScroll: true });
+      }
+    }).catch(() => {});
+  }
+}
+function syncAdminDatePreviewToolbarUi(leader, viewDate) {
+  const bar = document.getElementById("admin-date-preview-bar");
+  if (!bar) return;
+  const showBar = Boolean(isPreviewingFromAdmin && isAdminUnlocked());
+  bar.classList.toggle("hidden", !showBar);
+  if (!showBar) return;
+  const picker = document.getElementById("admin-preview-date-picker");
+  if (picker && picker.value !== viewDate) picker.value = viewDate;
+  const statusEl = document.getElementById("admin-preview-date-status");
+  if (statusEl) {
+    statusEl.textContent =
+      viewDate === liveTodayStr
+        ? `Showing Today (${formatDisplayDate(viewDate)}) Posters & PNGs`
+        : `Showing ${formatDisplayDate(viewDate)} Posters & PNGs (Admin Only)`;
+  }
+  const selEl = document.getElementById("admin-preview-leader-select");
+  if (selEl) {
+    const activeLeaders = (appState.leaders || []).filter((l) => l && !l.isDeleted).slice(0, 100);
+    if (leader && !activeLeaders.some((l) => l.id === leader.id)) {
+      activeLeaders.unshift(leader);
+    }
+    selEl.innerHTML = activeLeaders
+      .map((l) => {
+        const nm = getLeaderDisplayNameForDate(l, viewDate);
+        return `<option value="${escapeHtml(l.id)}">#${l.number} ${escapeHtml(nm)}</option>`;
+      })
+      .join("");
+    if (leader) selEl.value = leader.id;
+  }
+}
+function shiftAdminPreviewDate(deltaDays = 0) {
+  if (!isPreviewingFromAdmin || !isAdminUnlocked()) return;
+  const nextDate = addDaysToDateKey(getActiveClientViewDate(), deltaDays);
+  jumpAdminPreviewDate(nextDate);
+}
+function jumpAdminPreviewDate(rawDate = "") {
+  if (!isPreviewingFromAdmin || !isAdminUnlocked()) return;
+  const targetDate = normalizeDateKey(rawDate) || liveTodayStr;
+  adminPreviewDate = targetDate;
+  const pts = targetDate.split("-").map(Number);
+  appState.selectedYear = pts[0];
+  appState.selectedMonth = (pts[1] || 1) - 1;
+  appState.selectedDate = targetDate;
+  slideIndex = 0;
+  const targetId = activeClientLeaderId || (appState.leaders[0] && appState.leaders[0].id);
+  if (!targetId) return;
+  enterClientSharedView(targetId, { internalLeaderId: targetId, preserveScroll: true });
+  if (appState.gdriveUrl) {
+    loadDateStateFromDrive(targetDate, 0, DATE_GALLERY_PAGE_SIZE).then((hasNew) => {
+      if (hasNew && isPreviewingFromAdmin && isAdminUnlocked() && getActiveClientViewDate() === targetDate) {
+        enterClientSharedView(targetId, { internalLeaderId: targetId, preserveScroll: true });
+      }
+    }).catch(() => {});
+  }
+}
+function switchAdminPreviewLeader(leaderId) {
+  if (!isPreviewingFromAdmin || !isAdminUnlocked() || !leaderId) return;
+  openAdminDatePreview(leaderId, getActiveClientViewDate());
 }
 function selectDate(dateStr) { appState.selectedDate = dateStr;
 libraryFilterDate = dateStr;
@@ -3726,6 +3851,11 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
           <button type="button" onclick="copyLeaderCardLinkFast('${leader.id}')" title="Fast Copy Encrypted Link"
             class="app-tap px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-xs font-bold transition">
             <i class="fa-regular fa-copy"></i>
+          </button>
+          <button type="button" onclick="openAdminDatePreview('${leader.id}')" title="Preview Selected Date for Leader #${leader.number}"
+            class="app-tap flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+            <i class="fa-solid fa-eye text-cyan-300"></i>
+            <span class="hidden sm:inline">Preview</span>
           </button>
           <button onclick="openShareModal('${leader.id}')"
             class="app-tap flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs font-extrabold transition">
@@ -4829,7 +4959,7 @@ async function renderOscaInvoiceCanvasFallbackBlob(
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 17px Helvetica, Arial, sans-serif";
   ctx.fillText(
-    "Premier Graphic Studio • oscaindia.com • IG: @political_social_media_advisor",
+    "Premier Graphic Studio • oscaindia.com • IG: @oscaindia",
     354,
     148,
   );
@@ -5050,7 +5180,7 @@ async function renderOscaInvoiceCanvasFallbackBlob(
   ctx.fillStyle = "#cbd5e1";
   ctx.font = "400 18px Helvetica, Arial, sans-serif";
   ctx.fillText(
-    "Thank you for choosing OSCA INDIA! Owner: Tanishq Sunil • Studio: Bhairo Kothi, Sitamarhi • IG: @political_social_media_advisor • WA: +91 6200177076",
+    "Thank you for choosing OSCA INDIA! Owner: Tanishq Sunil • Studio: Bhairo Kothi, Sitamarhi • IG: @oscaindia • WA: +91 6200177076",
     A4_W / 2,
     A4_H - 26,
   );
@@ -5161,7 +5291,7 @@ async function renderOscaInvoicePdfBlob(details) {
     doc.setFontSize(6.6);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      "Premier Graphic Studio • oscaindia.com • IG: @political_social_media_advisor",
+      "Premier Graphic Studio • oscaindia.com • IG: @oscaindia",
       60,
       25.5,
     );
@@ -5356,7 +5486,7 @@ async function renderOscaInvoicePdfBlob(details) {
     doc.setFontSize(7.5);
     doc.setTextColor(203, 213, 225);
     doc.text(
-      "Thank you for choosing OSCA INDIA! Owner: Tanishq Sunil • Studio: Bhairo Kothi, Sitamarhi • IG: @political_social_media_advisor • WA: +91 6200177076",
+      "Thank you for choosing OSCA INDIA! Owner: Tanishq Sunil • Studio: Bhairo Kothi, Sitamarhi • IG: @oscaindia • WA: +91 6200177076",
       105,
       293,
       { align: "center" },
@@ -6515,7 +6645,7 @@ billSectionBlock = [
     "",
     "\u{1F310} *OSCA INDIA — पॉलिटिकल सोशल मीडिया मैनेजर*",
     "\u2022 आधिकारिक वेबसाइट: https://oscaindia.com/",
-    "\u2022 इंस्टाग्राम: https://www.instagram.com/political_social_media_advisor",
+    "\u2022 इंस्टाग्राम: https://www.instagram.com/oscaindia?knvt=MWs3N2lrdGVzY3gwbw==",
     "\u2022 कॉल एवं व्हाट्सएप सहायता: +91 7321066208",
     "\u2022 कार्यालय: भैरो कोठी, सीतामढ़ी, बिहार 843302",
     "",
@@ -6657,12 +6787,8 @@ const fullMessage = buildLeaderShareMessage(leader, link, false, shouldCheckBill
 const msgEl = document.getElementById("share-message-input");
 if (msgEl) msgEl.value = fullMessage;
 updateShareWhatsAppHref(leader, link, fullMessage);
-document.getElementById("preview-client-btn").onclick = () => { const encTok = encryptLeaderLinkToken(leader);
-closeShareModal();
-isPreviewingFromAdmin = true;
-activeClientLinkToken = encTok || "";
-activeClientVerified = true;
-enterClientSharedView(encTok || leaderId, { internalLeaderId: leader.id });
+document.getElementById("preview-client-btn").onclick = () => { closeShareModal();
+openAdminDatePreview(leader.id);
 };
 const modal = document.getElementById("share-modal");
 modal.classList.remove("hidden");
@@ -6944,8 +7070,9 @@ const CLIENT_FRONT_POSTER_LIMIT = 10;
 let clientPosterShowAll = false;
 let clientVisiblePosterLimit = CLIENT_FRONT_POSTER_LIMIT;
 let lastClientLeaderRenderedId = null;
-async function selectClientTodayPoster(posterIdx, posterId = null) { const rawToday = getStrictPostersForDate(liveTodayStr, false);
-const posters = getStrictlyCurrentDatePosters(liveTodayStr);
+async function selectClientTodayPoster(posterIdx, posterId = null) { const viewDate = getActiveClientViewDate();
+const rawToday = getStrictPostersForDate(viewDate, false);
+const posters = getStrictlyCurrentDatePosters(viewDate);
 const targetPoster = (posterId ? rawToday.find((p) => p && p.id === posterId) : null) || rawToday[Number(posterIdx) || 0] || posters[Number(posterIdx) || 0];
 if (!targetPoster) return;
 const initialIdx = posters.findIndex((p) => p && p.id === targetPoster.id);
@@ -6959,7 +7086,7 @@ if (framesTargetEl) { framesTargetEl.scrollIntoView({ behavior: "smooth", block:
 }
 if ((!targetPoster.dataUrl || targetPoster.isAssetRef) && !String(targetPoster.id).startsWith("sample_") && appState.gdriveUrl) { showToast("फुल HD क्वालिटी पोस्टर लोड हो रहा है...", "info");
 await ensurePosterOriginalLoaded(targetPoster);
-const updatedPosters = getStrictlyCurrentDatePosters(liveTodayStr);
+const updatedPosters = getStrictlyCurrentDatePosters(viewDate);
 const resolvedIdx = Math.max(0, updatedPosters.findIndex((p) => p && p.id === targetPoster.id),);
 slideIndex = resolvedIdx;
 updateAllLiveSlides();
@@ -6967,7 +7094,7 @@ if (activeClientLeaderId) { enterClientSharedView(activeClientLeaderId, { preser
 }
 }
 }
-function toggleClientPostersViewMore() { const totalCount = getStrictPostersForDate(liveTodayStr, false).length;
+function toggleClientPostersViewMore() { const totalCount = getStrictPostersForDate(getActiveClientViewDate(), false).length;
 if (clientVisiblePosterLimit >= totalCount) { clientVisiblePosterLimit = CLIENT_FRONT_POSTER_LIMIT;
 clientPosterShowAll = false;
 } else { clientVisiblePosterLimit = Math.min(totalCount, clientVisiblePosterLimit + 12);
@@ -6981,6 +7108,7 @@ activeClientLeaderId = null;
 activeClientLinkToken = "";
 activeClientVerified = false;
 isPreviewingFromAdmin = false;
+adminPreviewDate = "";
 document.documentElement.classList.remove("admin-locked");
 document.getElementById("admin-lock-screen").classList.add("hidden");
 document.getElementById("admin-view").classList.add("hidden");
@@ -7077,7 +7205,9 @@ return;
 }
 if (lockScreen) lockScreen.classList.add("hidden");
 if (activeContent) activeContent.classList.remove("hidden");
+const viewDate = getActiveClientViewDate();
 syncClientPwaInstallUi();
+syncAdminDatePreviewToolbarUi(leader, viewDate);
 if (!isPreviewingFromAdmin) {
 setTimeout(() => {
 maybeShowLifetimeClientPwaPopup(activeClientLinkToken || "");
@@ -7087,12 +7217,16 @@ const lockPortalBtn = document.getElementById("client-lock-portal-btn");
 if (lockPortalBtn) { lockPortalBtn.classList.toggle("hidden", !getExpectedLeaderPasswordHash(leader),);
 }
 document.getElementById("mode-badge").innerHTML =
-`<i class="fa-solid fa-calendar-day text-[10px]"></i> दैनिक पोर्टल`;
+isPreviewingFromAdmin && isAdminUnlocked()
+? `<i class="fa-solid fa-eye text-[10px]"></i> Admin Preview (${formatDisplayDate(viewDate)})`
+: `<i class="fa-solid fa-calendar-day text-[10px]"></i> दैनिक पोर्टल`;
 const slotBadgeEl = document.getElementById("client-slot-badge");
 if (slotBadgeEl) slotBadgeEl.textContent = `#${leader.number}`;
 const securityPillEl = document.getElementById("client-security-pill");
 if (securityPillEl) { const hasPw = Boolean(getExpectedLeaderPasswordHash(leader));
-securityPillEl.innerHTML = hasPw
+securityPillEl.innerHTML = isPreviewingFromAdmin && isAdminUnlocked()
+? `<i class="fa-solid fa-calendar-days text-cyan-400 mr-1"></i> ${escapeHtml(formatDisplayDate(viewDate))} Preview`
+: hasPw
 ? `<i class="fa-solid fa-shield-halved text-emerald-400 mr-1"></i> सुरक्षित`
 : `<i class="fa-solid fa-calendar-check text-emerald-400 mr-1"></i> केवल आज के लिए`;
 }
@@ -7100,7 +7234,7 @@ const pkgPillEl = document.getElementById("client-leader-package-pill");
 if (pkgPillEl) { const pkgTitle = (leader.billMeta && leader.billMeta.service) || DEFAULT_BILL_PACKAGE;
 pkgPillEl.innerHTML = `<i class="fa-solid fa-crown text-amber-400"></i> <span>${escapeHtml(pkgTitle)}</span>`;
 }
-document.getElementById("client-leader-name").textContent = getLeaderDisplayNameForDate(leader, liveTodayStr);
+document.getElementById("client-leader-name").textContent = getLeaderDisplayNameForDate(leader, viewDate);
 const clientPhoneEl = document.getElementById("client-leader-phone");
 if (clientPhoneEl) { clientPhoneEl.textContent = "";
 clientPhoneEl.classList.add("hidden");
@@ -7113,18 +7247,18 @@ addrEl.classList.remove("hidden");
 } else { addrEl.classList.add("hidden");
 }
 }
-document.getElementById("client-today-date-box").textContent = formatDisplayDate(liveTodayStr);
-const allTodayPosters = getStrictPostersForDate(liveTodayStr, false);
+document.getElementById("client-today-date-box").textContent = formatDisplayDate(viewDate);
+const allTodayPosters = getStrictPostersForDate(viewDate, false);
 const hasRealTodayPosters = allTodayPosters.length > 0;
-const p1StrictClient = getLeaderPngForDateStrict(leader, "png1", liveTodayStr);
-const p2StrictClient = getLeaderPngForDateStrict(leader, "png2", liveTodayStr);
+const p1StrictClient = getLeaderPngForDateStrict(leader, "png1", viewDate);
+const p2StrictClient = getLeaderPngForDateStrict(leader, "png2", viewDate);
 const showPosterFramesArea = true;
 const clientQualityBar = document.getElementById("client-quality-bar");
 if (clientQualityBar) { clientQualityBar.classList.toggle("hidden", !showPosterFramesArea);
 }
 if (framesEl) { framesEl.classList.toggle("hidden", !showPosterFramesArea);
 }
-const todaysPosters = getStrictlyCurrentDatePosters(liveTodayStr);
+const todaysPosters = getStrictlyCurrentDatePosters(viewDate);
 if (!isPreviewingFromAdmin && activeClientLinkToken) {
 const photoPreviewHint = resolveClientPreviewPhotoSrc(leader, activeClientLinkToken, getDisplayPosterSrc(todaysPosters[0]));
 if (photoPreviewHint) saveClientPhotoHintForToken(activeClientLinkToken, photoPreviewHint);
@@ -7173,12 +7307,15 @@ const missingClientThumbs = [];
 document.getElementById("client-today-count-pill").textContent =
 visiblePosters.length < totalCount
 ? `${totalCount} में से ${visiblePosters.length} पोस्टर`
+: isPreviewingFromAdmin && isAdminUnlocked()
+? `${formatDisplayDate(viewDate)} के ${totalCount} पोस्टर`
 : `आज के ${totalCount} पोस्टर`;
 if (subTextEl) {
+const viewDateLabel = formatDisplayDate(viewDate);
 subTextEl.textContent =
 visiblePosters.length < totalCount
-? `आज (${formatDisplayDate(liveTodayStr)}) के ${visiblePosters.length} पोस्टर दिख रहे हैं। किसी भी पोस्टर पर क्लिक करें — वह ऊपर फ्रेम में दिखेगा और वहीं से डाउनलोड होगा।`
-: `केवल आज (${formatDisplayDate(liveTodayStr)}) के पोस्टर। किसी भी पोस्टर पर क्लिक करें — वह ऊपर फ्रेम में दिखेगा और वहीं से डाउनलोड होगा।`;
+? `${viewDateLabel} के ${visiblePosters.length} पोस्टर दिख रहे हैं। किसी भी पोस्टर पर क्लिक करें — वह ऊपर फ्रेम में दिखेगा और वहीं से डाउनलोड होगा।`
+: `${isPreviewingFromAdmin && isAdminUnlocked() ? `प्रीव्यू दिनांक (${viewDateLabel})` : `केवल आज (${viewDateLabel})`} के पोस्टर। किसी भी पोस्टर पर क्लिक करें — वह ऊपर फ्रेम में दिखेगा और वहीं से डाउनलोड होगा।`;
 }
 if (viewMoreWrap && viewMoreBtn) { if (hasMore) { const remaining = totalCount - visiblePosters.length;
 viewMoreWrap.classList.remove("hidden");
@@ -7197,7 +7334,7 @@ allGrid.innerHTML = visiblePosters
 if (!dispSrc && appState.gdriveUrl) missingClientThumbs.push(p);
 const isCurrent = p.id === activePosterId;
 return `
-<button type="button" onclick="selectClientTodayPoster(${pIdx}, '${escapeHtml(p.id)}')" title="ऊपर फ्रेम में पोस्टर #${pIdx + 1} देखें व डाउनलोड करें" class="photo-grid-card osca-poster-tile w-full text-left cursor-pointer rounded-xl border ${isCurrent ? "border-cyan-400 ring-2 ring-cyan-400/60 bg-slate-900 shadow-lg shadow-cyan-500/15" : "border-slate-800 bg-slate-900/75 hover:border-cyan-400/70"} p-2 flex flex-col gap-1.5 transition"><span class="w-full flex items-center justify-between text-[11px] font-bold text-slate-200"><span>#${pIdx + 1}${isCurrent ? " • फ्रेम में" : ""}</span><span class="text-cyan-300 text-[10px]">${formatDisplayDate(liveTodayStr)}</span></span><span class="relative block w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 transition"> ${
+<button type="button" onclick="selectClientTodayPoster(${pIdx}, '${escapeHtml(p.id)}')" title="ऊपर फ्रेम में पोस्टर #${pIdx + 1} देखें व डाउनलोड करें" class="photo-grid-card osca-poster-tile w-full text-left cursor-pointer rounded-xl border ${isCurrent ? "border-cyan-400 ring-2 ring-cyan-400/60 bg-slate-900 shadow-lg shadow-cyan-500/15" : "border-slate-800 bg-slate-900/75 hover:border-cyan-400/70"} p-2 flex flex-col gap-1.5 transition"><span class="w-full flex items-center justify-between text-[11px] font-bold text-slate-200"><span>#${pIdx + 1}${isCurrent ? " • फ्रेम में" : ""}</span><span class="text-cyan-300 text-[10px]">${formatDisplayDate(viewDate)}</span></span><span class="relative block w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 transition"> ${
 dispSrc
 ? `<img src="${dispSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="पोस्टर ${pIdx + 1}" class="w-full h-full object-cover" />`
 : `<span class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse">लोड हो रहा है...</span>`
@@ -7258,7 +7395,9 @@ if (searchInp) { searchInp.placeholder = isLeaderDirectoryReadOnly ? "Search Lea
 }
 syncDownloadQualityControlsUI();
 }
-function activateManagerView() { activeClientLeaderId = null;
+function activateManagerView() { isPreviewingFromAdmin = false;
+adminPreviewDate = "";
+activeClientLeaderId = null;
 activeClientLinkToken = "";
 activeClientVerified = false;
 document.documentElement.classList.remove("is-client-link", "client-ready");
@@ -7282,7 +7421,9 @@ document.getElementById("mode-badge").innerHTML =
 renderLeadersBatch(true, true);
 }
 function exitClientPreview() { isPreviewingFromAdmin = false;
+adminPreviewDate = "";
 activateManagerView();
+renderCalendar();
 }
 /*************************************************************************
  * 12. READ-ONLY LEADER VIEW DIRECTORY (?view=leaders)
