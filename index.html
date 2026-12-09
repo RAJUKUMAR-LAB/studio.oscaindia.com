@@ -43,10 +43,10 @@
     />
 
     <!-- Instant Route Guard: Prevents Admin Panel Flash on Leader Links -->
-    <script src="route-guard.js?v=3.26" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.28" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.26" />
+    <link rel="stylesheet" href="styles.css?v=3.28" />
 
     <!-- Preconnect / DNS Prefetch for faster page reload -->
     <link rel="preconnect" href="https://cdn.tailwindcss.com" />
@@ -92,19 +92,32 @@
         class="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-amber-500/10 blur-3xl"
       ></div>
       <div
-        class="relative z-10 max-w-sm w-full glass-card rounded-3xl border border-cyan-500/25 bg-slate-950/75 px-6 py-7 shadow-2xl flex flex-col items-center"
+        class="relative z-10 max-w-sm w-full glass-card rounded-3xl border border-cyan-500/30 bg-slate-950/85 px-5 py-6 shadow-2xl flex flex-col items-center"
       >
-        <div
-          class="mb-4 p-2 rounded-2xl bg-gradient-to-br from-cyan-500/10 via-transparent to-amber-500/10 border border-white/10"
-        >
+        <div class="mb-3 flex items-center justify-center">
           <img
             id="client-loading-logo"
             src="data:image/png;base64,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"
             alt="OSCA INDIA Logo"
             width="160"
             height="99"
-            class="h-16 sm:h-20 w-auto object-contain osca-logo-float studio-brand-logo"
+            class="h-14 sm:h-18 w-auto object-contain osca-logo-float studio-brand-logo"
           />
+        </div>
+        <div
+          id="client-loading-photo-wrap"
+          class="hidden mb-3 relative items-center justify-center"
+        >
+          <img
+            id="client-loading-photo"
+            alt="नेता जी फ़ोटो"
+            referrerpolicy="no-referrer"
+            class="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl object-cover border-2 border-cyan-400/70 shadow-xl shadow-cyan-500/25 bg-slate-900"
+          />
+          <span
+            class="absolute -bottom-1.5 right-0 px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold shadow"
+            >✓ लाइव</span
+          >
         </div>
         <h2
           id="client-loading-welcome"
@@ -119,7 +132,8 @@
           id="client-loading-status"
           class="text-xs sm:text-sm text-slate-200 font-semibold mt-2 leading-relaxed"
         >
-          आपका आज का आधिकारिक पोस्टर तैयार हो रहा है, कृपया प्रतीक्षा करें...
+          आपके नाम और फ़ोटो के साथ आज का विशेष पोस्टर तैयार हो रहा है ✨ कृपया
+          प्रतीक्षा करें...
         </p>
         <div
           class="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden mt-4 osca-progress-bar border border-slate-700/60"
@@ -1723,7 +1737,34 @@ function doGet(e) {
   if (action === "scanDriveFolders") {
     return jsonOut(scanAndRecoverStateFromDrive(folder));
   }
-  if (action === "getLeaderFast" && (e.parameter.token || e.parameter.id)) {
+  if (action === "getLeaderMeta" &amp;&amp; (e.parameter.token || e.parameter.id)) {
+    var rawMeta = readStateJsonFast(folder);
+    var metaState = {};
+    try { metaState = JSON.parse(rawMeta || "{}") || {}; } catch (err) { metaState = {}; }
+    var rawMetaTok = String(e.parameter.token || e.parameter.id || "").trim();
+    var decMetaTok = decryptEncryptedLeaderTokenGAS(rawMetaTok);
+    if (!decMetaTok) return jsonOut({ ok: false, leaderInvalidToken: true });
+    var metaReqId = String(decMetaTok.id);
+    var mLeaders = metaState.leaders || [];
+    var mLeader = null;
+    for (var mi = 0; mi &lt; mLeaders.length; mi++) {
+      var mNum = String(mLeaders[mi].number || mLeaders[mi].id || "").replace(/^leader_/i, "");
+      if (String(mLeaders[mi].id) === metaReqId || mNum === metaReqId) { mLeader = mLeaders[mi]; break; }
+    }
+    if (!mLeader || mLeader.isDeleted || !leaderSecretMatchesDecodedGAS(mLeader.shareSecret, decMetaTok)) {
+      return jsonOut({ ok: false, leaderInvalidToken: true });
+    }
+    return jsonOut({
+      ok: true,
+      apiVersion: OSCA_API_VERSION,
+      id: mLeader.id,
+      number: mLeader.number,
+      name: String(mLeader.name || "").trim(),
+      hasPassword: Boolean(mLeader.portalPasswordHash || mLeader.portalPassword),
+      updatedAt: mLeader.updatedAt || 0
+    });
+  }
+  if (action === "getLeaderFast" &amp;&amp; (e.parameter.token || e.parameter.id)) {
     var rawFast = readStateJsonFast(folder);
     var stateObj = {};
     try { stateObj = JSON.parse(rawFast || "{}") || {}; } catch (err) { stateObj = {}; }
@@ -2936,135 +2977,200 @@ function doGet(e) {
     </header>
 
     <!-- =====================================================================
-       ADMIN PASSWORD LOCK SCREEN
+       ADMIN PASSWORD LOCK SCREEN (Animated Security Glass UI)
   ====================================================================== -->
     <section
       id="admin-lock-screen"
-      class="hidden min-h-[70vh] items-center justify-center px-4 py-8"
+      class="hidden relative min-h-[76vh] items-center justify-center px-3 sm:px-4 py-8 overflow-hidden"
     >
+      <!-- Ambient Cyber-Navy Backdrop Grid & Drifting Orbs -->
+      <div class="pointer-events-none fixed inset-0 osca-login-grid -z-10"></div>
       <div
-        id="admin-lock-card"
-        class="w-full max-w-sm glass-card rounded-2xl shadow-2xl border border-cyan-500/25 p-6"
-      >
-        <div class="flex flex-col items-center text-center mb-5">
-          <div
-            class="w-12 h-12 rounded-xl bg-slate-900 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xl mb-3"
-          >
-            <i class="fa-solid fa-shield-halved"></i>
-          </div>
-          <h2 class="font-display font-extrabold text-xl text-white">
-            Admin Login
-          </h2>
-          <p class="text-[11px] text-slate-400 mt-1">
-            Protected • 3 wrong attempts = 1 Hour Lock (then 3x escalation)
-          </p>
-        </div>
+        class="pointer-events-none absolute top-1/4 -left-12 sm:left-1/4 w-56 h-56 rounded-full bg-cyan-500/20 blur-3xl osca-orb-a"
+      ></div>
+      <div
+        class="pointer-events-none absolute bottom-1/4 -right-12 sm:right-1/4 w-64 h-64 rounded-full bg-indigo-500/20 blur-3xl osca-orb-b"
+      ></div>
 
+      <div class="relative z-10 w-full max-w-[400px] osca-login-enter">
         <div
-          id="admin-tamper-alert"
-          class="hidden rounded-xl bg-red-950/75 border border-red-500/60 p-4 text-center space-y-3 mb-4"
+          id="admin-lock-card"
+          class="relative w-full rounded-3xl border border-cyan-500/30 osca-login-card-aura p-6 sm:p-7 overflow-hidden"
         >
+          <!-- Top Glowing Accent Accent Line -->
           <div
-            class="w-10 h-10 mx-auto rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-lg"
-          >
-            <i class="fa-solid fa-ban"></i>
-          </div>
-          <p
-            class="text-xs font-extrabold uppercase tracking-wider text-red-300"
-          >
-            Security Alert: Modified / Unauthorized Admin Link
-          </p>
-          <p
-            id="admin-tamper-reason"
-            class="text-xs text-red-100/90 leading-relaxed"
-          >
-            Link me badlaav ya unknown parameter detect hua hai. Admin Panel
-            access is link par completely block hai.
-          </p>
-          <button
-            type="button"
-            onclick="openVerifiedRootAdminUrl()"
-            class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-red-400/40 text-red-200 text-xs font-bold transition"
-          >
-            <i class="fa-solid fa-rotate-left mr-1"></i> Return to Official
-            Admin URL
-          </button>
-        </div>
+            class="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-emerald-400 opacity-85"
+          ></div>
 
-        <div
-          id="admin-device-lock-banner"
-          class="hidden rounded-xl bg-gradient-to-br from-red-950/90 via-rose-950/80 to-slate-950 border border-red-500/60 p-4 text-center space-y-2.5 mb-4 shadow-lg"
-        >
-          <div
-            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 text-[10px] font-extrabold uppercase tracking-wider animate-pulse"
-          >
-            <i class="fa-solid fa-triangle-exclamation"></i> Security Warning •
-            Device Locked
-          </div>
-          <div
-            id="admin-lock-countdown"
-            class="font-mono font-black text-2xl sm:text-3xl tracking-wider text-amber-300 py-1"
-          >
-            01:00:00
-          </div>
-          <p
-            id="admin-lock-countdown-label"
-            class="text-[11px] font-bold text-red-200"
-          >
-            01 Hours : 00 Minutes : 00 Seconds remaining
-          </p>
-          <p
-            id="admin-lock-stage-warning"
-            class="text-[11px] text-amber-200/90 leading-relaxed bg-black/30 rounded-lg p-2 border border-red-500/25"
-          >
-            This device &amp; all new windows/tabs are locked. Next failure
-            multiplies lock duration by 3x.
-          </p>
-        </div>
-
-        <div id="admin-login-form-wrap">
-          <form onsubmit="submitAdminPassword(event)" class="space-y-4">
-            <div>
-              <div class="relative">
-                <i
-                  class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"
-                ></i>
-                <input
-                  id="admin-password-input"
-                  type="password"
-                  inputmode="numeric"
-                  autocomplete="current-password"
-                  placeholder="Password..."
-                  required
-                  class="w-full pl-10 pr-11 py-3 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-sm font-semibold text-white placeholder-slate-500 outline-none transition disabled:opacity-40 disabled:cursor-not-allowed"
-                />
-                <button
-                  type="button"
-                  onclick="toggleAdminPasswordVisibility()"
-                  title="Show / Hide Password"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1"
-                >
-                  <i id="admin-pass-eye-icon" class="fa-regular fa-eye"></i>
-                </button>
-              </div>
-              <p
-                id="admin-password-error"
-                class="hidden text-xs font-semibold text-red-400 mt-1.5"
+          <div class="flex flex-col items-center text-center mb-5">
+            <!-- Animated Concentric Security Shield Emblem -->
+            <div class="relative mb-3.5 flex items-center justify-center">
+              <span
+                class="absolute inset-0 rounded-2xl border border-cyan-400/50 osca-shield-ring pointer-events-none"
+              ></span>
+              <div
+                class="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500/20 via-slate-900 to-sky-500/15 border border-cyan-400/45 text-cyan-300 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/20"
               >
-                <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect
-                password. Please try again.
-              </p>
+                <i class="fa-solid fa-shield-halved drop-shadow"></i>
+              </div>
             </div>
 
-            <button
-              id="admin-login-submit-btn"
-              type="submit"
-              class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-400/30 text-emerald-300 text-[10px] font-extrabold uppercase tracking-widest mb-2"
             >
-              <i class="fa-solid fa-unlock-keyhole"></i>
-              <span>Login</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              OSCA STUDIO • ADMIN VAULT
+            </span>
+
+            <h2
+              class="font-display font-extrabold text-2xl text-white tracking-tight"
+            >
+              Admin Login
+            </h2>
+            <p class="text-[11px] text-slate-400 mt-1">
+              Protected • 3 wrong attempts = 1 Hour Lock (then 3x escalation)
+            </p>
+          </div>
+
+          <div
+            id="admin-tamper-alert"
+            class="hidden rounded-2xl bg-red-950/75 border border-red-500/60 p-4 text-center space-y-3 mb-4"
+          >
+            <div
+              class="w-10 h-10 mx-auto rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-lg"
+            >
+              <i class="fa-solid fa-ban"></i>
+            </div>
+            <p
+              class="text-xs font-extrabold uppercase tracking-wider text-red-300"
+            >
+              Security Alert: Modified / Unauthorized Admin Link
+            </p>
+            <p
+              id="admin-tamper-reason"
+              class="text-xs text-red-100/90 leading-relaxed"
+            >
+              Link me badlaav ya unknown parameter detect hua hai. Admin Panel
+              access is link par completely block hai.
+            </p>
+            <button
+              type="button"
+              onclick="openVerifiedRootAdminUrl()"
+              class="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-red-400/40 text-red-200 text-xs font-bold transition"
+            >
+              <i class="fa-solid fa-rotate-left mr-1"></i> Return to Official
+              Admin URL
             </button>
-          </form>
+          </div>
+
+          <div
+            id="admin-device-lock-banner"
+            class="hidden rounded-2xl bg-gradient-to-br from-red-950/90 via-rose-950/80 to-slate-950 border border-red-500/60 p-4 text-center space-y-2.5 mb-4 shadow-lg"
+          >
+            <div
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 text-[10px] font-extrabold uppercase tracking-wider animate-pulse"
+            >
+              <i class="fa-solid fa-triangle-exclamation"></i> Security Warning •
+              Device Locked
+            </div>
+            <div
+              id="admin-lock-countdown"
+              class="font-mono font-black text-2xl sm:text-3xl tracking-wider text-amber-300 py-1"
+            >
+              01:00:00
+            </div>
+            <p
+              id="admin-lock-countdown-label"
+              class="text-[11px] font-bold text-red-200"
+            >
+              01 Hours : 00 Minutes : 00 Seconds remaining
+            </p>
+            <p
+              id="admin-lock-stage-warning"
+              class="text-[11px] text-amber-200/90 leading-relaxed bg-black/30 rounded-lg p-2 border border-red-500/25"
+            >
+              This device &amp; all new windows/tabs are locked. Next failure
+              multiplies lock duration by 3x.
+            </p>
+          </div>
+
+          <div id="admin-login-form-wrap">
+            <form onsubmit="submitAdminPassword(event)" class="space-y-4">
+              <div>
+                <label
+                  for="admin-password-input"
+                  class="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5 ml-1"
+                >
+                  Studio Security Passcode
+                </label>
+                <div
+                  class="group relative rounded-2xl bg-slate-950/85 border border-slate-700/90 focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-400/25 focus-within:shadow-[0_0_24px_-6px_rgba(34,211,238,0.45)] transition-all duration-200"
+                >
+                  <i
+                    class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-cyan-300 transition-colors text-sm pointer-events-none"
+                  ></i>
+                  <input
+                    id="admin-password-input"
+                    type="password"
+                    inputmode="numeric"
+                    autocomplete="current-password"
+                    placeholder="Enter Passcode..."
+                    required
+                    class="w-full pl-10 pr-11 py-3.5 rounded-2xl bg-transparent text-sm font-semibold tracking-wider text-white placeholder-slate-500 outline-none disabled:opacity-40 disabled:cursor-not-allowed"
+                  />
+                  <button
+                    type="button"
+                    onclick="toggleAdminPasswordVisibility()"
+                    title="Show / Hide Password"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1.5 rounded-lg hover:bg-slate-800/70 transition"
+                  >
+                    <i id="admin-pass-eye-icon" class="fa-regular fa-eye"></i>
+                  </button>
+                </div>
+                <p
+                  id="admin-password-error"
+                  class="hidden text-xs font-semibold text-red-400 mt-2 flex items-center gap-1"
+                >
+                  <i class="fa-solid fa-circle-exclamation mr-1"></i> Incorrect
+                  password. Please try again.
+                </p>
+              </div>
+
+              <button
+                id="admin-login-submit-btn"
+                type="submit"
+                class="app-tap osca-btn-sheen w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 hover:from-cyan-300 hover:via-sky-300 hover:to-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/30 hover:shadow-cyan-400/45 hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <i class="fa-solid fa-unlock-keyhole"></i>
+                <span>Unlock Admin Panel</span>
+                <i class="fa-solid fa-arrow-right text-xs opacity-80"></i>
+              </button>
+            </form>
+
+            <!-- Compact Security Capabilities Strip -->
+            <div
+              class="mt-5 pt-4 border-t border-slate-800/80 grid grid-cols-3 gap-1.5 text-center text-[10px] font-bold text-slate-400"
+            >
+              <div
+                class="rounded-xl bg-slate-900/75 border border-slate-800 py-1.5 px-1 flex items-center justify-center gap-1"
+              >
+                <i class="fa-solid fa-lock text-cyan-400 text-[9px]"></i>
+                <span>Encrypted</span>
+              </div>
+              <div
+                class="rounded-xl bg-slate-900/75 border border-slate-800 py-1.5 px-1 flex items-center justify-center gap-1"
+              >
+                <i class="fa-solid fa-clock text-amber-300 text-[9px]"></i>
+                <span>3-Try Shield</span>
+              </div>
+              <div
+                class="rounded-xl bg-slate-900/75 border border-slate-800 py-1.5 px-1 flex items-center justify-center gap-1"
+              >
+                <i class="fa-solid fa-shield text-emerald-400 text-[9px]"></i>
+                <span>Link Guard</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -3072,7 +3178,7 @@ function doGet(e) {
     <!-- =====================================================================
        ADMIN CONTROL PANEL VIEW
   ====================================================================== -->
-    <main id="admin-view" class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-6">
+    <main id="admin-view" class="max-w-7xl mx-auto px-2.5 sm:px-6 pt-4 pb-32 md:pb-24 space-y-5 min-w-0 overflow-x-clip">
       <!-- SECTION 1: 12-MONTH CALENDAR & DAILY 4:5 POSTER UPLOAD -->
       <section
         id="calendar-section"
@@ -3189,18 +3295,19 @@ function doGet(e) {
             </div>
 
             <div
-              class="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end min-w-0"
+              class="flex flex-wrap xl:flex-nowrap items-center gap-2 w-full xl:w-auto xl:justify-end min-w-0"
             >
               <div
-                class="flex items-center gap-1.5 w-full sm:w-auto flex-1 sm:flex-initial min-w-0"
+                class="flex items-center gap-1.5 w-full basis-full xl:basis-auto xl:w-auto min-w-0"
               >
                 <input
                   id="date-gdrive-link-input"
                   type="url"
                   placeholder="Paste Google Drive poster link..."
-                  class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 min-w-0 flex-1 sm:w-52 focus:ring-2 focus:ring-cyan-400 outline-none"
+                  class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 min-w-0 flex-1 xl:w-52 focus:ring-2 focus:ring-cyan-400 outline-none"
                 />
                 <button
+                  type="button"
                   onclick="addDatePosterFromDriveLink()"
                   class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap shrink-0 transition"
                 >
@@ -3208,31 +3315,35 @@ function doGet(e) {
                 </button>
               </div>
 
-              <label
-                id="upload-date-posters-btn"
-                class="cursor-pointer inline-flex flex-1 sm:flex-initial items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 whitespace-nowrap transition shrink-0"
+              <div
+                class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full basis-full sm:w-auto xl:basis-auto min-w-0"
               >
-                <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                <span>Upload 4:5 Poster(s)</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  class="hidden"
-                  onchange="handleDatePosterUpload(event)"
-                />
-              </label>
+                <label
+                  id="upload-date-posters-btn"
+                  class="cursor-pointer inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 whitespace-nowrap transition min-w-0"
+                >
+                  <i class="fa-solid fa-cloud-arrow-up text-sm sm:text-base shrink-0"></i>
+                  <span class="truncate">Upload 4:5 Poster(s)</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    class="hidden"
+                    onchange="handleDatePosterUpload(event)"
+                  />
+                </label>
 
-              <button
-                id="create-date-poster-btn"
-                type="button"
-                onclick="openNewPosterStudio()"
-                title="Design a new 4:5 Poster or edit photo inside Admin Studio"
-                class="admin-edit-btn app-tap inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 whitespace-nowrap transition shrink-0"
-              >
-                <i class="fa-solid fa-wand-magic-sparkles"></i>
-                <span>Create Poster</span>
-              </button>
+                <button
+                  id="create-date-poster-btn"
+                  type="button"
+                  onclick="openNewPosterStudio()"
+                  title="Design a new 4:5 Poster or edit photo inside Admin Studio"
+                  class="admin-edit-btn app-tap inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 border border-indigo-400/40 text-white text-[11px] sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 whitespace-nowrap transition min-w-0"
+                >
+                  <i class="fa-solid fa-wand-magic-sparkles shrink-0"></i>
+                  <span class="truncate">Create Poster</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -3350,14 +3461,14 @@ function doGet(e) {
           </div>
 
           <div
-            class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80"
+            class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80 min-w-0"
           >
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
               <input
                 id="library-date-filter"
                 type="date"
                 onchange="setLibraryFilterDate(this.value)"
-                class="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 text-xs font-bold text-white outline-none"
+                class="max-w-full min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 text-xs font-bold text-white outline-none"
               />
               <button
                 id="lib-mode-date-btn"
@@ -3433,28 +3544,28 @@ function doGet(e) {
         </div>
       </section>
 
-      <!-- SECTION 2: 500 NUMBERED LEADERS DIRECTORY HEADER -->
+      <!-- SECTION 2: LEADERS DIRECTORY (Default 10 + Add One by One) -->
       <section
         id="leaders-directory-header"
-        class="glass-card rounded-2xl shadow-lg border border-slate-800 p-4 sm:p-6"
+        class="glass-card rounded-2xl shadow-lg border border-slate-800 p-4 sm:p-6 min-w-0"
       >
         <div
-          class="flex flex-col md:flex-row md:items-center justify-between gap-4"
+          class="flex flex-col md:flex-row md:items-center justify-between gap-3"
         >
-          <div>
+          <div class="min-w-0">
             <h2
-              class="font-display font-bold text-lg sm:text-xl text-white flex flex-wrap items-center gap-2"
+              class="font-display font-bold text-base sm:text-xl text-white flex flex-wrap items-center gap-2"
             >
               <i class="fa-solid fa-users-rectangle text-cyan-400"></i>
-              <span id="leaders-dir-title">Leaders Directory (#1 – #500)</span>
+              <span id="leaders-dir-title">Leaders Directory (Default 10)</span>
               <span
                 id="leader-count-badge"
                 class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"
-                >500 Slots</span
+                >10 Default</span
               >
             </h2>
             <p id="leaders-dir-subtitle" class="text-xs text-slate-400 mt-0.5">
-              Upload leader PNGs &amp; share daily poster links.
+              Showing 10 leaders by default • Use Search or Add One below for more.
             </p>
           </div>
 
@@ -3462,25 +3573,19 @@ function doGet(e) {
             id="leaders-dir-actions"
             class="flex flex-wrap items-center gap-2"
           >
-            <button
-              id="add-leader-slot-btn"
-              onclick="addNewLeaderSlot()"
-              class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-md shadow-cyan-500/20"
+            <span
+              class="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300"
+              >Showing:
+              <strong id="rendered-count-text" class="text-white">0</strong>
+              of
+              <strong id="total-leaders-text" class="text-white"
+                >500</strong
+              ></span
             >
-              <i class="fa-solid fa-user-plus mr-1"></i> + Add Slot
-            </button>
-            <button
-              id="load-all-leaders-btn"
-              onclick="renderAllLeadersImmediately()"
-              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition"
-            >
-              <i class="fa-solid fa-layer-group mr-1 text-cyan-400"></i> Load
-              All #1–#500
-            </button>
             <button
               onclick="toggleAutoSlide()"
               id="autoslide-toggle-btn"
-              class="autoslide-toggle-btn px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition"
+              class="autoslide-toggle-btn px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition"
             >
               <i class="fa-solid fa-play text-emerald-400 mr-1"></i> Auto-Slide:
               ON
@@ -3493,13 +3598,13 @@ function doGet(e) {
           id="admin-quality-bar"
           class="mt-4 pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
         >
-          <div class="flex items-center gap-2 text-xs">
+          <div class="flex items-center gap-2 text-xs min-w-0">
             <span
               class="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center shrink-0"
             >
               <i class="fa-solid fa-gem"></i>
             </span>
-            <div>
+            <div class="min-w-0">
               <span class="font-bold text-slate-100">Download Quality:</span>
               <span class="admin-quality-spec text-cyan-300 ml-1"
                 >Highest Quality (Max 10 MB • 3240×4050)</span
@@ -3526,82 +3631,21 @@ function doGet(e) {
             </button>
           </div>
         </div>
-
-        <!-- Quick Range Jump Pills (#1-100, #101-200, #201-300, #301-400, #401-500) -->
-        <div
-          class="mt-4 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400"
-        >
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-semibold text-slate-400 mr-1">Quick Jump:</span>
-            <button
-              onclick="jumpToLeaderNumber(1)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #1
-            </button>
-            <button
-              onclick="jumpToLeaderNumber(100)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #100
-            </button>
-            <button
-              onclick="jumpToLeaderNumber(200)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #200
-            </button>
-            <button
-              onclick="jumpToLeaderNumber(300)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #300
-            </button>
-            <button
-              onclick="jumpToLeaderNumber(400)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #400
-            </button>
-            <button
-              onclick="jumpToLeaderNumber(500)"
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:bg-cyan-500/20 hover:border-cyan-500/40 hover:text-cyan-300 font-bold transition"
-            >
-              #500
-            </button>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <span
-              >Showing:
-              <strong id="rendered-count-text" class="text-white">0</strong>
-              of
-              <strong id="total-leaders-text" class="text-white"
-                >500</strong
-              ></span
-            >
-            <button
-              id="load-more-leaders-btn"
-              onclick="loadNextLeaderBatch()"
-              class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold transition"
-            >
-              +50 More <i class="fa-solid fa-chevron-down ml-1"></i>
-            </button>
-          </div>
-        </div>
       </section>
 
-      <!-- VERTICAL LIST OF NUMBERED LEADER SECTIONS (#1 - #500) -->
-      <section id="leaders-list-container" class="space-y-5"></section>
+      <!-- VERTICAL LIST OF LEADER SECTIONS -->
+      <section id="leaders-list-container" class="space-y-4 sm:space-y-5 min-w-0"></section>
 
-      <!-- Bottom Batch Pagination Trigger -->
+      <!-- Bottom Add One Leader Trigger (1 by 1) -->
       <div id="bottom-batch-footer" class="flex justify-center py-3">
         <button
-          onclick="loadNextLeaderBatch()"
-          class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-bold shadow-md transition"
+          id="add-one-leader-btn"
+          type="button"
+          onclick="addOneLeaderSection()"
+          class="app-tap px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 transition flex items-center gap-2"
         >
-          Show Next 50 Leaders
-          <i class="fa-solid fa-arrow-down ml-1 text-cyan-400"></i>
+          <i class="fa-solid fa-user-plus"></i>
+          <span id="add-one-leader-btn-text">+ Add One (+1 Leader Section)</span>
         </button>
       </div>
     </main>
@@ -3611,7 +3655,7 @@ function doGet(e) {
   ====================================================================== -->
     <main
       id="client-view"
-      class="hidden max-w-6xl mx-auto px-3 sm:px-6 pt-6 pb-4 space-y-6"
+      class="hidden max-w-6xl mx-auto px-2.5 sm:px-6 pt-4 pb-20 space-y-4 sm:space-y-6 min-w-0 overflow-x-clip"
     >
       <!-- Invalid / Tampered / Unencrypted Leader Link Screen -->
       <div
@@ -3780,9 +3824,9 @@ function doGet(e) {
       <div id="client-active-content" class="hidden space-y-5">
         <!-- Compact Leader Header (Hindi User View) -->
         <div
-          class="glass-card rounded-2xl shadow-lg border border-cyan-500/20 p-4 sm:p-5"
+          class="glass-card rounded-2xl shadow-lg border border-cyan-500/25 bg-gradient-to-br from-slate-900/95 via-[#0a1224] to-slate-950 p-3.5 sm:p-5"
         >
-          <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5 mb-1">
                 <span
@@ -3817,9 +3861,9 @@ function doGet(e) {
                 class="hidden text-xs text-slate-400 mt-0.5"
               ></p>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 max-w-full">
               <div
-                class="bg-slate-900/90 border border-cyan-500/30 text-white px-3 py-1.5 rounded-xl text-center shrink-0"
+                class="bg-slate-900/90 border border-cyan-500/30 text-white px-2.5 sm:px-3 py-1.5 rounded-xl text-center shrink-0"
               >
                 <div
                   class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold"
@@ -3938,10 +3982,10 @@ function doGet(e) {
           </div>
         </div>
 
-        <!-- Client Both PNG Frame Cards -->
+        <!-- Client Both PNG Frame Cards Side-by-Side Even on Phone -->
         <div
           id="client-frames-container"
-          class="grid grid-cols-1 sm:grid-cols-2 gap-5"
+          class="grid grid-cols-2 gap-2 sm:gap-5"
         ></div>
 
         <!-- All Today's Posters (Shown when Posters exist) -->
@@ -4507,45 +4551,48 @@ function doGet(e) {
   ====================================================================== -->
     <div
       id="bottom-search-bar"
-      class="hidden md:block fixed bottom-[62px] md:bottom-0 inset-x-0 z-40 glass-clean border-t border-cyan-500/20 shadow-[0_-4px_24px_rgba(0,0,0,0.45)] px-3 sm:px-6 py-2.5 sm:py-3 md:safe-bottom"
+      class="hidden md:block fixed bottom-[56px] md:bottom-0 inset-x-0 z-40 glass-clean border-t border-cyan-500/20 shadow-[0_-4px_24px_rgba(0,0,0,0.45)] px-2.5 sm:px-6 py-2 sm:py-3 md:safe-bottom overflow-hidden"
     >
-      <div class="max-w-4xl mx-auto relative">
+      <div class="max-w-4xl mx-auto relative min-w-0">
         <div
           id="search-results-dropdown"
           class="hidden absolute bottom-full mb-2 inset-x-0 glass-clean rounded-2xl shadow-2xl border border-slate-700 max-h-64 overflow-y-auto divide-y divide-slate-800"
         ></div>
 
-        <div class="flex items-center gap-2">
-          <div class="relative flex-1">
+        <div class="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
+          <div class="relative flex-1 min-w-0">
             <i
-              class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-cyan-400 text-sm"
+              class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-cyan-400 text-xs sm:text-sm pointer-events-none"
             ></i>
             <input
               id="bottom-search-input"
               type="text"
               oninput="handleBottomSearch(this.value)"
               onkeydown="if (event.key === 'Enter') jumpToFirstSearchResult();"
-              placeholder="Search Leader Name, Phone Number, or #1..#500 to jump automatically..."
-              class="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl bg-slate-900 focus:bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-xs sm:text-sm font-medium text-white placeholder-slate-400 outline-none transition"
+              placeholder="Search Name, Phone, or #1..#500..."
+              class="w-full min-w-0 pl-8 sm:pl-10 pr-8 py-2 sm:py-2.5 rounded-xl bg-slate-900 focus:bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-xs sm:text-sm font-medium text-white placeholder-slate-400 outline-none transition"
             />
             <button
               id="clear-search-btn"
+              type="button"
               onclick="clearBottomSearch()"
-              class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300"
             >
               <i class="fa-solid fa-circle-xmark"></i>
             </button>
           </div>
           <button
+            type="button"
             onclick="jumpToFirstSearchResult()"
-            class="app-tap px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 transition shrink-0"
+            class="app-tap px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-md shadow-cyan-500/20 transition shrink-0 whitespace-nowrap"
           >
-            Go <i class="fa-solid fa-arrow-up ml-1"></i>
+            Go <i class="fa-solid fa-arrow-up ml-0.5"></i>
           </button>
           <button
+            type="button"
             onclick="toggleMobileSearchSheet(false)"
             title="Close Search Bar"
-            class="md:hidden w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+            class="md:hidden w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
@@ -7428,6 +7475,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.26" charset="UTF-8"></script>
+    <script src="app.js?v=3.28" charset="UTF-8"></script>
   </body>
 </html>

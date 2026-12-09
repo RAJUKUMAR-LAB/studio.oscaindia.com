@@ -66,6 +66,16 @@ H[7] = (H[7] + h) >>> 0;
 }
 return H.map((x) => x.toString(16).padStart(8, "0")).join("");
 }
+function constantTimeEqual(a, b) {
+  const s1 = String(a ?? "");
+  const s2 = String(b ?? "");
+  let diff = s1.length ^ s2.length;
+  const maxLen = Math.max(s1.length, s2.length);
+  for (let i = 0; i < maxLen; i++) {
+    diff |= ((i < s1.length ? s1.charCodeAt(i) : 0) ^ (i < s2.length ? s2.charCodeAt(i) : 0));
+  }
+  return diff === 0;
+}
 function sha256RawBytes(inputStr) { const hex = sha256Hex(String(inputStr || ""));
 const out = new Uint8Array(32);
 for (let i = 0; i < 32; i++) { out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
@@ -149,6 +159,7 @@ const volatileClientAuthMap = new Map();
 const CLIENT_LAST_TOKEN_LS_KEY = "osca_client_last_token_v1";
 const CLIENT_LAST_DATE_LS_KEY = "osca_client_last_date_v1";
 const CLIENT_NAME_HINT_PREFIX = "osca_client_name_hint_t_";
+const CLIENT_PHOTO_HINT_PREFIX = "osca_client_photo_hint_t_";
 const PWA_INSTALLED_LS_KEY = "osca_pwa_installed_v1";
 const PWA_POPUP_SEEN_LS_KEY = "osca_pwa_popup_seen_v1";
 const PWA_DECLINED_TOKEN_PREFIX = "osca_pwa_declined_";
@@ -217,10 +228,10 @@ updated = true;
 return updated;
 }
 function leaderSecretMatchesDecoded(storedSecret, decodedTok) { if (!storedSecret || !decodedTok || !decodedTok.secret) return false;
-if (String(storedSecret) === String(decodedTok.secret)) return true;
+if (constantTimeEqual(String(storedSecret), String(decodedTok.secret))) return true;
 if (decodedTok.version === 3) { const rawSec = base64UrlToBytes(storedSecret);
 if (!rawSec || rawSec.length < 7) return false;
-return bytesToBase64Url(rawSec.slice(0, 7)) === String(decodedTok.secret);
+return constantTimeEqual(bytesToBase64Url(rawSec.slice(0, 7)), String(decodedTok.secret));
 }
 return false;
 }
@@ -621,15 +632,7 @@ if (banner) banner.classList.add("hidden");
 stopAdminLockCountdownTicker();
 return;
 }
-if (adminOtherWindowConflict) {
-if (inp) inp.disabled = true;
-if (btn) btn.disabled = true;
-if (banner) banner.classList.remove("hidden");
-if (cdEl) cdEl.textContent = "LOCKED";
-if (cdLblEl) cdLblEl.textContent = "Other Window / Same Device Active Session Detected";
-if (stageWarnEl) stageWarnEl.textContent = "WARNING: Admin Panel is already active in another window on this device. Multiple Admin windows are disabled for security.";
-return;
-}
+adminOtherWindowConflict = false;
 const st = getAuthGuardState("admin");
 const remMs = Math.max(0, (Number(st.lockUntil) || 0) - Date.now());
 if (remMs > 0) {
@@ -669,48 +672,15 @@ if (rem <= 0) stopAdminLockCountdownTicker();
 }, 250);
 }
 function registerActiveAdminWindowHeartbeat() {
-if (!isAdminUnlocked()) return;
-try { localStorage.setItem(ADMIN_ACTIVE_WIN_KEY, JSON.stringify({ tabId: ADMIN_TAB_ID, ts: Date.now() })); } catch (_) {}
+  try { localStorage.removeItem(ADMIN_ACTIVE_WIN_KEY); } catch (_) {}
 }
 function releaseActiveAdminWindowHeartbeat() {
-try {
-const cur = JSON.parse(localStorage.getItem(ADMIN_ACTIVE_WIN_KEY) || "null");
-if (cur && cur.tabId === ADMIN_TAB_ID) {
-localStorage.removeItem(ADMIN_ACTIVE_WIN_KEY);
-if (adminSecChannel) adminSecChannel.postMessage({ type: "ADMIN_LOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID });
-}
-} catch (_) {}
+  try { localStorage.removeItem(ADMIN_ACTIVE_WIN_KEY); } catch (_) {}
 }
 function probeDuplicateAdminWindow() {
-const params = new URLSearchParams(window.location.search);
-if (params.get("share") || params.get("l") || params.get("leader") || params.get("view") === "leaders") return Promise.resolve(false);
-if (isAdminUnlocked()) { registerActiveAdminWindowHeartbeat(); return Promise.resolve(false); }
-return new Promise((resolve) => {
-let matched = false;
-const finish = (isDup) => {
-adminOtherWindowConflict = Boolean(isDup);
-if (isDup) syncAdminSecurityLockUi();
-resolve(Boolean(isDup));
-};
-if (adminSecChannel) {
-const onAck = (ev) => {
-const d = ev?.data;
-if (d && d.type === "I_AM_ACTIVE_ADMIN" && d.tabId && d.tabId !== ADMIN_TAB_ID) {
-matched = true;
-adminSecChannel.removeEventListener("message", onAck);
-finish(true);
-}
-};
-adminSecChannel.addEventListener("message", onAck);
-try { adminSecChannel.postMessage({ type: "PING_ADMIN_ACTIVE", tabId: ADMIN_TAB_ID }); } catch (_) {}
-setTimeout(() => {
-adminSecChannel.removeEventListener("message", onAck);
-if (!matched) finish(false);
-}, 140);
-} else {
-finish(false);
-}
-});
+  adminOtherWindowConflict = false;
+  try { localStorage.removeItem(ADMIN_ACTIVE_WIN_KEY); } catch (_) {}
+  return Promise.resolve(false);
 }
 if (adminSecChannel) {
 adminSecChannel.addEventListener("message", (ev) => {
@@ -734,15 +704,6 @@ try { localStorage.removeItem(ADMIN_SEC_STORAGE_KEY); } catch (_) {}
 writeAdminCookieGuard(null, true);
 adminOtherWindowConflict = false;
 syncAdminSecurityLockUi();
-} else if (d.type === "PING_ADMIN_ACTIVE") {
-if (isAdminUnlocked()) {
-try { adminSecChannel.postMessage({ type: "I_AM_ACTIVE_ADMIN", tabId: ADMIN_TAB_ID }); } catch (_) {}
-}
-} else if (d.type === "ADMIN_UNLOCKED_ELSEWHERE") {
-if (!isAdminUnlocked() && !activeClientLeaderId && !activeShareState && new URLSearchParams(window.location.search).get("view") !== "leaders") {
-adminOtherWindowConflict = true;
-syncAdminSecurityLockUi();
-}
 } else if (d.type === "ADMIN_LOCKED_ELSEWHERE") {
 adminOtherWindowConflict = false;
 syncAdminSecurityLockUi();
@@ -812,7 +773,7 @@ return;
 }
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedAdminPasswordHash();
-if (entered && sha256Hex(entered) === expectedHash) { clearFailedPasswordAttempts("admin");
+if (entered && constantTimeEqual(sha256Hex(entered), expectedHash)) { clearFailedPasswordAttempts("admin");
 await _secGuardWriteQueue;
 sessionStorage.setItem("osca_admin_unlocked", "true");
 sessionStorage.setItem("osca_admin_token", expectedHash);
@@ -897,7 +858,7 @@ const STORE_NAME = "politicalStore";
 const CONFIG_STORE = "configStore";
 const ASSETS_STORE = "assetsStore";
 const DEFAULT_LEADER_SLOTS = 500;
-const INITIAL_LEADER_LIMIT = 20;
+const INITIAL_LEADER_LIMIT = 10;
 const BATCH_SIZE = 50;
 const CHUNK_RENDER_SIZE = 30;
 const UPLOAD_CONCURRENCY = 5;
@@ -2002,24 +1963,107 @@ function saveClientNameHintForToken(tokenStr, leaderObj) {
     localStorage.setItem(`${CLIENT_NAME_HINT_PREFIX}${getPwaTokenKey(tok)}`, rawName);
   } catch (_) {}
 }
-function updateClientLoadingWelcome(leaderOrName, tokenStr = "") {
+function saveClientPhotoHintForToken(tokenStr, rawSrc) {
+  const tok = String(tokenStr || "").trim();
+  if (!tok || !rawSrc || !isLoadedAssetValue(rawSrc)) return;
+  const tokKey = getPwaTokenKey(tok);
+  const src = getRenderSrc(rawSrc);
+  if (!src) return;
+  if (src.startsWith("data:") && src.length <= 16000) {
+    try { localStorage.setItem(`${CLIENT_PHOTO_HINT_PREFIX}${tokKey}`, src); } catch (_) {}
+    return;
+  }
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => {
+      try {
+        const w = 112;
+        const h = 140;
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const cx = c.getContext("2d");
+        cx.clearRect(0, 0, w, h);
+        const arImg = (img.naturalWidth || w) / Math.max(1, img.naturalHeight || h);
+        const arBox = w / h;
+        let dw = w, dh = h, dx = 0, dy = 0;
+        if (arImg > arBox) { dh = w / arImg; dy = (h - dh) / 2; }
+        else { dw = h * arImg; dx = (w - dw) / 2; }
+        cx.drawImage(img, dx, dy, dw, dh);
+        const compact = c.toDataURL("image/png");
+        if (compact && compact.length <= 28000) {
+          localStorage.setItem(`${CLIENT_PHOTO_HINT_PREFIX}${tokKey}`, compact);
+        } else {
+          cx.fillStyle = "#0b1120";
+          cx.fillRect(0, 0, w, h);
+          cx.drawImage(img, dx, dy, dw, dh);
+          const jpgCompact = c.toDataURL("image/jpeg", 0.72);
+          if (jpgCompact && jpgCompact.length <= 18000) {
+            localStorage.setItem(`${CLIENT_PHOTO_HINT_PREFIX}${tokKey}`, jpgCompact);
+          }
+        }
+      } catch (_) {}
+    };
+    img.src = src;
+  } catch (_) {}
+}
+function resolveClientPreviewPhotoSrc(leaderObj, tokenStr = "", explicitSrc = "") {
+  if (explicitSrc && isLoadedAssetValue(explicitSrc)) return getRenderSrc(explicitSrc);
+  if (leaderObj && typeof leaderObj === "object") {
+    const p1 = getLeaderPngForDateStrict(leaderObj, "png1", liveTodayStr);
+    if (p1 && isLoadedAssetValue(p1.data)) return getRenderSrc(p1.data);
+    const p2 = getLeaderPngForDateStrict(leaderObj, "png2", liveTodayStr);
+    if (p2 && isLoadedAssetValue(p2.data)) return getRenderSrc(p2.data);
+    if (isLoadedAssetValue(leaderObj.png1)) return getRenderSrc(leaderObj.png1);
+    if (isLoadedAssetValue(leaderObj.png2)) return getRenderSrc(leaderObj.png2);
+  }
+  if (tokenStr) {
+    try {
+      const hint = localStorage.getItem(`${CLIENT_PHOTO_HINT_PREFIX}${getPwaTokenKey(tokenStr)}`) || "";
+      if (hint && isLoadedAssetValue(hint)) return hint;
+    } catch (_) {}
+  }
+  return "";
+}
+function updateClientLoadingWelcome(leaderOrName, tokenStr = "", photoSrcHint = "") {
   const welcomeEl = document.getElementById("client-loading-welcome");
-  if (!welcomeEl) return;
+  const statusEl = document.getElementById("client-loading-status");
+  const photoWrapEl = document.getElementById("client-loading-photo-wrap");
+  const photoImgEl = document.getElementById("client-loading-photo");
   let resolvedName = "";
+  const leaderObj = (leaderOrName && typeof leaderOrName === "object") ? leaderOrName : null;
   if (typeof leaderOrName === "string") {
     resolvedName = formatHindiLeaderNameLabel(leaderOrName);
-  } else if (leaderOrName && typeof leaderOrName === "object") {
-    resolvedName = formatHindiLeaderNameLabel(getLeaderDisplayNameForDate(leaderOrName, liveTodayStr));
+  } else if (leaderObj) {
+    resolvedName = formatHindiLeaderNameLabel(getLeaderDisplayNameForDate(leaderObj, liveTodayStr));
   }
   if (!resolvedName && tokenStr) {
     try {
       resolvedName = formatHindiLeaderNameLabel(localStorage.getItem(`${CLIENT_NAME_HINT_PREFIX}${getPwaTokenKey(tokenStr)}`) || "");
     } catch (_) {}
   }
-  if (resolvedName) {
-    welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">${escapeHtml(resolvedName)}</span> जी!`;
-  } else {
-    welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">नेता जी</span>`;
+  if (welcomeEl) {
+    if (resolvedName) {
+      welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">${escapeHtml(resolvedName)}</span> जी!`;
+    } else {
+      welcomeEl.innerHTML = `\u{1F64F} स्वागत है माननीय <span id="client-loading-leader-name" class="text-cyan-300">नेता जी</span>`;
+    }
+  }
+  if (statusEl && resolvedName) {
+    statusEl.textContent = "आपके नाम व फ़ोटो के साथ आज का विशेष पोस्टर तैयार हो रहा है \u2728 कृपया प्रतीक्षा करें...";
+  }
+  if (photoWrapEl && photoImgEl) {
+    const resolvedPhoto = resolveClientPreviewPhotoSrc(leaderObj, tokenStr, photoSrcHint);
+    if (resolvedPhoto) {
+      if (photoImgEl.getAttribute("src") !== resolvedPhoto) photoImgEl.setAttribute("src", resolvedPhoto);
+      photoWrapEl.classList.remove("hidden");
+      photoWrapEl.classList.add("flex");
+    } else {
+      photoWrapEl.classList.add("hidden");
+      photoWrapEl.classList.remove("flex");
+    }
   }
 }
 function purgeNonTodayClientPosters() {
@@ -2061,7 +2105,9 @@ async function wipeAllClientDeviceCacheStorage(options = {}) {
     if (!options.keepLastToken) localStorage.removeItem(CLIENT_LAST_TOKEN_LS_KEY);
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(CLIENT_NAME_HINT_PREFIX)) localStorage.removeItem(k);
+      if (k && (k.startsWith(CLIENT_NAME_HINT_PREFIX) || k.startsWith(CLIENT_PHOTO_HINT_PREFIX))) {
+        localStorage.removeItem(k);
+      }
     }
   } catch (_) {}
   if (dbInstance) {
@@ -3025,11 +3071,11 @@ return `
 displaySrc
 ? `<img src="${displaySrc}" onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" loading="lazy" decoding="async" alt="${escapeHtml(poster.name || `Poster ${idx + 1}`)}" class="w-full h-full object-cover cursor-pointer" />`
 : `<div onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-xs font-semibold animate-pulse cursor-pointer">Loading...</div>`
-} <button type="button" onclick="event.stopPropagation(); toggleDatePosterSelection('${poster.id}')" title="${isChecked ? "Deselect Photo" : "Select Photo to Share"}" class="app-tap absolute top-2 left-2 z-20 px-2 py-1 rounded-lg border text-[10px] font-extrabold shadow-md flex items-center gap-1 transition ${
+} <button type="button" onclick="event.stopPropagation(); toggleDatePosterSelection('${poster.id}')" title="${isChecked ? "Deselect Photo" : "Select Photo to Share"}" class="app-tap absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-extrabold shadow-md flex items-center gap-0.5 sm:gap-1 transition ${
 isChecked
 ? "bg-emerald-500 border-emerald-300 text-slate-950"
-: "bg-slate-950/85 border-slate-600 text-slate-200 hover:border-emerald-400"
-}"><i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i><span>#${idx + 1}</span></button><div class="absolute top-2 right-2 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPhotoLightbox('date', '${dateStr}', '${poster.id}')" title="View & Download Full Photo" class="w-7 h-7 rounded-lg bg-slate-950/85 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-cyan-300 flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-expand"></i></button><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateStr}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateStr}', '${poster.id}')" title="Remove Poster" class="w-7 h-7 rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div></div>
+: "bg-slate-950/90 border-slate-600 text-slate-200 hover:border-emerald-400"
+}"><i class="fa-solid ${isChecked ? "fa-square-check" : "fa-square"}"></i><span>#${idx + 1}</span></button><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-0.5 sm:gap-1"><button type="button" onclick="event.stopPropagation(); openPhotoLightbox('date', '${dateStr}', '${poster.id}')" title="View & Download Full Photo" class="w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-slate-950/90 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-cyan-300 flex items-center justify-center text-[10px] sm:text-xs shadow-md transition"><i class="fa-solid fa-expand"></i></button><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateStr}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center text-[10px] sm:text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateStr}', '${poster.id}')" title="Remove Poster" class="w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-[10px] sm:text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div></div>
 `;
 })
 .join("");
@@ -3268,15 +3314,37 @@ chunkRenderFrameId = null;
 }
 }
 function updateLeaderBatchControls(limit, total) {
-document.getElementById("leader-count-badge").textContent = `${total} Slots`;
-document.getElementById("rendered-count-text").textContent = String(limit);
-document.getElementById("total-leaders-text").textContent = String(total);
-const loadMoreBtn = document.getElementById("load-more-leaders-btn");
+const badgeEl = document.getElementById("leader-count-badge");
+if (badgeEl) badgeEl.textContent = `${limit} of ${total} Active`;
+const renderedEl = document.getElementById("rendered-count-text");
+if (renderedEl) renderedEl.textContent = String(limit);
+const totalEl = document.getElementById("total-leaders-text");
+if (totalEl) totalEl.textContent = String(total);
+const addOneBtn = document.getElementById("add-one-leader-btn");
+const addOneTxt = document.getElementById("add-one-leader-btn-text");
 const bottomFooter = document.getElementById("bottom-batch-footer");
-if (limit >= total) { loadMoreBtn.classList.add("hidden");
-bottomFooter.classList.add("hidden");
-} else { loadMoreBtn.classList.remove("hidden");
-bottomFooter.classList.remove("hidden");
+if (bottomFooter) {
+bottomFooter.classList.toggle("hidden", isLeaderDirectoryReadOnly);
+}
+if (addOneBtn && addOneTxt) {
+const nextNum = limit < total ? limit + 1 : total + 1;
+addOneTxt.textContent = `+ Add One (Leader #${nextNum} जोड़ें)`;
+}
+}
+function addOneLeaderSection() {
+if (renderedLeaderLimit < appState.leaders.length) {
+renderedLeaderLimit = Math.min(appState.leaders.length, renderedLeaderLimit + 1);
+renderLeadersBatch(false, true);
+const revealed = appState.leaders[renderedLeaderLimit - 1];
+if (revealed) {
+setTimeout(() => {
+const card = document.getElementById(`card-${revealed.id}`);
+if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+}, 30);
+showToast(`Added Leader #${revealed.number} (${renderedLeaderLimit}/${appState.leaders.length})!`, "success");
+}
+} else {
+addNewLeaderSlot();
 }
 }
 function loadNextLeaderBatch() { renderedLeaderLimit = Math.min(appState.leaders.length, renderedLeaderLimit + BATCH_SIZE,);
@@ -6665,7 +6733,7 @@ const errorEl = document.getElementById("client-password-error");
 const lockCard = document.getElementById("client-lock-screen");
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedLeaderPasswordHash(leader);
-if (entered && expectedHash && sha256Hex(entered) === expectedHash) {
+if (entered && expectedHash && constantTimeEqual(sha256Hex(entered), expectedHash)) {
 setVolatileClientAuth(leader.id, expectedHash);
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
@@ -6893,6 +6961,11 @@ if (clientQualityBar) { clientQualityBar.classList.toggle("hidden", !showPosterF
 if (framesEl) { framesEl.classList.toggle("hidden", !showPosterFramesArea);
 }
 const todaysPosters = getStrictlyCurrentDatePosters(liveTodayStr);
+if (!isPreviewingFromAdmin && activeClientLinkToken) {
+const photoPreviewHint = resolveClientPreviewPhotoSrc(leader, activeClientLinkToken, getDisplayPosterSrc(todaysPosters[0]));
+if (photoPreviewHint) saveClientPhotoHintForToken(activeClientLinkToken, photoPreviewHint);
+updateClientLoadingWelcome(leader, activeClientLinkToken, photoPreviewHint);
+}
 const navHiddenClass = todaysPosters.length > 1 ? "" : "hidden";
 if (showPosterFramesArea) { document.getElementById("client-frames-container").innerHTML = ["png1", "png2",] .map((slotKey, idx) => { const pStrictSlot = idx === 0 ? p1StrictClient : p2StrictClient;
 const pngData = pStrictSlot.data;
@@ -6904,16 +6977,16 @@ const cFrameIdx = getFrameSlideIndex(todaysPosters.length, slotKey);
 const cPoster = todaysPosters[cFrameIdx] || todaysPosters[0];
 const cPosterSrc = getDisplayPosterSrc(cPoster);
 return `
-<div class="glass-card rounded-2xl shadow-xl border border-cyan-500/25 p-4 flex flex-col"><div class="flex items-center justify-between mb-3 gap-2"><span class="font-display font-bold text-sm text-white flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
-PNG फ्रेम ${idx + 1} </span><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "फ्रेम तैयार" : pngPending ? "PNG लोड हो रहा है..." : "फ्रेम खाली है"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />${buildLeaderWatermarkOverlayHtml(leader)} ${
+<div class="glass-card rounded-2xl shadow-xl border border-cyan-500/30 bg-gradient-to-b from-slate-900/95 via-[#0b1326] to-slate-950 p-2 sm:p-4 flex flex-col min-w-0"><div class="flex items-center justify-between mb-1.5 sm:mb-3 gap-1"><span class="font-display font-extrabold text-[11px] sm:text-sm text-white flex items-center gap-1 truncate"><span class="w-2 h-2 rounded-full shrink-0 ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
+फ्रेम ${idx + 1} </span><div class="flex items-center gap-1 shrink-0"><span class="hidden sm:inline-flex px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "तैयार" : pngPending ? "लोड हो रहा..." : "खाली"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-1.5 sm:px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] sm:text-xs font-extrabold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />${buildLeaderWatermarkOverlayHtml(leader)} ${
 pngReady
 ? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
-? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2 text-center border border-sky-400/30">
-<p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> PNG फ्रेम ${idx + 1} लोड हो रहा है...</p>
+? `<div class="absolute inset-x-2 bottom-2 z-10 rounded-lg bg-sky-950/90 text-white p-1.5 text-center border border-sky-400/30">
+<p class="text-[9px] sm:text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> फ्रेम ${idx + 1} लोड हो रहा है...</p>
 </div>`
 : ""
-} <button onclick="manualSlidePoster(-1)" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-3 grid grid-cols-2 gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5"><i class="fa-solid fa-download text-cyan-400"></i> डाउनलोड नॉर्मल </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 shadow"><i class="fa-solid fa-gem"></i> डाउनलोड हाईएस्ट </button></div></div>
+} <button onclick="manualSlidePoster(-1)" class="slide-nav-btn ${navHiddenClass} absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" class="slide-nav-btn ${navHiddenClass} absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-2 sm:mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 hover:from-emerald-400 hover:to-cyan-300 text-slate-950 text-[10px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 shadow"><i class="fa-solid fa-gem"></i> <span>डाउनलोड हाईएस्ट</span> </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-1.5 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1"><i class="fa-solid fa-download text-cyan-400"></i> <span>डाउनलोड नॉर्मल</span> </button></div></div>
 `;
 })
 .join("");
@@ -6999,10 +7072,8 @@ function applyAdminDirectoryToolbarMode(readOnlyFlag) { isLeaderDirectoryReadOnl
 const calendarSec = document.getElementById("calendar-section");
 if (calendarSec)
 calendarSec.classList.toggle("hidden", isLeaderDirectoryReadOnly);
-const addBtn = document.getElementById("add-leader-slot-btn");
-if (addBtn) addBtn.classList.toggle("hidden", isLeaderDirectoryReadOnly);
-const loadBtn = document.getElementById("load-all-leaders-btn");
-if (loadBtn) loadBtn.classList.toggle("hidden", isLeaderDirectoryReadOnly);
+const bottomBatchFooter = document.getElementById("bottom-batch-footer");
+if (bottomBatchFooter) bottomBatchFooter.classList.toggle("hidden", isLeaderDirectoryReadOnly);
 document.querySelectorAll(".admin-only-quality-btn, .admin-edit-btn").forEach((el) => { el.classList.toggle("hidden", isLeaderDirectoryReadOnly);
 });
 const dirTitle = document.getElementById("leaders-dir-title");
@@ -7147,16 +7218,32 @@ document.execCommand("copy");
 showToast("Google Apps Script code copied!", "success");
 }
 let lastCloudPullAt = 0;
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DRIVE_FETCH_TIMEOUT_MS,) { const controller = new AbortController();
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DRIVE_FETCH_TIMEOUT_MS,) {
+const maxTries = Math.max(1, Number(options.retries ?? 1));
+const fetchOpts = { ...options };
+delete fetchOpts.retries;
+for (let attempt = 1; attempt <= maxTries; attempt++) {
+const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
-try { const res = await fetch(url, { ...options, signal: controller.signal });
-if (!res.ok) return null;
+try {
+const res = await fetch(url, { ...fetchOpts, signal: controller.signal });
+if (res.status === 403 || res.status === 404) return null;
+if (!res.ok) {
+if (attempt === maxTries) return null;
+await new Promise((r) => setTimeout(r, 250 * attempt));
+continue;
+}
 const data = await res.json();
 if (data && data.apiVersion) setRemoteApiVersion(data.apiVersion);
 return data;
-} catch (err) { return null;
-} finally { clearTimeout(timer);
+} catch (err) {
+if (attempt === maxTries) return null;
+await new Promise((r) => setTimeout(r, 280 * attempt));
+} finally {
+clearTimeout(timer);
 }
+}
+return null;
 }
 async function postToDriveWithRetry(payloadObj, retries = 3) { const bodyStr = JSON.stringify(payloadObj);
 const timeoutMs = Math.min(65000, Math.max(25000, Math.round((bodyStr.length / 100000) * 1500)),);
@@ -7950,8 +8037,26 @@ options.pwHash ||
 getVolatileClientAuth(cleanedParam) ||
 (matchedLocal ? getVolatileClientAuth(matchedLocal.id) : "") || "";
 const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&token=${encodeURIComponent(resolvedToken)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
-const data = await fetchJsonWithTimeout(fastUrl, { cache: "no-store" }, 22000,);
-if (!data) { if (!isBg && !activeClientVerified) enterInvalidLeaderLinkView();
+const metaUrl = `${appState.gdriveUrl}?action=getLeaderMeta&token=${encodeURIComponent(resolvedToken)}&t=${Date.now()}`;
+if (!isBg) {
+fetchJsonWithTimeout(metaUrl, { cache: "no-store", retries: 1 }, 8000).then((metaRes) => {
+if (metaRes && metaRes.ok && metaRes.name && !activeClientVerified) {
+updateClientLoadingWelcome(metaRes.name, resolvedToken);
+}
+}).catch(() => {});
+}
+const data = await fetchJsonWithTimeout(fastUrl, { cache: "no-store", retries: 2 }, 18000,);
+if (!data) {
+if (matchedLocal && leaderSecretMatchesDecoded(matchedLocal.shareSecret, decodedToken) && !matchedLocal.isDeleted) {
+activeClientLeaderId = matchedLocal.id;
+activeClientLinkToken = resolvedToken;
+activeClientVerified = true;
+updateClientLoadingWelcome(matchedLocal, resolvedToken);
+enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+showToast("इंटरनेट धीमा है — सेव किया गया आज का पोस्टर दिखाया जा रहा है।", "info");
+return true;
+}
+if (!isBg && !activeClientVerified) enterInvalidLeaderLinkView();
 return false;
 }
 if (data.apiVersion) setRemoteApiVersion(data.apiVersion);
@@ -8021,10 +8126,6 @@ const fastMerged = upsertClientLeaderInState(data.leader);
 if (fastMerged && !fastMerged.shareSecret) fastMerged.shareSecret = decodedToken.secret;
 updateClientLoadingWelcome(fastMerged || data.leader, resolvedToken);
 saveClientNameHintForToken(resolvedToken, fastMerged || data.leader);
-if (!isBg) {
-setClientLoadingStatus("आपका आज का आधिकारिक पोस्टर और PNG फ्रेम तैयार हो रहा है...");
-await new Promise((r) => setTimeout(r, 220));
-}
 activeClientLeaderId = fastMerged ? fastMerged.id : cleanedParam;
 activeClientLinkToken = resolvedToken;
 activeClientVerified = true;
@@ -8044,8 +8145,14 @@ fastAssetFetches.push(fetchDriveAsset(vid).then((url) => { if (url) applyLeaderA
 }),);
 }
 });
-if (fastAssetFetches.length > 0) { await Promise.all(fastAssetFetches);
+if (fastAssetFetches.length > 0) { await Promise.allSettled(fastAssetFetches); }
 }
+const previewSrc = resolveClientPreviewPhotoSrc(fastMerged || data.leader, resolvedToken, (Array.isArray(data.todayPosters) && data.todayPosters[0]?.dataUrl) || "");
+if (previewSrc) saveClientPhotoHintForToken(resolvedToken, previewSrc);
+updateClientLoadingWelcome(fastMerged || data.leader, resolvedToken, previewSrc);
+if (!isBg) {
+setClientLoadingStatus("आपके नाम व फ़ोटो के साथ आज का पोस्टर तैयार है \u2728");
+await new Promise((r) => setTimeout(r, 340));
 }
 } else if (deletedLeaderSet.has(cleanedParam)) { wipeLeaderSlotAsDeleted(cleanedParam, Date.now());
 activeClientLeaderId = cleanedParam;
@@ -11792,7 +11899,7 @@ startBackgroundCloudPolling();
 }
 } else { enterInvalidLeaderLinkView();
 }
-} else if (routeGuardCheck.blocked || !isAdminUnlocked() || adminOtherWindowConflict) { document.documentElement.classList.add("admin-locked");
+} else if (routeGuardCheck.blocked || !isAdminUnlocked()) { document.documentElement.classList.add("admin-locked");
 syncAdminSecurityLockUi();
 setTimeout(() => { const pwdInput = document.getElementById("admin-password-input");
 if (pwdInput && !pwdInput.disabled && !routeGuardCheck.blocked) pwdInput.focus();

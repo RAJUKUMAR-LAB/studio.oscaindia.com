@@ -55,6 +55,7 @@ html.admin-locked:not(.is-client-link) #admin-lock-screen {
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
+  max-width: 100%;
   overscroll-behavior-y: contain;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -62,9 +63,17 @@ html {
 
 body {
   overflow-x: clip;
+  max-width: 100%;
   min-height: 100dvh;
   background-color: #070a12;
   color: #f1f5f9;
+}
+
+.glass-card,
+.glass-clean,
+.leader-card {
+  min-width: 0;
+  max-width: 100%;
 }
 
 img {
@@ -174,7 +183,14 @@ textarea:focus-visible {
   .whatsapp-pulse,
   .leader-highlight,
   .popdown-animate,
-  .shake-error {
+  .shake-error,
+  .osca-logo-float,
+  .osca-orb-a,
+  .osca-orb-b,
+  .osca-shield-ring,
+  .osca-login-enter,
+  .osca-btn-sheen::after,
+  .osca-progress-bar::after {
     animation: none !important;
   }
 }
@@ -423,4 +439,117 @@ html.is-pwa-installed .hide-when-installed {
   border-radius: 9999px;
   background: linear-gradient(90deg, transparent, #22d3ee, #34d399, transparent);
   animation: oscaProgressShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes oscaOrbDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.1);
+    opacity: 0.72;
+  }
+}
+
+@keyframes oscaOrbDriftAlt {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(-16px, 14px, 0) scale(0.95);
+    opacity: 0.6;
+  }
+}
+
+@keyframes oscaLoginEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes oscaShieldRipple {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes oscaBtnSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  45%,
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+.osca-login-grid {
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(34, 211, 238, 0.12), transparent 62%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 34px 34px, 34px 34px;
+}
+
+.osca-orb-a {
+  animation: oscaOrbDrift 7.5s ease-in-out infinite;
+}
+
+.osca-orb-b {
+  animation: oscaOrbDriftAlt 9s ease-in-out infinite;
+}
+
+.osca-login-enter {
+  animation: oscaLoginEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.osca-shield-ring {
+  animation: oscaShieldRipple 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.osca-login-card-aura {
+  background:
+    linear-gradient(155deg, rgba(15, 23, 42, 0.94) 0%, rgba(7, 11, 22, 0.97) 100%);
+  box-shadow:
+    0 24px 70px -18px rgba(0, 0, 0, 0.88),
+    0 0 42px -12px rgba(6, 182, 212, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.osca-btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.osca-btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.42),
+    transparent
+  );
+  animation: oscaBtnSheen 3.4s ease-in-out infinite;
+  pointer-events: none;
 }
