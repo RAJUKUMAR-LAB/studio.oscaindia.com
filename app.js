@@ -125,7 +125,7 @@ if (typeof crypto !== "undefined" && crypto.getRandomValues) { crypto.getRandomV
 return bytesToBase64Url(buf);
 }
 function isEncryptedLeaderToken(rawVal) { const s = String(rawVal || "").trim();
-return /^3[A-Za-z0-9_-]{22}$/.test(s) || /^E2[A-Za-z0-9_-]{24,128}$/.test(s);
+return /^4[A-Za-z0-9_-]{14}$/.test(s) || /^3[A-Za-z0-9_-]{22}$/.test(s) || /^E2[A-Za-z0-9_-]{24,128}$/.test(s);
 }
 function ensureLeaderShareSecret(leader) { if (!leader || leader.isDeleted) return "";
 if (!leader.shareSecret || !/^[A-Za-z0-9_-]{10,64}$/.test(String(leader.shareSecret))) { leader.shareSecret = generateRandomBase64UrlToken(7);
@@ -229,6 +229,10 @@ return updated;
 }
 function leaderSecretMatchesDecoded(storedSecret, decodedTok) { if (!storedSecret || !decodedTok || !decodedTok.secret) return false;
 if (constantTimeEqual(String(storedSecret), String(decodedTok.secret))) return true;
+if (decodedTok.version === 4) { const rawSec4 = base64UrlToBytes(storedSecret);
+if (!rawSec4 || rawSec4.length < 4) return false;
+return constantTimeEqual(bytesToBase64Url(rawSec4.slice(0, 4)), String(decodedTok.secret));
+}
 if (decodedTok.version === 3) { const rawSec = base64UrlToBytes(storedSecret);
 if (!rawSec || rawSec.length < 7) return false;
 return constantTimeEqual(bytesToBase64Url(rawSec.slice(0, 7)), String(decodedTok.secret));
@@ -241,7 +245,26 @@ const num = parseInt(String(leader.number || leader.id || "0"), 10) || 0;
 if (!num || num < 1 || !leader.shareSecret) return "";
 const rawSec = base64UrlToBytes(leader.shareSecret);
 const rawSalt = base64UrlToBytes(leader.shareSalt);
-if (!rawSec || rawSec.length < 7 || !rawSalt || rawSalt.length < 2) return "";
+if (!rawSec || rawSec.length < 4 || !rawSalt || rawSalt.length < 1) return "";
+if (num <= 65535) {
+const saltByte = rawSalt.slice(0, 1);
+const saltB64 = bytesToBase64Url(saltByte);
+const sec4 = rawSec.slice(0, 4);
+const plain4 = new Uint8Array(6);
+plain4[0] = (num >> 8) & 0xff;
+plain4[1] = num & 0xff;
+plain4.set(sec4, 2);
+const mask4 = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v4e|${saltB64}`);
+const cipher4 = new Uint8Array(6);
+for (let i = 0; i < 6; i++) cipher4[i] = (plain4[i] ^ mask4[i]) & 0xff;
+const mac4 = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v4m|${saltB64}|${bytesToBase64Url(cipher4)}`).slice(0, 3);
+const pkt4 = new Uint8Array(10);
+pkt4.set(saltByte, 0);
+pkt4.set(mac4, 1);
+pkt4.set(cipher4, 4);
+return `4${bytesToBase64Url(pkt4)}`;
+}
+if (rawSec.length < 7 || rawSalt.length < 2) return "";
 const saltBytes = rawSalt.slice(0, 2);
 const saltB64 = bytesToBase64Url(saltBytes);
 const sec7 = rawSec.slice(0, 7);
@@ -261,6 +284,24 @@ pkt.set(cipher, 6);
 return `3${bytesToBase64Url(pkt)}`;
 }
 function decryptEncryptedLeaderToken(rawToken) { const tok = String(rawToken || "").trim();
+if (/^4[A-Za-z0-9_-]{14}$/.test(tok)) { const pkt4 = base64UrlToBytes(tok.slice(1));
+if (!pkt4 || pkt4.length !== 10 || bytesToBase64Url(pkt4) !== tok.slice(1)) return null;
+const saltBytes4 = pkt4.slice(0, 1);
+const saltB644 = bytesToBase64Url(saltBytes4);
+const macGot4 = pkt4.slice(1, 4);
+const cipher4 = pkt4.slice(4, 10);
+const expMac4 = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v4m|${saltB644}|${bytesToBase64Url(cipher4)}`).slice(0, 3);
+let diff4 = 0;
+for (let k = 0; k < 3; k++) diff4 |= macGot4[k] ^ expMac4[k];
+if (diff4 !== 0) return null;
+const mask4 = sha256RawBytes(`${LEADER_LINK_CIPHER_KEY}|v4e|${saltB644}`);
+const plain4 = new Uint8Array(6);
+for (let i = 0; i < 6; i++) plain4[i] = (cipher4[i] ^ mask4[i]) & 0xff;
+const num4 = (plain4[0] << 8) | plain4[1];
+if (!num4 || num4 < 1) return null;
+const sec4 = bytesToBase64Url(plain4.slice(2, 6));
+return { version: 4, id: String(num4), number: num4, secret: sec4, token: tok };
+}
 if (/^3[A-Za-z0-9_-]{22}$/.test(tok)) { const pkt = base64UrlToBytes(tok.slice(1));
 if (!pkt || pkt.length !== 16 || bytesToBase64Url(pkt) !== tok.slice(1)) return null;
 const saltBytes = pkt.slice(0, 2);
@@ -336,7 +377,7 @@ return adminRouteTamperedState;
 }
 const pName = window.location.pathname || "/";
 const hashStr = window.location.hash || "";
-const allowedKeys = new Set(["view", "gdrive", "a"]);
+const allowedKeys = new Set(["view", "gdrive", "g", "a"]);
 let reason = "";
 if (!/^\/(?:index\.html)?$/i.test(pName)) { reason = "Unauthorized path detected in Admin URL."; }
 else if (hashStr.length > 0) { reason = "Unexpected URL fragment (#) modified in Admin link."; }
@@ -344,6 +385,7 @@ else { for (const [k, v] of params.entries()) {
 if (!allowedKeys.has(k)) { reason = `Unauthorized parameter "${k}" detected in Admin URL.`; break; }
 if (k === "view" && v !== "leaders") { reason = `Invalid view parameter "${v}" in Admin link.`; break; }
 if (k === "gdrive" && !/^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(v)) { reason = "Modified or untrusted Sync URL in Admin link."; break; }
+if (k === "g" && !/^[A-Za-z0-9_-]{20,128}$/.test(v)) { reason = "Modified or untrusted short Sync ID in Admin link."; break; }
 if (k === "a" && !verifyAdminLinkToken(v)) { reason = "Secured Admin Link signature (?a=) is tampered or invalid."; break; }
 }
 }
@@ -718,23 +760,103 @@ if (getPasswordCooldownRemainingMs("admin") > 0) startAdminLockCountdownTicker()
 else syncAdminSecurityLockUi();
 }
 });
-window.addEventListener("hashchange", () => validateAdminRouteSecurity());
-window.addEventListener("popstate", () => validateAdminRouteSecurity());
-window.addEventListener("pagehide", () => releaseActiveAdminWindowHeartbeat());
+let volatileAdminUnlockedToken = "";
+let volatileAdminLastActiveTs = 0;
+function enforceStrictNavigationSecurity(reason = "nav") {
+volatileAdminUnlockedToken = "";
+volatileAdminLastActiveTs = 0;
+try {
+sessionStorage.removeItem("osca_admin_unlocked");
+sessionStorage.removeItem("osca_admin_token");
+sessionStorage.removeItem("osca_admin_last_active");
+} catch (_) {}
+clearVolatileClientAuth();
+isPreviewingFromAdmin = false;
+if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+if (typeof closePhotoLightbox === "function") closePhotoLightbox();
+if (typeof scrubLockedClientDomContainers === "function") scrubLockedClientDomContainers();
+const params = new URLSearchParams(window.location.search);
+const sp = params.get("share");
+const lp = params.get("l") || params.get("leader");
+if (lp && typeof enterClientSharedView === "function") {
+const navTok = (isEncryptedLeaderToken(lp) ? String(lp).trim() : "") || activeClientLinkToken || lp;
+activeClientVerified = false;
+if (document.getElementById("client-view")) {
+enterClientSharedView(navTok, { internalLeaderId: null });
+}
+} else if (!sp) {
+if (document.getElementById("admin-lock-screen")) {
+lockAdminPanel({ silent: true, fromBroadcast: true });
+} else {
+document.documentElement.classList.add("admin-locked");
+}
+}
+}
+function isEditableMediaBypassTarget(target) {
+if (!target || target.nodeType !== 1) return false;
+const el = target.closest("input, textarea, select, [contenteditable='true'], #apps-script-code");
+return Boolean(el);
+}
+(function initGlobalMediaCopyDownloadShield() {
+if (window.__oscaMediaShieldInstalled) return;
+window.__oscaMediaShieldInstalled = true;
+document.addEventListener("contextmenu", (e) => {
+if (isEditableMediaBypassTarget(e.target)) return;
+e.preventDefault();
+e.stopPropagation();
+}, true);
+document.addEventListener("dragstart", (e) => {
+const t = e.target;
+if (!t || t.nodeType !== 1) return;
+if (t.tagName === "IMG" || t.tagName === "CANVAS" || t.closest(".osca-media-shield, .photo-grid-card, .leader-card, .osca-frame-card, #photo-lightbox-modal")) {
+e.preventDefault();
+e.stopPropagation();
+}
+}, true);
+document.addEventListener("selectstart", (e) => {
+if (isEditableMediaBypassTarget(e.target)) return;
+e.preventDefault();
+}, true);
+document.addEventListener("keydown", (e) => {
+if (e && (e.ctrlKey || e.metaKey)) {
+const k = String(e.key || "").toLowerCase();
+if (k === "s" || k === "u" || k === "p") {
+e.preventDefault();
+e.stopPropagation();
+}
+}
+}, true);
+})();
+window.addEventListener("hashchange", () => {
+validateAdminRouteSecurity();
+const p = new URLSearchParams(window.location.search);
+if (!p.get("share")) enforceStrictNavigationSecurity("hashchange");
+});
+window.addEventListener("popstate", () => {
+validateAdminRouteSecurity();
+enforceStrictNavigationSecurity("popstate");
+});
+window.addEventListener("pagehide", () => {
+releaseActiveAdminWindowHeartbeat();
+enforceStrictNavigationSecurity("pagehide");
+});
+window.addEventListener("pageshow", (ev) => {
+const navEnt = (typeof performance !== "undefined" && performance.getEntriesByType) ? performance.getEntriesByType("navigation")[0] : null;
+if ((ev && ev.persisted) || (navEnt && navEnt.type === "back_forward")) {
+enforceStrictNavigationSecurity("pageshow-bfcache");
+}
+});
 window.addEventListener("beforeunload", () => releaseActiveAdminWindowHeartbeat());
-function touchAdminSessionActivity() { if (sessionStorage.getItem("osca_admin_unlocked") === "true") { sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
+function touchAdminSessionActivity() { if (volatileAdminUnlockedToken) { volatileAdminLastActiveTs = Date.now();
 }
 }
 function isAdminUnlocked() {
 if (validateAdminRouteSecurity().blocked) return false;
 if (getPasswordCooldownRemainingMs("admin") > 0) return false;
-if (sessionStorage.getItem("osca_admin_unlocked") !== "true") return false;
-const tok = sessionStorage.getItem("osca_admin_token");
-if (!tok || tok !== getExpectedAdminPasswordHash()) return false;
-const lastAct = Number(sessionStorage.getItem("osca_admin_last_active") || "0",);
-if (lastAct && Date.now() - lastAct > ADMIN_SESSION_IDLE_MS) { sessionStorage.removeItem("osca_admin_unlocked");
-sessionStorage.removeItem("osca_admin_token");
-sessionStorage.removeItem("osca_admin_last_active");
+if (!volatileAdminUnlockedToken) return false;
+if (!constantTimeEqual(volatileAdminUnlockedToken, getExpectedAdminPasswordHash())) return false;
+if (volatileAdminLastActiveTs && Date.now() - volatileAdminLastActiveTs > ADMIN_SESSION_IDLE_MS) { volatileAdminUnlockedToken = "";
+volatileAdminLastActiveTs = 0;
 return false;
 }
 return true;
@@ -775,9 +897,13 @@ const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedAdminPasswordHash();
 if (entered && constantTimeEqual(sha256Hex(entered), expectedHash)) { clearFailedPasswordAttempts("admin");
 await _secGuardWriteQueue;
-sessionStorage.setItem("osca_admin_unlocked", "true");
-sessionStorage.setItem("osca_admin_token", expectedHash);
-sessionStorage.setItem("osca_admin_last_active", String(Date.now()));
+volatileAdminUnlockedToken = expectedHash;
+volatileAdminLastActiveTs = Date.now();
+try {
+sessionStorage.removeItem("osca_admin_unlocked");
+sessionStorage.removeItem("osca_admin_token");
+sessionStorage.removeItem("osca_admin_last_active");
+} catch (_) {}
 registerActiveAdminWindowHeartbeat();
 if (adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_UNLOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID }); } catch (_) {} }
 document.documentElement.classList.remove("admin-locked");
@@ -820,9 +946,14 @@ if (!input.disabled) input.focus();
 }
 }
 function lockAdminPanel(opts = {}) { if (typeof closeStudioEditor === "function") closeStudioEditor(true);
+if (typeof closePhotoLightbox === "function") closePhotoLightbox();
+volatileAdminUnlockedToken = "";
+volatileAdminLastActiveTs = 0;
+try {
 sessionStorage.removeItem("osca_admin_unlocked");
 sessionStorage.removeItem("osca_admin_token");
 sessionStorage.removeItem("osca_admin_last_active");
+} catch (_) {}
 releaseActiveAdminWindowHeartbeat();
 if (!opts.fromBroadcast && adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_LOCKED_ELSEWHERE", tabId: ADMIN_TAB_ID }); } catch (_) {} }
 document.documentElement.classList.add("admin-locked");
@@ -844,7 +975,7 @@ if (input && !input.disabled) input.focus();
 ["click", "keydown"].forEach((evtName) => { window.addEventListener(evtName, () => { touchAdminSessionActivity(); registerActiveAdminWindowHeartbeat(); }, { passive: true, });
 });
 setInterval(() => { if (isAdminUnlocked()) registerActiveAdminWindowHeartbeat();
-if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && sessionStorage.getItem("osca_admin_unlocked") === "true" && !isAdminUnlocked()
+if (typeof activeClientLeaderId !== "undefined" && !activeClientLeaderId && volatileAdminUnlockedToken && !isAdminUnlocked()
 ) { lockAdminPanel();
 }
 }, 5000);
@@ -875,7 +1006,10 @@ const OSCA_OFFICIAL_SIGNATURE_DARK_URL =
 // PASTE YOUR GOOGLE APPS SCRIPT /exec URL INSIDE THE QUOTES BELOW ONCE
 // Example: "https://script.google.com/macros/s/AKfycbxxxxxxxxxxxx/exec"
 // Once pasted here, Phone, Laptop, PC & all Leader Links sync automatically with zero setup!
-const DEFAULT_GDRIVE_URL = "";
+const isLocalDevHost = typeof window !== "undefined" && /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
+const DEFAULT_GDRIVE_URL = isLocalDevHost
+  ? ""
+  : "https://script.google.com/macros/s/AKfycbyihDM74t2DktZ-rxjmFCYVjrjhaq60QIGd0YGaWA64V-GggZobpngE1CHMXEYuQSpUlw/exec";
 function sanitizeSafeUrl(rawUrl, allowMediaData = false) { const s = String(rawUrl || "").trim();
 if (!s) return "";
 const lower = s.toLowerCase();
@@ -1282,14 +1416,30 @@ pill.classList.remove("hidden");
 } else { pill.classList.add("hidden");
 }
 }
-function reloadClientOscaWebsite() { const frame = document.getElementById("client-osca-website-frame");
-if (!frame) return;
-frame.src = OSCA_OFFICIAL_WEBSITE;
-showToast("oscaindia.com रीलोड हो रहा है...", "info");
+function buildRefreshedOscaWebsiteUrl() { const sep = OSCA_OFFICIAL_WEBSITE.includes("?") ? "&" : "?";
+return `${OSCA_OFFICIAL_WEBSITE}${sep}refresh=${Date.now()}`;
 }
-function scheduleDeferredOscaWebsiteLoad() { const frame = document.getElementById("client-osca-website-frame");
-if (!frame || frame.getAttribute("src")) return;
-const loadNow = () => { if (!frame.getAttribute("src")) { frame.src = frame.getAttribute("data-src") || OSCA_OFFICIAL_WEBSITE;
+function reloadClientOscaWebsite(silent = false) { const frame = document.getElementById("client-osca-website-frame");
+if (!frame) return;
+frame.src = buildRefreshedOscaWebsiteUrl();
+if (!silent) showToast("oscaindia.com रीलोड हो रहा है...", "info");
+}
+function openFreshOscaWebsite(event, anchorEl) { if (event && typeof event.preventDefault === "function") event.preventDefault();
+const freshUrl = buildRefreshedOscaWebsiteUrl();
+reloadClientOscaWebsite(true);
+try {
+const win = window.open(freshUrl, "_blank", "noopener,noreferrer");
+if (win) return false;
+} catch (_) {}
+if (anchorEl && anchorEl.setAttribute) {
+anchorEl.setAttribute("href", freshUrl);
+}
+return true;
+}
+function scheduleDeferredOscaWebsiteLoad(forceRefresh = false) { const frame = document.getElementById("client-osca-website-frame");
+if (!frame) return;
+if (frame.getAttribute("src") && !forceRefresh) return;
+const loadNow = () => { if (forceRefresh || !frame.getAttribute("src")) { frame.src = buildRefreshedOscaWebsiteUrl();
 }
 if (oscaWebsiteObserver) { oscaWebsiteObserver.disconnect();
 oscaWebsiteObserver = null;
@@ -1298,6 +1448,9 @@ if (oscaWebsiteDeferredTimer) { clearTimeout(oscaWebsiteDeferredTimer);
 oscaWebsiteDeferredTimer = null;
 }
 };
+if (forceRefresh && frame.getAttribute("src")) { loadNow();
+return;
+}
 if ("IntersectionObserver" in window && !oscaWebsiteObserver) { oscaWebsiteObserver = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadNow();
 }, { rootMargin: "300px" },);
 oscaWebsiteObserver.observe(frame);
@@ -1763,6 +1916,7 @@ try { localStorage.setItem("osca_state_meta_backup", JSON.stringify(redactedMeta
 } catch (err) {}
 writeLeaderPngLocalFallback(appState.leaders || []);
 if (!dbInstance) return Promise.resolve(false);
+const isClosingErr = (err) => /closing|InvalidStateError|AbortError/i.test(`${err?.name || ""} ${err?.message || err || ""}`);
 return new Promise((resolve) => { try { const tx = dbInstance.transaction([STORE_NAME, CONFIG_STORE, ASSETS_STORE], "readwrite",);
 const store = tx.objectStore(STORE_NAME);
 const cfgStore = tx.objectStore(CONFIG_STORE);
@@ -1775,7 +1929,6 @@ pendingDbIds.push(aid);
 store.put(compactSnapshot, "fullState");
 cfgStore.put(appState.gdriveUrl || "", "gdriveUrl");
 cfgStore.put(Array.from(syncedAssetIds), "syncedAssetIds");
-const isClosingErr = (err) => /closing|InvalidStateError/i.test(`${err?.name || ""} ${err?.message || err || ""}`);
 const saveMetaOnlyFallback = (reason) => {
 if (isClosingErr(reason)) { resolve(false); return; }
 try { const mTx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite");
@@ -2054,15 +2207,18 @@ function updateClientLoadingWelcome(leaderOrName, tokenStr = "", photoSrcHint = 
   if (statusEl && resolvedName) {
     statusEl.textContent = "आपके नाम व फ़ोटो के साथ आज का विशेष पोस्टर तैयार हो रहा है \u2728 कृपया प्रतीक्षा करें...";
   }
+  const crestEl = document.getElementById("client-loading-neta-crest");
   if (photoWrapEl && photoImgEl) {
     const resolvedPhoto = resolveClientPreviewPhotoSrc(leaderObj, tokenStr, photoSrcHint);
     if (resolvedPhoto) {
       if (photoImgEl.getAttribute("src") !== resolvedPhoto) photoImgEl.setAttribute("src", resolvedPhoto);
       photoWrapEl.classList.remove("hidden");
       photoWrapEl.classList.add("flex");
+      if (crestEl) crestEl.classList.add("hidden");
     } else {
       photoWrapEl.classList.add("hidden");
       photoWrapEl.classList.remove("flex");
+      if (crestEl) crestEl.classList.remove("hidden");
     }
   }
 }
@@ -2849,17 +3005,17 @@ if (!displaySrc && appState.gdriveUrl && poster.id) { missingThumbPosters.push({
 cards.push(`
 <div onclick="jumpToSavedDate('${dateKey}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-cyan-400/60 shadow-sm text-left transition cursor-pointer"> ${
 displaySrc
-? `<img src="${displaySrc}" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />`
+? `<img src="${displaySrc}" draggable="false" loading="lazy" decoding="async" alt="${dateKey}" class="w-full h-full object-cover group-hover:scale-105 transition" />`
 : `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse px-2 text-center">Loading thumbnail...</div>`
-} <span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[9px] font-bold uppercase">
-Poster </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateKey}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateKey}', '${poster.id}')" title="Delete Permanently" class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-500/20 text-white text-[10px] font-bold truncate"><i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)} </span></div>
+} <span class="osca-media-shield cursor-pointer" oncontextmenu="return false;" ondragstart="return false;"></span><span class="pointer-events-none z-20 absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[9px] font-bold uppercase">
+Poster </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openPosterStudioEditor('${dateKey}', '${poster.id}')" title="Edit Poster in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); removeDatePoster('${dateKey}', '${poster.id}')" title="Delete Permanently" class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none z-20 absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-500/20 text-white text-[10px] font-bold truncate"><i class="fa-regular fa-calendar mr-1 text-cyan-400"></i>${formatDisplayDate(dateKey)} </span></div>
 `);
 } else { const { leader, slot, slotKey, dateKey, src } = itemWrap.entry;
 const libLeaderName = getLeaderDisplayNameForDate(leader, dateKey || targetDate);
 const dateTag = dateKey ? ` • ${formatDisplayDate(dateKey)}` : "";
 cards.push(`
-<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" loading="lazy" decoding="async" alt="${escapeHtml(libLeaderName)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${dateKey}')" title="Edit ${slot} in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
-class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-200 text-[10px] font-bold truncate">
+<div onclick="jumpToLeaderSection('${leader.id}')" role="button" tabindex="0" class="photo-grid-card group relative aspect-4-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-emerald-400/60 shadow-sm text-left transition cursor-pointer"><img src="${getRenderSrc(src)}" draggable="false" loading="lazy" decoding="async" alt="${escapeHtml(libLeaderName)}" class="w-full h-full object-contain group-hover:scale-105 transition" /><span class="osca-media-shield cursor-pointer" oncontextmenu="return false;" ondragstart="return false;"></span><span class="pointer-events-none z-20 absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-emerald-500/30 text-emerald-300 text-[9px] font-bold uppercase"> ${slot} </span><div class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"><button type="button" onclick="event.stopPropagation(); openLeaderPngStudioEditor('${leader.id}', '${slotKey}', '${dateKey}')" title="Edit ${slot} in Studio" class="admin-edit-btn w-7 h-7 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" onclick="event.stopPropagation(); confirmDeleteLeaderAssetFromLibrary('${slotKey}', '${leader.id}', '${dateKey}')" title="Delete ${slot} Permanently"
+class="w-7 h-7 rounded-lg bg-red-600/95 hover:bg-red-500 text-white flex items-center justify-center text-xs shadow-md transition"><i class="fa-solid fa-trash-can"></i></button></div><span class="pointer-events-none z-20 absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/30 text-emerald-200 text-[10px] font-bold truncate">
 #${leader.number} ${escapeHtml(libLeaderName)}${escapeHtml(dateTag)} </span></div>
 `);
 }
@@ -3069,9 +3225,9 @@ const isChecked = selectedDatePosterIds.has(poster.id);
 return `
 <div class="photo-grid-card group relative bg-slate-900 rounded-xl overflow-hidden border ${isChecked ? "border-emerald-400 ring-2 ring-emerald-400/50" : "border-slate-700"} shadow-sm aspect-4-5 transition"> ${
 displaySrc
-? `<img src="${displaySrc}" onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" loading="lazy" decoding="async" alt="${escapeHtml(poster.name || `Poster ${idx + 1}`)}" class="w-full h-full object-cover cursor-pointer" />`
-: `<div onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-xs font-semibold animate-pulse cursor-pointer">Loading...</div>`
-} <button type="button" onclick="event.stopPropagation(); toggleDatePosterSelection('${poster.id}')" title="${isChecked ? "Deselect Photo" : "Select Photo to Share"}" class="app-tap absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-extrabold shadow-md flex items-center gap-0.5 sm:gap-1 transition ${
+? `<img src="${displaySrc}" draggable="false" loading="lazy" decoding="async" alt="${escapeHtml(poster.name || `Poster ${idx + 1}`)}" class="w-full h-full object-cover" />`
+: `<div class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-xs font-semibold animate-pulse">Loading...</div>`
+} <span onclick="openPhotoLightbox('date', '${dateStr}', '${poster.id}')" oncontextmenu="return false;" ondragstart="return false;" class="osca-media-shield cursor-pointer"></span><button type="button" onclick="event.stopPropagation(); toggleDatePosterSelection('${poster.id}')" title="${isChecked ? "Deselect Photo" : "Select Photo to Share"}" class="app-tap absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-extrabold shadow-md flex items-center gap-0.5 sm:gap-1 transition ${
 isChecked
 ? "bg-emerald-500 border-emerald-300 text-slate-950"
 : "bg-slate-950/90 border-slate-600 text-slate-200 hover:border-emerald-400"
@@ -3388,9 +3544,9 @@ const frameIdx = getFrameSlideIndex(roPosters.length, slotKey);
 const framePosterSrc = getDisplayPosterSrc(roPosters[frameIdx]) || activePosterSrc;
 const navHiddenClass = totalSlides > 1 ? "" : "hidden";
 return `
-<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${frameIdx + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)} ${
+<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col"><div class="flex items-center justify-between mb-2.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span> ${frameLabel} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 text-[10px] font-bold"> ${frameIdx + 1}/${totalSlides} </span></div><div class="relative w-full max-w-[280px] mx-auto aspect-4-5 rounded-xl overflow-hidden bg-slate-950 shadow-inner border border-slate-700 select-none"><img src="${framePosterSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)} ${
 pngReady
-? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+? `<img src="${pngSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
 ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2 text-center border border-sky-400/30">
 <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading ${frameLabel}...</p>
@@ -3398,7 +3554,7 @@ pngReady
 : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/85 text-white p-2 text-center border border-slate-700">
 <p class="text-[11px] font-bold text-slate-300">${frameLabel} Pending</p>
 </div>`
-} <button onclick="manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-3 grid grid-cols-2 gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"><i class="fa-solid fa-download text-cyan-400"></i> Download Normal </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-xs"><i class="fa-solid fa-gem"></i> Download Highest </button></div></div>
+} <span class="osca-media-shield" oncontextmenu="return false;" ondragstart="return false;"></span><button onclick="manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" title="Next Poster" class="slide-nav-btn ${navHiddenClass} absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-3 grid grid-cols-2 gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"><i class="fa-solid fa-download text-cyan-400"></i> Download Normal </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-xs"><i class="fa-solid fa-gem"></i> Download Highest </button></div></div>
 `;
 })
 .join("");
@@ -3719,10 +3875,10 @@ function renderPngFrameCard(
           ? "cursor-pointer group/frame hover:ring-2 hover:ring-cyan-400/75 transition"
           : ""
       }">
-        <img src="${framePosterSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)}
+        <img src="${framePosterSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Today's Poster" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover transition-opacity duration-500" />${buildLeaderWatermarkOverlayHtml(leader)}
         ${
           pngReady
-            ? `<img src="${pngSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />${
+            ? `<img src="${pngSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="${frameLabel}" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />${
                 getStrictPostersForDate(activeDate, true).length > 0
                   ? `<span class="admin-edit-btn pointer-events-none absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full bg-indigo-600/90 border border-indigo-300/40 text-white text-[9px] font-extrabold shadow flex items-center gap-1 opacity-90 group-hover/frame:opacity-100"><i class="fa-solid fa-pen-to-square text-cyan-300"></i> Edit Frame ${slotKey === "png2" ? "2" : "1"}</span>`
                   : ""
@@ -3736,6 +3892,7 @@ function renderPngFrameCard(
                  <p class="text-[10px] text-slate-300">Upload PNG for ${formatDisplayDate(activeDate)} or paste Drive link</p>
                </div>`
         }
+        <span class="osca-media-shield" oncontextmenu="return false;" ondragstart="return false;"></span>
         <button onclick="event.stopPropagation(); manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
           <i class="fa-solid fa-chevron-left"></i>
         </button>
@@ -6303,7 +6460,13 @@ const leader = appState.leaders.find((l) => l.id === leaderId);
 const encToken = leader ? encryptLeaderLinkToken(leader) : "";
 if (encToken) { url.searchParams.set("l", encToken);
 }
-if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) { url.searchParams.set("gdrive", appState.gdriveUrl);
+const activeGUrl = String(appState.gdriveUrl || "").trim();
+const defGUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+if (activeGUrl && activeGUrl !== defGUrl) {
+const macroMatch = !isLocalDevHost ? activeGUrl.match(/^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]+)\/exec$/i) : null;
+if (macroMatch) { url.searchParams.set("g", macroMatch[1]);
+} else { url.searchParams.set("gdrive", activeGUrl);
+}
 }
 return url.toString();
 }
@@ -6730,7 +6893,7 @@ const leader = resolveLeaderByParam(paramLeader, { internalLeaderId: activeClien
 if (!leader) return;
 const input = document.getElementById("client-password-input");
 const errorEl = document.getElementById("client-password-error");
-const lockCard = document.getElementById("client-lock-screen");
+const lockCard = document.getElementById("client-lock-card") || document.getElementById("client-lock-screen");
 const entered = String(input ? input.value : "").trim();
 const expectedHash = getExpectedLeaderPasswordHash(leader);
 if (entered && expectedHash && constantTimeEqual(sha256Hex(entered), expectedHash)) {
@@ -6909,6 +7072,7 @@ document.getElementById("mode-badge").innerHTML =
 setTimeout(() => { const inp = document.getElementById("client-password-input");
 if (inp) inp.focus();
 }, 60);
+scheduleDeferredOscaWebsiteLoad(false);
 return;
 }
 if (lockScreen) lockScreen.classList.add("hidden");
@@ -6977,16 +7141,16 @@ const cFrameIdx = getFrameSlideIndex(todaysPosters.length, slotKey);
 const cPoster = todaysPosters[cFrameIdx] || todaysPosters[0];
 const cPosterSrc = getDisplayPosterSrc(cPoster);
 return `
-<div class="glass-card rounded-2xl shadow-xl border border-cyan-500/30 bg-gradient-to-b from-slate-900/95 via-[#0b1326] to-slate-950 p-2 sm:p-4 flex flex-col min-w-0"><div class="flex items-center justify-between mb-1.5 sm:mb-3 gap-1"><span class="font-display font-extrabold text-[11px] sm:text-sm text-white flex items-center gap-1 truncate"><span class="w-2 h-2 rounded-full shrink-0 ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
-फ्रेम ${idx + 1} </span><div class="flex items-center gap-1 shrink-0"><span class="hidden sm:inline-flex px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "तैयार" : pngPending ? "लोड हो रहा..." : "खाली"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-1.5 sm:px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] sm:text-xs font-extrabold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner"><img src="${cPosterSrc}" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />${buildLeaderWatermarkOverlayHtml(leader)} ${
+<div class="glass-card osca-frame-card ${idx === 0 ? "osca-stagger-2" : "osca-stagger-3"} rounded-2xl shadow-xl border border-cyan-500/30 bg-gradient-to-b from-slate-900/95 via-[#0b1326] to-slate-950 p-2 sm:p-4 flex flex-col min-w-0"><div class="flex items-center justify-between mb-1.5 sm:mb-3 gap-1"><span class="font-display font-extrabold text-[11px] sm:text-sm text-white flex items-center gap-1 truncate"><span class="w-2 h-2 rounded-full shrink-0 ${pngReady ? "bg-emerald-400" : pngPending ? "bg-sky-400 animate-pulse" : "bg-amber-400"}"></span>
+फ्रेम ${idx + 1} </span><div class="flex items-center gap-1 shrink-0"><span class="hidden sm:inline-flex px-2 py-0.5 rounded-full ${pngReady ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300" : pngPending ? "bg-sky-500/15 border border-sky-500/30 text-sky-300" : "bg-amber-500/15 border border-amber-500/30 text-amber-300"} text-[10px] font-bold"> ${pngReady ? "तैयार" : pngPending ? "लोड हो रहा..." : "खाली"} </span><span data-frame-slot="${slotKey}" class="slide-counter-badge px-1.5 sm:px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] sm:text-xs font-extrabold"> ${cFrameIdx + 1}/${todaysPosters.length} </span></div></div><div class="relative w-full aspect-4-5 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner select-none"><img src="${cPosterSrc}" draggable="false" decoding="async" referrerpolicy="no-referrer" alt="आज का पोस्टर" data-frame-slot="${slotKey}" class="live-today-poster-img absolute inset-0 w-full h-full object-cover" />${buildLeaderWatermarkOverlayHtml(leader)} ${
 pngReady
-? `<img src="${pngSrc}" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
+? `<img src="${pngSrc}" draggable="false" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', '${slotKey}')" alt="लीडर फ्रेम" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />`
 : pngPending
 ? `<div class="absolute inset-x-2 bottom-2 z-10 rounded-lg bg-sky-950/90 text-white p-1.5 text-center border border-sky-400/30">
 <p class="text-[9px] sm:text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> फ्रेम ${idx + 1} लोड हो रहा है...</p>
 </div>`
 : ""
-} <button onclick="manualSlidePoster(-1)" class="slide-nav-btn ${navHiddenClass} absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" class="slide-nav-btn ${navHiddenClass} absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-2 sm:mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 hover:from-emerald-400 hover:to-cyan-300 text-slate-950 text-[10px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 shadow"><i class="fa-solid fa-gem"></i> <span>डाउनलोड हाईएस्ट</span> </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-1.5 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1"><i class="fa-solid fa-download text-cyan-400"></i> <span>डाउनलोड नॉर्मल</span> </button></div></div>
+} <span class="osca-media-shield" oncontextmenu="return false;" ondragstart="return false;"></span><button onclick="manualSlidePoster(-1)" class="slide-nav-btn ${navHiddenClass} absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-left"></i></button><button onclick="manualSlidePoster(1)" class="slide-nav-btn ${navHiddenClass} absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/65 text-white flex items-center justify-center text-[10px] sm:text-sm"><i class="fa-solid fa-chevron-right"></i></button></div><div class="mt-2 sm:mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2"><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 'hq', enhance: true })" class="app-tap osca-btn-sheen py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 hover:from-emerald-400 hover:to-cyan-300 text-slate-950 text-[10px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 shadow"><i class="fa-solid fa-gem"></i> <span>डाउनलोड हाईएस्ट</span> </button><button type="button" onclick="downloadCompositeHD('${leader.id}', '${slotKey}', null, { scale: 1, enhance: false })" class="app-tap py-1.5 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1"><i class="fa-solid fa-download text-cyan-400"></i> <span>डाउनलोड नॉर्मल</span> </button></div></div>
 `;
 })
 .join("");
@@ -7033,13 +7197,14 @@ allGrid.innerHTML = visiblePosters
 if (!dispSrc && appState.gdriveUrl) missingClientThumbs.push(p);
 const isCurrent = p.id === activePosterId;
 return `
-<button type="button" onclick="selectClientTodayPoster(${pIdx}, '${escapeHtml(p.id)}')" title="ऊपर फ्रेम में पोस्टर #${pIdx + 1} देखें व डाउनलोड करें" class="photo-grid-card w-full text-left cursor-pointer rounded-xl border ${isCurrent ? "border-cyan-400 ring-2 ring-cyan-400/60 bg-slate-900" : "border-slate-800 bg-slate-900/75 hover:border-cyan-400/70"} p-2 flex flex-col gap-1.5 transition"><span class="w-full flex items-center justify-between text-[11px] font-bold text-slate-200"><span>#${pIdx + 1}${isCurrent ? " • फ्रेम में" : ""}</span><span class="text-cyan-300 text-[10px]">${formatDisplayDate(liveTodayStr)}</span></span><span class="relative block w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 transition"> ${
+<button type="button" onclick="selectClientTodayPoster(${pIdx}, '${escapeHtml(p.id)}')" title="ऊपर फ्रेम में पोस्टर #${pIdx + 1} देखें व डाउनलोड करें" class="photo-grid-card osca-poster-tile w-full text-left cursor-pointer rounded-xl border ${isCurrent ? "border-cyan-400 ring-2 ring-cyan-400/60 bg-slate-900 shadow-lg shadow-cyan-500/15" : "border-slate-800 bg-slate-900/75 hover:border-cyan-400/70"} p-2 flex flex-col gap-1.5 transition"><span class="w-full flex items-center justify-between text-[11px] font-bold text-slate-200"><span>#${pIdx + 1}${isCurrent ? " • फ्रेम में" : ""}</span><span class="text-cyan-300 text-[10px]">${formatDisplayDate(liveTodayStr)}</span></span><span class="relative block w-full aspect-4-5 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 transition"> ${
 dispSrc
-? `<img src="${dispSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="पोस्टर ${pIdx + 1}" class="w-full h-full object-cover" />`
+? `<img src="${dispSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="पोस्टर ${pIdx + 1}" class="w-full h-full object-cover" />`
 : `<span class="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] font-bold animate-pulse">लोड हो रहा है...</span>`
 }
 ${buildLeaderWatermarkOverlayHtml(leader, "poster")}
-${frame1Src ? `<img src="${frame1Src}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'png1')" alt="फ्रेम 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+${frame1Src ? `<img src="${frame1Src}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="handleLeaderPngLoadError(this, '${leader.id}', 'png1')" alt="फ्रेम 1" class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10" />` : ""}
+<span class="osca-media-shield cursor-pointer" oncontextmenu="return false;" ondragstart="return false;"></span>
 </span></button>
 `;
 })
@@ -7064,7 +7229,7 @@ syncAutoSlideButtonsUI();
 syncDownloadQualityControlsUI();
 if (appState.gdriveUrl) { hydrateSingleLeaderOnDemand(leader.id);
 }
-scheduleDeferredOscaWebsiteLoad();
+scheduleDeferredOscaWebsiteLoad(!options.preserveScroll);
 if (!options.preserveScroll) { window.scrollTo({ top: 0, behavior: "smooth" });
 }
 }
@@ -9034,12 +9199,12 @@ grid.innerHTML = visibleItems
 return `
 <div class="photo-grid-card group relative rounded-xl overflow-hidden bg-slate-900 border border-slate-700 hover:border-cyan-400/70 shadow-md flex flex-col transition"><button type="button" onclick="openPhotoLightbox('share', '${activeShareState.shareId}', '${item.id}')" class="relative w-full aspect-4-5 bg-slate-950 overflow-hidden block text-left"> ${
 dispSrc
-? `<img src="${dispSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="${escapeHtml(item.name || `पोस्टर ${idx + 1}`)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
+? `<img src="${dispSrc}" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="${escapeHtml(item.name || `पोस्टर ${idx + 1}`)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
 : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800/80 text-slate-400 text-[11px] font-bold animate-pulse gap-1.5 px-2 text-center">
 <i class="fa-solid fa-image text-lg text-cyan-400"></i>
 <span>लोड हो रहा है #${idx + 1}...</span>
 </div>`
-} <span class="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[10px] font-extrabold">
+} <span class="osca-media-shield cursor-pointer" oncontextmenu="return false;" ondragstart="return false;"></span><span class="pointer-events-none z-20 absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-cyan-500/30 text-cyan-300 text-[10px] font-extrabold">
 #${idx + 1} </span></button><div class="p-2 flex items-center justify-between gap-1.5 bg-slate-950/80 border-t border-slate-800">
 <span class="text-[11px] font-semibold text-slate-300 truncate">${escapeHtml(item.name || `पोस्टर ${idx + 1}`)}</span>
 <button type="button" onclick="downloadSingleSharedPhoto('${item.id}')" title="ओरिजिनल पोस्टर डाउनलोड करें" class="app-tap shrink-0 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition"><i class="fa-solid fa-download"></i><span>सेव करें</span></button></div></div>
@@ -11832,7 +11997,10 @@ const shareParam = params.get("share");
 const sharedLeaderParam = params.get("l") || params.get("leader");
 const viewModeParam = params.get("view");
 const routeGuardCheck = (!shareParam && !sharedLeaderParam) ? validateAdminRouteSecurity() : { blocked: false };
-const urlGdrive = !routeGuardCheck.blocked ? params.get("gdrive") : null;
+const urlGShort = !routeGuardCheck.blocked ? params.get("g") : null;
+const urlGdrive = !routeGuardCheck.blocked
+  ? (params.get("gdrive") || (urlGShort ? `https://script.google.com/macros/s/${urlGShort.trim()}/exec` : null))
+  : null;
 if (urlGdrive) { appState.gdriveUrl = urlGdrive.trim();
 localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
 }
@@ -11841,6 +12009,7 @@ ensureLeaderSlots();
 updateGDriveStatus();
 if (urlGdrive) { const cleanUrl = new URL(window.location.href);
 cleanUrl.searchParams.delete("gdrive");
+cleanUrl.searchParams.delete("g");
 window.history.replaceState({}, "", cleanUrl.toString());
 }
 if (!shareParam && !sharedLeaderParam) {

@@ -1,12 +1,13 @@
-const OSCA_SW_CACHE = "osca-studio-app-v31";
+const OSCA_SW_CACHE = "osca-studio-app-v33";
 const OSCA_CORE_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./app.js",
-  "./route-guard.js",
+  "./styles.css?v=3.30",
+  "./app.js?v=3.30",
+  "./route-guard.js?v=3.30",
   "./tailwind-config.js",
-  "./manifest.webmanifest"
+  "./manifest.webmanifest",
+  "./manifest.webmanifest?v=3.30"
 ];
 
 self.addEventListener("install", (event) => {

@@ -1,5 +1,27 @@
 (function () {
   var docEl = document.documentElement;
+  function wipeOscaSessionUnlocks() {
+    try {
+      sessionStorage.removeItem("osca_admin_unlocked");
+      sessionStorage.removeItem("osca_admin_token");
+      sessionStorage.removeItem("osca_admin_last_active");
+      for (var si = sessionStorage.length - 1; si >= 0; si--) {
+        var sk = sessionStorage.key(si);
+        if (sk && sk.indexOf("osca_client_auth_") === 0) sessionStorage.removeItem(sk);
+      }
+    } catch (_) {}
+  }
+  wipeOscaSessionUnlocks();
+  window.addEventListener("pageshow", function (ev) {
+    var nav = (typeof performance !== "undefined" && performance.getEntriesByType) ? performance.getEntriesByType("navigation")[0] : null;
+    if ((ev && ev.persisted) || (nav && nav.type === "back_forward")) {
+      wipeOscaSessionUnlocks();
+      var pNow = new URLSearchParams(window.location.search);
+      if (!pNow.get("share") && !pNow.get("l") && !pNow.get("leader")) {
+        docEl.classList.add("admin-locked");
+      }
+    }
+  });
   try {
     if (
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
@@ -23,13 +45,14 @@
     return;
   }
   docEl.classList.add("admin-locked");
-  var allowedKeys = { view: true, gdrive: true, a: true };
+  var allowedKeys = { view: true, gdrive: true, g: true, a: true };
   var tampered = false;
   if (!/^\/(?:index\.html)?$/i.test(pName) || hash.length > 0) tampered = true;
   params.forEach(function (val, key) {
     if (!allowedKeys[key]) tampered = true;
     else if (key === "view" && val !== "leaders") tampered = true;
     else if (key === "gdrive" && !/^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(val)) tampered = true;
+    else if (key === "g" && !/^[A-Za-z0-9_-]{20,128}$/.test(val)) tampered = true;
     else if (key === "a" && !/^A1[A-Za-z0-9_-]{24,64}$/.test(val)) tampered = true;
   });
   var activeLockUntil = 0;
@@ -50,11 +73,7 @@
     }
   }
   if (tampered || activeLockUntil > Date.now()) {
-    try {
-      sessionStorage.removeItem("osca_admin_unlocked");
-      sessionStorage.removeItem("osca_admin_token");
-      sessionStorage.removeItem("osca_admin_last_active");
-    } catch (_) {}
+    wipeOscaSessionUnlocks();
   }
   if (tampered) docEl.classList.add("admin-route-blocked");
 })();

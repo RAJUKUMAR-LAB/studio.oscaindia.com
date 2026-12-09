@@ -42,6 +42,15 @@ html.is-share-link .admin-edit-btn {
 html.admin-locked:not(.is-client-link) #admin-lock-screen {
   display: flex !important;
 }
+html.is-client-link #client-view:not(.hidden),
+#client-view:not(.hidden) {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+#client-lock-screen:not(.hidden) {
+  display: flex !important;
+}
 
 :root {
   color-scheme: dark;
@@ -190,7 +199,15 @@ textarea:focus-visible {
   .osca-shield-ring,
   .osca-login-enter,
   .osca-btn-sheen::after,
-  .osca-progress-bar::after {
+  .osca-progress-bar::after,
+  .osca-tricolor-bar,
+  .osca-ring-spin,
+  .osca-campaign-halo,
+  .osca-stagger-1,
+  .osca-stagger-2,
+  .osca-stagger-3,
+  .osca-stagger-4,
+  .osca-step-pill::before {
     animation: none !important;
   }
 }
@@ -552,4 +569,182 @@ html.is-pwa-installed .hide-when-installed {
   );
   animation: oscaBtnSheen 3.4s ease-in-out infinite;
   pointer-events: none;
+}
+
+@keyframes oscaTricolorFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes oscaRingSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oscaCampaignHalo {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.85;
+  }
+}
+
+@keyframes oscaStaggerIn {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.osca-tricolor-bar {
+  background: linear-gradient(
+    90deg,
+    #ff9933 0%,
+    #ffffff 24%,
+    #138808 50%,
+    #22d3ee 76%,
+    #ff9933 100%
+  );
+  background-size: 220% 100%;
+  animation: oscaTricolorFlow 5s linear infinite;
+}
+
+.osca-ring-spin {
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 153, 51, 0.85),
+    rgba(34, 211, 238, 0.9),
+    rgba(19, 136, 8, 0.85),
+    rgba(255, 153, 51, 0.85)
+  );
+  animation: oscaRingSpin 4.5s linear infinite;
+}
+
+.osca-campaign-halo {
+  animation: oscaCampaignHalo 3.2s ease-in-out infinite;
+}
+
+.osca-stagger-1 {
+  animation: oscaStaggerIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both;
+}
+
+.osca-stagger-2 {
+  animation: oscaStaggerIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.osca-stagger-3 {
+  animation: oscaStaggerIn 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.osca-stagger-4 {
+  animation: oscaStaggerIn 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.osca-frame-card {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.osca-frame-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(34, 211, 238, 0.55);
+  box-shadow:
+    0 18px 40px -16px rgba(0, 0, 0, 0.75),
+    0 0 28px -10px rgba(6, 182, 212, 0.28);
+}
+
+.osca-poster-tile {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
+}
+
+.osca-poster-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -12px rgba(6, 182, 212, 0.35);
+}
+
+@keyframes oscaStepDotPulse {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+.osca-step-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: oscaStepDotPulse 1.5s ease-in-out infinite;
+}
+
+/* Unauthorized Browser Image Copy/Download/Share Shield (Admin + Leader Panels) */
+#admin-view .photo-grid-card img,
+#admin-view .leader-card img,
+#client-view img.live-today-poster-img,
+#client-view .photo-grid-card img,
+#client-frames-container img,
+#shared-photos-grid img,
+#photo-lightbox-img,
+img.studio-brand-logo,
+.osca-protected-media {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+  pointer-events: none !important;
+}
+
+#admin-view .photo-grid-card,
+#admin-view .leader-card,
+#client-view .osca-frame-card,
+#client-view .osca-poster-tile,
+#client-view .photo-grid-card,
+#shared-photos-grid .photo-grid-card,
+#studio-editor-canvas {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+}
+
+.osca-media-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: transparent;
+  pointer-events: auto;
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+  -webkit-tap-highlight-color: transparent;
 }
