@@ -348,6 +348,9 @@ if (!num || num < 1) return null;
 return { version: 2, id: String(num), number: num, secret: parsed[2], token: tok };
 }
 const ADMIN_SEC_CFG_LS_KEY = "osca_admin_sec_cfg_v1";
+function isLocalDevEnvironment() {
+  return typeof window !== "undefined" && /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
+}
 function getDefaultAdminSecurityConfig() {
   return {
     passwordHash: ADMIN_ACCESS_PASSWORD_HASH,
@@ -359,6 +362,7 @@ function getDefaultAdminSecurityConfig() {
     idleAutoLockEnabled: true,
     idleTimeoutMinutes: 30,
     urlTamperGuardEnabled: true,
+    requireEncryptedAdminLink: !isLocalDevEnvironment(),
     mediaCopyShieldEnabled: true,
     showLockPolicySubtitle: true,
     updatedAt: 0,
@@ -374,6 +378,7 @@ function normalizeAdminSecurityConfig(raw) {
   const maxAtt = Number(raw.maxFailedAttempts) === 5 ? 5 : 3;
   const baseMin = Number(raw.baseLockMinutes) === 30 ? 30 : 60;
   const idleMin = [15, 30, 60].includes(Number(raw.idleTimeoutMinutes)) ? Number(raw.idleTimeoutMinutes) : 30;
+  const hasReqEnc = ("requireEncryptedAdminLink" in raw && raw.requireEncryptedAdminLink !== null && raw.requireEncryptedAdminLink !== undefined);
   return {
     passwordHash: /^[a-f0-9]{64}$/.test(h) ? h : def.passwordHash,
     passwordMode: mode,
@@ -384,6 +389,7 @@ function normalizeAdminSecurityConfig(raw) {
     idleAutoLockEnabled: raw.idleAutoLockEnabled !== false,
     idleTimeoutMinutes: idleMin,
     urlTamperGuardEnabled: raw.urlTamperGuardEnabled !== false,
+    requireEncryptedAdminLink: hasReqEnc ? Boolean(raw.requireEncryptedAdminLink) : def.requireEncryptedAdminLink,
     mediaCopyShieldEnabled: raw.mediaCopyShieldEnabled !== false,
     showLockPolicySubtitle: raw.showLockPolicySubtitle !== false,
     updatedAt: Number(raw.updatedAt) || 0,
@@ -414,82 +420,205 @@ function getExpectedAdminPasswordHash() {
   if (custom) return sha256Hex(custom);
   return getAdminSecurityConfig().passwordHash || ADMIN_ACCESS_PASSWORD_HASH;
 }
-function generateAdminLinkToken() { const saltBytes = new Uint8Array(4);
-if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(saltBytes);
-else for (let i = 0; i < 4; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+function generateAdminLinkToken(scopeMask = 0x0001) {
+const pwdHash = getExpectedAdminPasswordHash();
+const saltBytes = new Uint8Array(3);
+const nonceBytes = new Uint8Array(4);
+if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+crypto.getRandomValues(saltBytes);
+crypto.getRandomValues(nonceBytes);
+} else {
+for (let i = 0; i < 3; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+for (let i = 0; i < 4; i++) nonceBytes[i] = Math.floor(Math.random() * 256);
+}
+const pwdEpoch = sha256RawBytes(`pwd|${pwdHash}`).slice(0, 2);
+const tag = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2t|${pwdHash}`).slice(0, 3);
+const plain = new Uint8Array([
+0xa2,
+(scopeMask >> 8) & 0xff,
+scopeMask & 0xff,
+pwdEpoch[0],
+pwdEpoch[1],
+nonceBytes[0],
+nonceBytes[1],
+nonceBytes[2],
+nonceBytes[3],
+tag[0],
+tag[1],
+tag[2],
+]);
 const saltB64 = bytesToBase64Url(saltBytes);
-const mac = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|${getExpectedAdminPasswordHash()}|${saltB64}`).slice(0, 14);
-return `A1${saltB64}${bytesToBase64Url(mac)}`;
+const mask = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2e|${pwdHash}|${saltB64}`);
+const cipher = new Uint8Array(12);
+for (let i = 0; i < 12; i++) cipher[i] = (plain[i] ^ mask[i]) & 0xff;
+const cipherB64 = bytesToBase64Url(cipher);
+const mac = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2m|${pwdHash}|${saltB64}|${cipherB64}`).slice(0, 12);
+const pkt = new Uint8Array(27);
+pkt.set(saltBytes, 0);
+pkt.set(mac, 3);
+pkt.set(cipher, 15);
+return `A2${bytesToBase64Url(pkt)}`;
 }
 function verifyAdminLinkToken(rawTok) { const tok = String(rawTok || "").trim();
+const pwdHash = getExpectedAdminPasswordHash();
+if (/^A2[A-Za-z0-9_-]{36}$/.test(tok)) {
+const pkt = base64UrlToBytes(tok.slice(2));
+if (!pkt || pkt.length !== 27 || bytesToBase64Url(pkt) !== tok.slice(2)) return false;
+const saltBytes = pkt.slice(0, 3);
+const macGot = pkt.slice(3, 15);
+const cipher = pkt.slice(15, 27);
+const saltB64 = bytesToBase64Url(saltBytes);
+const cipherB64 = bytesToBase64Url(cipher);
+const expMac = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2m|${pwdHash}|${saltB64}|${cipherB64}`).slice(0, 12);
+let diff = 0;
+for (let i = 0; i < 12; i++) diff |= macGot[i] ^ expMac[i];
+if (diff !== 0) return false;
+const mask = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2e|${pwdHash}|${saltB64}`);
+const plain = new Uint8Array(12);
+for (let i = 0; i < 12; i++) plain[i] = (cipher[i] ^ mask[i]) & 0xff;
+if (plain[0] !== 0xa2) return false;
+const expEpoch = sha256RawBytes(`pwd|${pwdHash}`).slice(0, 2);
+const expTag = sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|a2t|${pwdHash}`).slice(0, 3);
+let tDiff = (plain[3] ^ expEpoch[0]) | (plain[4] ^ expEpoch[1]) | (plain[9] ^ expTag[0]) | (plain[10] ^ expTag[1]) | (plain[11] ^ expTag[2]);
+return tDiff === 0;
+}
 if (!/^A1[A-Za-z0-9_-]{24,64}$/.test(tok)) return false;
 const body = tok.slice(2);
 if (body.length < 24) return false;
 const saltB64 = body.slice(0, 6);
 const macGotB64 = body.slice(6);
-const expMac = bytesToBase64Url(sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|${getExpectedAdminPasswordHash()}|${saltB64}`).slice(0, 14));
+const expMac = bytesToBase64Url(sha256RawBytes(`${ADMIN_LINK_CIPHER_KEY}|${pwdHash}|${saltB64}`).slice(0, 14));
 if (macGotB64.length !== expMac.length) return false;
 let diff = 0;
 for (let i = 0; i < expMac.length; i++) diff |= macGotB64.charCodeAt(i) ^ expMac.charCodeAt(i);
 return diff === 0;
 }
-let adminRouteTamperedState = { blocked: false, reason: "" };
-function validateAdminRouteSecurity() { const params = new URLSearchParams(window.location.search);
-if (params.get("share") || params.get("l") || params.get("leader")) { adminRouteTamperedState = { blocked: false, reason: "" };
+let adminRouteTamperedState = { blocked: false, reason: "", isClientTamper: false };
+function isTrustedSyncParam(key, val) {
+if (key === "gdrive") return /^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(val);
+if (key === "g") return /^[A-Za-z0-9_-]{20,128}$/.test(val);
+return false;
+}
+function validateAdminRouteSecurity(finalCryptoCheck = false) { const params = new URLSearchParams(window.location.search);
+const pName = window.location.pathname || "/";
+const hashStr = window.location.hash || "";
+const validPath = /^\/(?:index\.html)?$/i.test(pName) && hashStr.length === 0;
+const sp = params.get("share");
+const lp = params.get("l") || params.get("leader");
+if (sp || lp) {
+let clientTamper = !validPath;
+if (!clientTamper) {
+for (const [k, v] of params.entries()) {
+if (sp && k === "share") continue;
+if (!sp && (k === "l" || k === "leader")) continue;
+if (k === "fbclid" || k === "igsh" || k === "igshid") continue;
+if ((k === "g" || k === "gdrive") && isTrustedSyncParam(k, v)) continue;
+clientTamper = true;
+break;
+}
+}
+if (clientTamper) {
+adminRouteTamperedState = { blocked: true, isClientTamper: true, reason: "Modified or tampered portal URL detected." };
+document.documentElement.classList.add("admin-route-blocked");
+return adminRouteTamperedState;
+}
+adminRouteTamperedState = { blocked: false, reason: "", isClientTamper: false };
 document.documentElement.classList.remove("admin-route-blocked");
 return adminRouteTamperedState;
 }
 const secCfg = getAdminSecurityConfig();
-if (secCfg.urlTamperGuardEnabled === false) {
-adminRouteTamperedState = { blocked: false, reason: "" };
+const requireEncAdmin = secCfg.requireEncryptedAdminLink !== false;
+const allowedKeys = new Set(["view", "gdrive", "g", "a"]);
+let reason = "";
+if (!validPath) { reason = "Unauthorized path or URL fragment (#) is not permitted."; }
+else { for (const [k, v] of params.entries()) {
+if (!allowedKeys.has(k)) { reason = `Unauthorized parameter "${k}" detected in URL.`; break; }
+if (k === "view" && v !== "leaders") { reason = `Invalid view parameter "${v}".`; break; }
+if (k === "gdrive" && !isTrustedSyncParam("gdrive", v)) { reason = "Modified or untrusted Sync URL in link."; break; }
+if (k === "g" && !isTrustedSyncParam("g", v)) { reason = "Modified or untrusted short Sync ID in link."; break; }
+if (k === "a") {
+const syntaxOk = /^(?:A2[A-Za-z0-9_-]{36}|A1[A-Za-z0-9_-]{24,64})$/.test(v);
+const hasPendingCloudMeta = !finalCryptoCheck && window.__oscaDriveMetaHydrated !== true && syntaxOk && (typeof appState !== "undefined" ? Boolean(String(appState?.gdriveUrl || "").trim()) : !isLocalDevEnvironment());
+if (!syntaxOk || (!hasPendingCloudMeta && !verifyAdminLinkToken(v))) {
+reason = "Encrypted Access Signature (?a=) is invalid, expired, or tampered.";
+break;
+}
+}
+}
+}
+if (!reason && requireEncAdmin && !params.get("a")) {
+reason = "सुरक्षा लॉक: केवल अधिकृत एन्क्रिप्टेड लिंक (?a=) से ही यह पैनल खुलता है। सीधे डोमेन या एडिट किए गए लिंक से एक्सेस पूरी तरह ब्लॉक है।";
+}
+if (!reason && secCfg.urlTamperGuardEnabled === false && !requireEncAdmin) {
+adminRouteTamperedState = { blocked: false, reason: "", isClientTamper: false };
 document.documentElement.classList.remove("admin-route-blocked");
 const tamperElOff = document.getElementById("admin-tamper-alert");
 if (tamperElOff) tamperElOff.classList.add("hidden");
 return adminRouteTamperedState;
 }
-const pName = window.location.pathname || "/";
-const hashStr = window.location.hash || "";
-const allowedKeys = new Set(["view", "gdrive", "g", "a"]);
-let reason = "";
-if (!/^\/(?:index\.html)?$/i.test(pName)) { reason = "Unauthorized path detected in Admin URL."; }
-else if (hashStr.length > 0) { reason = "Unexpected URL fragment (#) modified in Admin link."; }
-else { for (const [k, v] of params.entries()) {
-if (!allowedKeys.has(k)) { reason = `Unauthorized parameter "${k}" detected in Admin URL.`; break; }
-if (k === "view" && v !== "leaders") { reason = `Invalid view parameter "${v}" in Admin link.`; break; }
-if (k === "gdrive" && !/^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(v)) { reason = "Modified or untrusted Sync URL in Admin link."; break; }
-if (k === "g" && !/^[A-Za-z0-9_-]{20,128}$/.test(v)) { reason = "Modified or untrusted short Sync ID in Admin link."; break; }
-if (k === "a" && !verifyAdminLinkToken(v)) { reason = "Secured Admin Link signature (?a=) is tampered or invalid."; break; }
-}
-}
 if (reason) {
-adminRouteTamperedState = { blocked: true, reason };
-try { sessionStorage.removeItem("osca_admin_unlocked"); sessionStorage.removeItem("osca_admin_token"); sessionStorage.removeItem("osca_admin_last_active"); } catch (_) {}
+adminRouteTamperedState = { blocked: true, reason, isClientTamper: false };
+try {
+if (typeof volatileAdminUnlockedToken !== "undefined") volatileAdminUnlockedToken = "";
+sessionStorage.removeItem("osca_admin_unlocked"); sessionStorage.removeItem("osca_admin_token"); sessionStorage.removeItem("osca_admin_last_active");
+} catch (_) {}
 document.documentElement.classList.add("admin-locked", "admin-route-blocked");
 const tamperEl = document.getElementById("admin-tamper-alert");
 const tamperMsgEl = document.getElementById("admin-tamper-reason");
 if (tamperEl) tamperEl.classList.remove("hidden");
-if (tamperMsgEl) tamperMsgEl.textContent = `${reason} Any URL edit disables Admin access.`;
+if (tamperMsgEl) tamperMsgEl.textContent = reason;
 } else {
-adminRouteTamperedState = { blocked: false, reason: "" };
+adminRouteTamperedState = { blocked: false, reason: "", isClientTamper: false };
 document.documentElement.classList.remove("admin-route-blocked");
 const tamperEl = document.getElementById("admin-tamper-alert");
 if (tamperEl) tamperEl.classList.add("hidden");
 }
 return adminRouteTamperedState;
 }
-function openVerifiedRootAdminUrl() { window.location.href = getBasePortalUrl(); }
-function copySecuredAdminLink() { if (!isAdminUnlocked()) { showToast("Unlock Admin first to generate secured link.", "error"); return; }
+function openVerifiedRootAdminUrl() {
+showToast("Access blocked. Please open using your valid encrypted Admin link (?a=).", "error");
+}
+function buildSecuredAdminPortalUrl(includeViewLeaders = false) {
 const u = new URL(getBasePortalUrl());
 u.search = ""; u.hash = "";
-u.searchParams.set("a", generateAdminLinkToken());
-const linkStr = u.toString();
+u.searchParams.set("a", generateAdminLinkToken(includeViewLeaders ? 0x0003 : 0x0001));
+if (includeViewLeaders) u.searchParams.set("view", "leaders");
+if (!isLocalDevHost) appendCustomGDriveParamIfNeeded(u);
+return u.toString();
+}
+function syncAdminEncryptedLinkPreviewUi() {
+const el = document.getElementById("adm-sec-enc-link-preview");
+const expected = getExpectedAdminPasswordHash();
+if (el && volatileAdminUnlockedToken && constantTimeEqual(volatileAdminUnlockedToken, expected)) {
+el.value = buildSecuredAdminPortalUrl(false);
+}
+}
+function syncBrowserAdminEncryptedUrl(forceSet = false) {
+const expected = getExpectedAdminPasswordHash();
+if (!volatileAdminUnlockedToken || !constantTimeEqual(volatileAdminUnlockedToken, expected)) return;
+try {
+const u = new URL(window.location.href);
+const hadA = Boolean(u.searchParams.get("a"));
+const reqEnc = getAdminSecurityConfig().requireEncryptedAdminLink !== false;
+if (!forceSet && !hadA && !reqEnc) return;
+u.searchParams.set("a", generateAdminLinkToken(u.searchParams.get("view") === "leaders" ? 0x0003 : 0x0001));
+u.searchParams.delete("g");
+u.searchParams.delete("gdrive");
+if (!isLocalDevHost) appendCustomGDriveParamIfNeeded(u);
+window.history.replaceState({}, "", u.toString());
+} catch (_) {}
+}
+function copySecuredAdminLink() { if (!isAdminUnlocked()) { showToast("Unlock Admin first to generate secured link.", "error"); return; }
+const linkStr = buildSecuredAdminPortalUrl(false);
+const prevEl = document.getElementById("adm-sec-enc-link-preview");
+if (prevEl) prevEl.value = linkStr;
 if (navigator.clipboard && navigator.clipboard.writeText) {
 navigator.clipboard.writeText(linkStr).catch(() => {});
 } else {
 const tmp = document.createElement("input");
 tmp.value = linkStr; document.body.appendChild(tmp); tmp.select(); document.execCommand("copy"); tmp.remove();
 }
-showToast("Secured Admin Link copied! Editing even 1 char blocks access.", "success");
+showToast("Encrypted Admin Link (?a=A2...) copied! Editing even 1 char blocks access.", "success");
 }
 let _cachedAdminDeviceFp = "";
 function getAdminDeviceFingerprintHash() {
@@ -1042,6 +1171,7 @@ if (adminSecChannel) { try { adminSecChannel.postMessage({ type: "ADMIN_UNLOCKED
 document.documentElement.classList.remove("admin-locked");
 if (errorEl) errorEl.classList.add("hidden");
 if (input) input.value = "";
+syncBrowserAdminEncryptedUrl();
 if (ensureAllAdminShareSecrets()) { saveStateToDB();
 }
 const params = new URLSearchParams(window.location.search);
@@ -1235,7 +1365,9 @@ function persistUpdatedAdminSecurityCfg(nextCfg) {
 const normalized = normalizeAdminSecurityConfig({ ...nextCfg, updatedAt: Date.now() });
 appState.adminSecurityConfig = normalized;
 applyAdminSecurityConfigRuntime(normalized);
+syncBrowserAdminEncryptedUrl(normalized.requireEncryptedAdminLink === true);
 syncAdminSecurityLockUi();
+syncAdminEncryptedLinkPreviewUi();
 saveStateToDB();
 if (appState.gdriveUrl) syncNowToCloud(true);
 return normalized;
@@ -1269,9 +1401,11 @@ setVal("adm-sel-max-attempts", cfg.maxFailedAttempts);
 setVal("adm-sel-base-lock", cfg.baseLockMinutes);
 setChk("adm-tog-idle-lock", cfg.idleAutoLockEnabled);
 setVal("adm-sel-idle-mins", cfg.idleTimeoutMinutes);
+setChk("adm-tog-enc-admin-link", cfg.requireEncryptedAdminLink !== false);
 setChk("adm-tog-url-guard", cfg.urlTamperGuardEnabled);
 setChk("adm-tog-media-shield", cfg.mediaCopyShieldEnabled);
 setChk("adm-tog-lock-hint", cfg.showLockPolicySubtitle);
+syncAdminEncryptedLinkPreviewUi();
 const modal = document.getElementById("admin-security-settings-modal");
 if (modal) {
 modal.classList.remove("hidden");
@@ -1314,16 +1448,16 @@ return;
 }
 const newHash = sha256Hex(nw);
 const prevCfg = getAdminSecurityConfig();
-persistUpdatedAdminSecurityCfg({
-...prevCfg,
-passwordHash: newHash,
-passwordMode: mode,
-});
 volatileAdminUnlockedToken = newHash;
 volatileAdminLastActiveTs = Date.now();
 if (prevCfg.strictReauthOnRefresh === false) {
 try { sessionStorage.setItem("osca_admin_token", newHash); } catch (_) {}
 }
+persistUpdatedAdminSecurityCfg({
+...prevCfg,
+passwordHash: newHash,
+passwordMode: mode,
+});
 const curEl = document.getElementById("adm-sec-cur-pw");
 const newEl = document.getElementById("adm-sec-new-pw");
 const confEl = document.getElementById("adm-sec-conf-pw");
@@ -1333,7 +1467,9 @@ if (confEl) confEl.value = "";
 updateAdminNewPwStrength();
 const badge = document.getElementById("adm-sec-status-badge");
 if (badge) badge.textContent = "Custom Admin Password Active • SHA-256 Encrypted & Synced";
-showToast("Admin password updated & encrypted! Next login uses your new password.", "success");
+syncBrowserAdminEncryptedUrl();
+syncAdminEncryptedLinkPreviewUi();
+showToast("Admin password updated & encrypted! Copy your new Encrypted Admin Link.", "success");
 }
 function resetAdminPasswordToDefault() {
 if (!isAdminUnlocked()) return;
@@ -1343,21 +1479,23 @@ showToast("Enter current Admin password first to reset to Factory PIN.", "error"
 return;
 }
 const prevCfg = getAdminSecurityConfig();
-persistUpdatedAdminSecurityCfg({
-...prevCfg,
-passwordHash: ADMIN_ACCESS_PASSWORD_HASH,
-passwordMode: "pin6",
-});
 volatileAdminUnlockedToken = ADMIN_ACCESS_PASSWORD_HASH;
 volatileAdminLastActiveTs = Date.now();
 if (prevCfg.strictReauthOnRefresh === false) {
 try { sessionStorage.setItem("osca_admin_token", ADMIN_ACCESS_PASSWORD_HASH); } catch (_) {}
 }
+persistUpdatedAdminSecurityCfg({
+...prevCfg,
+passwordHash: ADMIN_ACCESS_PASSWORD_HASH,
+passwordMode: "pin6",
+});
 syncAdminPwModeButtonsUi("pin6");
 const curEl = document.getElementById("adm-sec-cur-pw");
 if (curEl) curEl.value = "";
 const badge = document.getElementById("adm-sec-status-badge");
 if (badge) badge.textContent = "Default Admin PIN Active • All Security Shields Ready";
+syncBrowserAdminEncryptedUrl();
+syncAdminEncryptedLinkPreviewUi();
 showToast("Admin password reset to Factory PIN cleanly.", "success");
 }
 function saveAdminSecuritySettings() {
@@ -1373,10 +1511,13 @@ maxFailedAttempts: readNum("adm-sel-max-attempts", 3) === 5 ? 5 : 3,
 baseLockMinutes: readNum("adm-sel-base-lock", 60) === 30 ? 30 : 60,
 idleAutoLockEnabled: readChk("adm-tog-idle-lock", true),
 idleTimeoutMinutes: [15, 30, 60].includes(readNum("adm-sel-idle-mins", 30)) ? readNum("adm-sel-idle-mins", 30) : 30,
+requireEncryptedAdminLink: readChk("adm-tog-enc-admin-link", !isLocalDevEnvironment()),
 urlTamperGuardEnabled: readChk("adm-tog-url-guard", true),
 mediaCopyShieldEnabled: readChk("adm-tog-media-shield", true),
 showLockPolicySubtitle: readChk("adm-tog-lock-hint", true),
 });
+syncBrowserAdminEncryptedUrl(updated.requireEncryptedAdminLink === true);
+syncAdminEncryptedLinkPreviewUi();
 if (updated.bruteForceLockEnabled === false) {
 clearFailedPasswordAttempts("admin");
 }
@@ -1427,6 +1568,81 @@ const isLocalDevHost = typeof window !== "undefined" && /^(127\.0\.0\.1|localhos
 const DEFAULT_GDRIVE_URL = isLocalDevHost
   ? ""
   : "https://script.google.com/macros/s/AKfycbyihDM74t2DktZ-rxjmFCYVjrjhaq60QIGd0YGaWA64V-GggZobpngE1CHMXEYuQSpUlw/exec";
+const CUSTOM_GDRIVE_URL_LS_KEY = "osca_custom_gdrive_url_v1";
+const CUSTOM_GDRIVE_COOKIE_NAME = "osca_custom_gd";
+function isValidGDriveEndpointUrl(rawUrl) {
+const s = String(rawUrl || "").trim();
+if (!s) return false;
+if (/^https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(s)) return true;
+if (isLocalDevHost && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*$/i.test(s)) return true;
+return false;
+}
+function readCustomGDriveOverride() {
+try {
+const lsVal = String(localStorage.getItem(CUSTOM_GDRIVE_URL_LS_KEY) || "").trim();
+if (lsVal && isValidGDriveEndpointUrl(lsVal)) return lsVal;
+} catch (_) {}
+try {
+if (typeof document !== "undefined" && document.cookie) {
+const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${CUSTOM_GDRIVE_COOKIE_NAME}=([^;]+)`));
+if (m) {
+const ckVal = decodeURIComponent(m[1] || "").trim();
+if (ckVal && isValidGDriveEndpointUrl(ckVal)) {
+try { localStorage.setItem(CUSTOM_GDRIVE_URL_LS_KEY, ckVal); } catch (_) {}
+return ckVal;
+}
+}
+}
+} catch (_) {}
+return "";
+}
+function writeCustomGDriveOverride(urlStr) {
+const clean = String(urlStr || "").trim();
+const valid = clean && isValidGDriveEndpointUrl(clean) ? clean : "";
+try {
+if (valid) localStorage.setItem(CUSTOM_GDRIVE_URL_LS_KEY, valid);
+else localStorage.removeItem(CUSTOM_GDRIVE_URL_LS_KEY);
+} catch (_) {}
+try {
+if (typeof document !== "undefined") {
+const secFlag = window.location.protocol === "https:" ? "; Secure" : "";
+if (valid) {
+document.cookie = `${CUSTOM_GDRIVE_COOKIE_NAME}=${encodeURIComponent(valid)}; max-age=31536000; path=/; SameSite=Lax${secFlag}`;
+} else {
+document.cookie = `${CUSTOM_GDRIVE_COOKIE_NAME}=; max-age=0; path=/; SameSite=Lax${secFlag}`;
+}
+}
+} catch (_) {}
+return valid;
+}
+function appendCustomGDriveParamIfNeeded(urlObj) {
+if (!urlObj) return urlObj;
+const activeGUrl = String(appState?.gdriveUrl || "").trim();
+const defGUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+if (activeGUrl && activeGUrl !== defGUrl) {
+const macroMatch = !isLocalDevHost ? activeGUrl.match(/^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]+)\/exec$/i) : null;
+if (macroMatch) {
+urlObj.searchParams.set("g", macroMatch[1]);
+} else {
+urlObj.searchParams.set("gdrive", activeGUrl);
+}
+}
+return urlObj;
+}
+function resolveInitialGDriveUrl() {
+const custom = readCustomGDriveOverride();
+if (custom) {
+try { localStorage.setItem("osca_gdrive_url", custom); } catch (_) {}
+return custom;
+}
+const saved = (localStorage.getItem("osca_gdrive_url") || "").trim();
+if (saved && isValidGDriveEndpointUrl(saved)) return saved;
+if (DEFAULT_GDRIVE_URL && DEFAULT_GDRIVE_URL.trim()) {
+localStorage.setItem("osca_gdrive_url", DEFAULT_GDRIVE_URL.trim());
+return DEFAULT_GDRIVE_URL.trim();
+}
+return "";
+}
 function sanitizeSafeUrl(rawUrl, allowMediaData = false) { const s = String(rawUrl || "").trim();
 if (!s) return "";
 const lower = s.toLowerCase();
@@ -2099,10 +2315,20 @@ try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 appState.leaders = (appState.leaders || []).map((l) => (l && l.isDeleted ? { ...l, isDeleted: false, deletedAt: 0 } : l));
 } catch (err) {}
 }
-function resolveDefaultGDriveUrl(cfgUrl) { if (!appState.gdriveUrl && cfgUrl) { appState.gdriveUrl = cfgUrl;
-localStorage.setItem("osca_gdrive_url", cfgUrl);
+function resolveDefaultGDriveUrl(cfgUrl, cfgCustomUrl = "") {
+const customOverride = readCustomGDriveOverride() || (isValidGDriveEndpointUrl(cfgCustomUrl) ? String(cfgCustomUrl).trim() : "");
+if (customOverride) {
+writeCustomGDriveOverride(customOverride);
+appState.gdriveUrl = customOverride;
+localStorage.setItem("osca_gdrive_url", customOverride);
+return;
 }
-if (!appState.gdriveUrl && DEFAULT_GDRIVE_URL.trim()) { appState.gdriveUrl = DEFAULT_GDRIVE_URL.trim();
+if (!appState.gdriveUrl && cfgUrl && isValidGDriveEndpointUrl(cfgUrl)) {
+appState.gdriveUrl = cfgUrl.trim();
+localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
+}
+if (!appState.gdriveUrl && DEFAULT_GDRIVE_URL.trim()) {
+appState.gdriveUrl = DEFAULT_GDRIVE_URL.trim();
 localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
 }
 }
@@ -2117,6 +2343,7 @@ const cfgStore = tx.objectStore(CONFIG_STORE);
 const assetsStore = tx.objectStore(ASSETS_STORE);
 const stateReq = store.get("fullState");
 const cfgReq = cfgStore.get("gdriveUrl");
+const cfgCustomReq = cfgStore.get("customGdriveUrl");
 const syncedReq = cfgStore.get("syncedAssetIds");
 const assetsMap = new Map();
 assetsStore.openCursor().onsuccess = (ev) => { const cursor = ev.target.result;
@@ -2241,7 +2468,7 @@ if (recoveredLocalOrphan || hadLegacyPurged) { setTimeout(() => { saveStateToDB(
 }
 } else { restoreStateMetaBackup();
 }
-resolveDefaultGDriveUrl(cfgReq.result);
+resolveDefaultGDriveUrl(cfgReq.result, cfgCustomReq.result);
 resolve();
 };
 tx.onerror = () => { restoreStateMetaBackup();
@@ -2280,7 +2507,11 @@ return p;
 });
 if (items.length > 0) compactPosters[dateKey] = items;
 });
-const compactLeaders = (appState.leaders || []).map((l) => { const compactPngsByDate = {};
+const isClientCtx = Boolean(activeClientLeaderId) && !isAdminUnlocked();
+const sourceLeaders = isClientCtx
+? (appState.leaders || []).filter((l) => l && (l.id === activeClientLeaderId || String(l.number) === String(activeClientLeaderId)),)
+: (appState.leaders || []);
+const compactLeaders = sourceLeaders.map((l) => { const compactPngsByDate = {};
 if (l.pngsByDate && typeof l.pngsByDate === "object") { Object.keys(l.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
 const sb = l.pngsByDate[rawDk];
 if (!dk || !sb || typeof sb !== "object") return;
@@ -2338,8 +2569,7 @@ copy.bill = { id: aid, name: copy.bill.name, type: copy.bill.type, isLocalAsset:
 }
 return copy;
 });
-const isClientCtx = Boolean(activeClientLeaderId) && !isAdminUnlocked();
-const compactSnapshot = { postersByDate: compactPosters, leaders: isClientCtx ? compactLeaders .filter((l) => l && (l.id === activeClientLeaderId || String(l.number) === String(activeClientLeaderId)),)
+const compactSnapshot = { postersByDate: compactPosters, leaders: isClientCtx ? compactLeaders
 .map((l) => ({ ...l, phone: "", portalPassword: "", customShareLink: "", }))
 : compactLeaders, deletedAssetIds: (appState.deletedAssetIds || []).slice(-1500), deletedLeaderIds: (appState.deletedLeaderIds || []).slice(-1000), purgedLeaderIds: (appState.purgedLeaderIds || []).slice(-1000), adminSecurityConfig: isClientCtx ? undefined : getAdminSecurityConfig(), updatedAt: Date.now(), };
 // Never store plaintext passwords, personal phones/addresses, or link secrets in unencrypted localStorage backups
@@ -2347,7 +2577,7 @@ const redactedMetaBackup = { ...compactSnapshot, leaders: (compactSnapshot.leade
 : l,), };
 try { localStorage.setItem("osca_state_meta_backup", JSON.stringify(redactedMetaBackup),);
 } catch (err) {}
-writeLeaderPngLocalFallback(appState.leaders || []);
+writeLeaderPngLocalFallback(isClientCtx ? sourceLeaders : (appState.leaders || []));
 if (!dbInstance) return Promise.resolve(false);
 const isClosingErr = (err) => /closing|InvalidStateError|AbortError/i.test(`${err?.name || ""} ${err?.message || err || ""}`);
 return new Promise((resolve) => { try { const tx = dbInstance.transaction([STORE_NAME, CONFIG_STORE, ASSETS_STORE], "readwrite",);
@@ -2361,12 +2591,14 @@ pendingDbIds.push(aid);
 });
 store.put(compactSnapshot, "fullState");
 cfgStore.put(appState.gdriveUrl || "", "gdriveUrl");
+cfgStore.put(readCustomGDriveOverride(), "customGdriveUrl");
 cfgStore.put(Array.from(syncedAssetIds), "syncedAssetIds");
 const saveMetaOnlyFallback = (reason) => {
 if (isClosingErr(reason)) { resolve(false); return; }
 try { const mTx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite");
 mTx.objectStore(STORE_NAME).put(compactSnapshot, "fullState");
 mTx.objectStore(CONFIG_STORE).put(appState.gdriveUrl || "", "gdriveUrl");
+mTx.objectStore(CONFIG_STORE).put(readCustomGDriveOverride(), "customGdriveUrl");
 mTx.objectStore(CONFIG_STORE).put(Array.from(syncedAssetIds), "syncedAssetIds");
 mTx.oncomplete = () => resolve(false);
 mTx.onerror = () => resolve(false);
@@ -7021,14 +7253,7 @@ const leader = appState.leaders.find((l) => l.id === leaderId);
 const encToken = leader ? encryptLeaderLinkToken(leader) : "";
 if (encToken) { url.searchParams.set("l", encToken);
 }
-const activeGUrl = String(appState.gdriveUrl || "").trim();
-const defGUrl = String(DEFAULT_GDRIVE_URL || "").trim();
-if (activeGUrl && activeGUrl !== defGUrl) {
-const macroMatch = !isLocalDevHost ? activeGUrl.match(/^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]+)\/exec$/i) : null;
-if (macroMatch) { url.searchParams.set("g", macroMatch[1]);
-} else { url.searchParams.set("gdrive", activeGUrl);
-}
-}
+appendCustomGDriveParamIfNeeded(url);
 return url.toString();
 }
 function getPermanentLeaderLink(leaderId) { const leader = appState.leaders.find((l) => l.id === leaderId);
@@ -7864,8 +8089,10 @@ const url = new URL(getBasePortalUrl());
 url.search = "";
 url.hash = "";
 url.searchParams.set("view", "leaders");
-if (appState.gdriveUrl && !DEFAULT_GDRIVE_URL.trim()) { url.searchParams.set("gdrive", appState.gdriveUrl);
+if (getAdminSecurityConfig().requireEncryptedAdminLink !== false || new URLSearchParams(window.location.search).get("a")) {
+url.searchParams.set("a", generateAdminLinkToken(0x0003));
 }
+appendCustomGDriveParamIfNeeded(url);
 const newWin = window.open(url.toString(), "_blank");
 if (!newWin) { window.history.pushState({}, "", url.toString());
 activateAllLeadersDirectoryTab();
@@ -7893,8 +8120,84 @@ window.scrollTo({ top: 0, behavior: "smooth" });
 /*************************************************************************
  * 13. GOOGLE DRIVE MULTI-FILE CLOUD SYNC & CROSS-DEVICE MERGE ENGINE
  *************************************************************************/
-function openGDriveModal() { document.getElementById("gdrive-url-input").value = appState.gdriveUrl;
+function extractGDriveDeploymentKeyId(urlStr) {
+const s = String(urlStr || "").trim();
+if (!s) return "";
+const m = s.match(/\/macros\/s\/([A-Za-z0-9_-]+)\/exec/i);
+if (m && m[1]) return m[1].length > 8 ? `...${m[1].slice(-8)}` : m[1];
+return isLocalDevHost ? "local-dev" : "custom";
+}
+function syncGDriveModalUi() {
+const modeBadge = document.getElementById("gdrive-endpoint-mode-badge");
+const keyBadge = document.getElementById("gdrive-key-id-badge");
+const resetBtn = document.getElementById("gdrive-reset-default-btn");
+const curUrl = String(appState.gdriveUrl || "").trim();
+const defUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+const isCustom = Boolean(readCustomGDriveOverride() || (curUrl && defUrl && curUrl !== defUrl));
+if (modeBadge) {
+if (!curUrl) {
+modeBadge.textContent = "Not Connected";
+modeBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35";
+} else if (isCustom) {
+modeBadge.textContent = "Custom Permanent Endpoint Active";
+modeBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35";
+} else {
+modeBadge.textContent = "Built-in Default Active";
+modeBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35";
+}
+}
+if (keyBadge) {
+const kid = extractGDriveDeploymentKeyId(curUrl);
+if (kid) {
+keyBadge.textContent = `Key ID: ${kid}`;
+keyBadge.classList.remove("hidden");
+} else {
+keyBadge.classList.add("hidden");
+}
+}
+if (resetBtn) {
+const showReset = Boolean(defUrl && isCustom);
+resetBtn.classList.toggle("hidden", !showReset);
+}
+}
+function syncGDriveInputEyeIcon(isVisible) {
+const icon = document.getElementById("gdrive-toggle-eye-icon");
+if (icon) {
+icon.className = isVisible ? "fa-solid fa-eye-slash text-xs" : "fa-solid fa-eye text-xs";
+}
+}
+function toggleGDriveUrlVisibility() {
+const inp = document.getElementById("gdrive-url-input");
+if (!inp) return;
+const showNow = inp.type === "password";
+inp.type = showNow ? "text" : "password";
+syncGDriveInputEyeIcon(showNow);
+}
+function prepareChangeGDriveUrl() {
+const inp = document.getElementById("gdrive-url-input");
+if (!inp) return;
+inp.type = "text";
+syncGDriveInputEyeIcon(true);
+inp.focus();
+inp.select();
+}
+function handleGDriveInputTyping() {
+const inp = document.getElementById("gdrive-url-input");
+if (!inp) return;
+if (!inp.value.trim() && inp.type === "password") {
+inp.type = "text";
+syncGDriveInputEyeIcon(true);
+}
+}
+function openGDriveModal() {
+const inp = document.getElementById("gdrive-url-input");
+if (inp) {
+inp.value = appState.gdriveUrl || "";
+inp.type = appState.gdriveUrl ? "password" : "text";
+syncGDriveInputEyeIcon(!appState.gdriveUrl);
+}
 updateGDriveStatus();
+syncGDriveModalUi();
 const modal = document.getElementById("gdrive-modal");
 modal.classList.remove("hidden");
 modal.classList.add("flex");
@@ -7910,9 +8213,11 @@ if (appState.gdriveUrl) { const needsUpgrade = remoteApiVersion < 3;
 if (dot) { dot.className = needsUpgrade ? "w-2 h-2 rounded-full bg-amber-400 animate-pulse" : "w-2 h-2 rounded-full bg-emerald-400";
 }
 if (statusEl) {
+const isCustom = Boolean(readCustomGDriveOverride() || (DEFAULT_GDRIVE_URL.trim() && appState.gdriveUrl !== DEFAULT_GDRIVE_URL.trim()));
+const srcTag = isCustom ? "Custom Permanent URL" : "Built-in Default";
 statusEl.textContent = needsUpgrade
-? `Status: Connected (Apps Script v${remoteApiVersion} • Update to v5 for Unlimited Poster & PNG Cloud Sync)`
-: `Status: Connected (Apps Script v${remoteApiVersion} • Unlimited Poster & PNG Cloud Sync Active)`;
+? `Status: Connected [${srcTag}] (Apps Script v${remoteApiVersion} • Update to v5 for Unlimited Poster & PNG Cloud Sync)`
+: `Status: Connected [${srcTag}] (Apps Script v${remoteApiVersion} • Unlimited Poster & PNG Cloud Sync Active)`;
 }
 if (verAlert) { verAlert.classList.toggle("hidden", !needsUpgrade);
 }
@@ -7921,18 +8226,175 @@ if (statusEl)
 statusEl.textContent = "Status: Not connected (Paste your Google Apps Script /exec URL above)";
 if (verAlert) verAlert.classList.add("hidden");
 }
+syncGDriveModalUi();
 }
-async function saveGDriveUrl() { const val = document.getElementById("gdrive-url-input").value.trim();
-if (val && !val.includes("script.google.com/macros/")) { showToast("Please paste a valid Google Apps Script Web App URL ending with /exec.", "error",);
-return;
+async function verifyGDriveEndpointReachable(urlStr) {
+const t0 = Date.now();
+const pingRes = await fetchJsonWithTimeout(`${urlStr}?action=ping&t=${Date.now()}`, { cache: "no-store", retries: 1 }, 9000);
+if (!pingRes || typeof pingRes !== "object") return { ok: false, pingRes: null, ms: Date.now() - t0 };
+const validOk = Boolean(pingRes.ok || pingRes.apiVersion || pingRes.postersByDate || pingRes.leaders);
+return { ok: validOk, pingRes, ms: Date.now() - t0 };
+}
+async function pushEndpointRedirectPointer(oldUrl, targetUrl) {
+const cleanOld = String(oldUrl || "").trim();
+const cleanTarget = String(targetUrl || "").trim();
+if (!cleanOld || cleanOld === cleanTarget || !isValidGDriveEndpointUrl(cleanOld)) return false;
+try {
+const res = await fetch(cleanOld, {
+method: "POST",
+headers: { "Content-Type": "text/plain;charset=utf-8" },
+body: JSON.stringify({ action: "setEndpointRedirect", targetUrl: cleanTarget, updatedAt: Date.now() }),
+keepalive: true,
+});
+return Boolean(res && res.ok);
+} catch (_) { return false; }
+}
+async function testGDriveEndpointConnection() {
+const inp = document.getElementById("gdrive-url-input");
+const rawVal = String(inp ? inp.value : appState.gdriveUrl || "").trim();
+if (!rawVal) {
+showToast("Please enter a Google Apps Script /exec URL to test.", "error");
+return false;
+}
+if (/script\.google\.com\/.*\/dev(?:[/?#]|$)/i.test(rawVal)) {
+showToast("Use the deployed /exec URL (not /dev test URL).", "error");
+return false;
+}
+if (!isValidGDriveEndpointUrl(rawVal)) {
+showToast("Invalid URL! It must be a Google Apps Script Web App URL ending with /exec.", "error");
+return false;
+}
+const statusEl = document.getElementById("gdrive-status-text");
+if (statusEl) statusEl.textContent = "Testing Google Apps Script endpoint...";
+const check = await verifyGDriveEndpointReachable(rawVal);
+if (!check.ok) {
+updateGDriveStatus();
+showToast("Connection failed! Check Web App deployment: Execute as Me, Who has access = Anyone.", "error");
+return false;
+}
+if (statusEl) statusEl.textContent = `Test Passed! Connected to Apps Script v${Number(check.pingRes?.apiVersion || 1)} in ${check.ms}ms.`;
+showToast(`Endpoint reachable! Apps Script v${Number(check.pingRes?.apiVersion || 1)} (${check.ms}ms)`, "success");
+return true;
+}
+async function applyPermanentGDriveUrlSwitch(newUrl, options = {}) {
+const val = String(newUrl || "").trim();
+const prevUrl = String(appState.gdriveUrl || "").trim();
+const defUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+const isResetToDef = Boolean(options.isReset || (defUrl && val === defUrl));
+if (!val && !isResetToDef) {
+writeCustomGDriveOverride("");
+appState.gdriveUrl = "";
+localStorage.removeItem("osca_gdrive_url");
+await saveStateToDB();
+updateGDriveStatus();
+showToast("Google Drive URL cleared.", "info");
+return true;
+}
+const changed = val !== prevUrl;
+if (isResetToDef) {
+writeCustomGDriveOverride("");
+} else {
+writeCustomGDriveOverride(val);
 }
 appState.gdriveUrl = val;
 localStorage.setItem("osca_gdrive_url", val);
+if (changed) {
+syncedAssetIds.clear();
+const redirTasks = [];
+if (prevUrl && prevUrl !== val) redirTasks.push(pushEndpointRedirectPointer(prevUrl, isResetToDef ? "" : val));
+if (defUrl && defUrl !== val && defUrl !== prevUrl) redirTasks.push(pushEndpointRedirectPointer(defUrl, isResetToDef ? "" : val));
+if (isResetToDef && defUrl) redirTasks.push(pushEndpointRedirectPointer(defUrl, ""));
+if (redirTasks.length > 0) {
+await Promise.race([Promise.allSettled(redirTasks), new Promise((r) => setTimeout(r, 1800))]);
+}
+}
+const inp = document.getElementById("gdrive-url-input");
+if (inp) {
+inp.value = val;
+inp.type = val ? "password" : "text";
+syncGDriveInputEyeIcon(!val);
+}
 await saveStateToDB();
 updateGDriveStatus();
-if (val) { await manualFullCloudRefreshAndSync();
-} else { showToast("Google Drive URL cleared.", "info");
+syncAdminEncryptedLinkPreviewUi();
+syncBrowserAdminEncryptedUrl();
+await loadFromGoogleDrive(false);
+await syncNowToCloud(false, changed);
+showToast(
+isResetToDef
+? "Reverted to Built-in Google Apps Script endpoint & synced!"
+: "Google Apps Script URL permanently changed & synced across all links!",
+"success",
+);
+return true;
 }
+async function saveGDriveUrl() {
+const inp = document.getElementById("gdrive-url-input");
+const val = String(inp ? inp.value : "").trim();
+if (!val) {
+if (!isLocalDevHost && DEFAULT_GDRIVE_URL.trim()) {
+showToast("Please paste a valid /exec URL, or click Reset to Default.", "error");
+return false;
+}
+return await applyPermanentGDriveUrlSwitch("");
+}
+if (/script\.google\.com\/.*\/dev(?:[/?#]|$)/i.test(val)) {
+showToast("Please paste the deployed Web App URL ending in /exec (not /dev).", "error");
+return false;
+}
+if (!isValidGDriveEndpointUrl(val)) {
+showToast("Please paste a valid Google Apps Script Web App URL ending with /exec.", "error");
+return false;
+}
+const prevUrl = String(appState.gdriveUrl || "").trim();
+if (val !== prevUrl) {
+const statusEl = document.getElementById("gdrive-status-text");
+if (statusEl) statusEl.textContent = "Verifying new Apps Script endpoint before switching...";
+const pingCheck = await verifyGDriveEndpointReachable(val);
+if (!pingCheck.ok) {
+updateGDriveStatus();
+showToast("Cannot connect to new Apps Script URL (check Anyone access & /exec URL). Previous endpoint kept safe.", "error");
+return false;
+}
+if (pingCheck.pingRes?.apiVersion) setRemoteApiVersion(pingCheck.pingRes.apiVersion);
+}
+return await applyPermanentGDriveUrlSwitch(val);
+}
+async function resetGDriveUrlToDefault() {
+const defUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+if (!defUrl) {
+showToast("Built-in default endpoint is only configured for production domain.", "info");
+return false;
+}
+return await applyPermanentGDriveUrlSwitch(defUrl, { isReset: true });
+}
+function applyEndpointRedirectLocally(nextUrl) {
+const cleanNext = String(nextUrl || "").trim();
+if (!isValidGDriveEndpointUrl(cleanNext)) return false;
+const defUrl = String(DEFAULT_GDRIVE_URL || "").trim();
+if (defUrl && cleanNext === defUrl) writeCustomGDriveOverride("");
+else if (!isLocalDevHost || readCustomGDriveOverride()) writeCustomGDriveOverride(cleanNext);
+appState.gdriveUrl = cleanNext;
+try { localStorage.setItem("osca_gdrive_url", cleanNext); } catch (_) {}
+updateGDriveStatus();
+return true;
+}
+async function fetchEndpointJsonWithRedirect(buildUrlFn, options = {}, timeoutMs = DRIVE_FETCH_TIMEOUT_MS, maxHops = 2) {
+for (let hop = 0; hop <= maxHops; hop++) {
+const baseUrl = String(appState.gdriveUrl || "").trim();
+if (!baseUrl) return null;
+const reqUrl = buildUrlFn(baseUrl);
+const data = await fetchJsonWithTimeout(reqUrl, options, timeoutMs);
+if (data && data.redirectGdriveUrl && isValidGDriveEndpointUrl(data.redirectGdriveUrl)) {
+const nextUrl = String(data.redirectGdriveUrl).trim();
+if (nextUrl && nextUrl !== baseUrl) {
+applyEndpointRedirectLocally(nextUrl);
+continue;
+}
+}
+return data;
+}
+return null;
 }
 function copyCrossDeviceAdminLink() { if (!appState.gdriveUrl) { showToast("Please connect your Google Apps Script URL first.", "error");
 return;
@@ -7940,6 +8402,9 @@ return;
 const url = new URL(getBasePortalUrl());
 url.search = "";
 url.hash = "";
+if (getAdminSecurityConfig().requireEncryptedAdminLink !== false || !isLocalDevHost) {
+url.searchParams.set("a", generateAdminLinkToken(0x0001));
+}
 url.searchParams.set("gdrive", appState.gdriveUrl);
 const tempInput = document.createElement("input");
 tempInput.value = url.toString();
@@ -8554,8 +9019,11 @@ return true;
 loadedDatePages.add(pageKey);
 activeDateFetchSet.add(dateStr);
 try {
-const url = `${appState.gdriveUrl}?action=getDateState&date=${encodeURIComponent(dateStr)}&offset=${offset}&limit=${limit}&t=${Date.now()}`;
-const data = await fetchJsonWithTimeout(url, { cache: "no-store" }, 12000);
+const data = await fetchEndpointJsonWithRedirect(
+  (base) => `${base}?action=getDateState&date=${encodeURIComponent(dateStr)}&offset=${offset}&limit=${limit}&t=${Date.now()}`,
+  { cache: "no-store" },
+  12000,
+);
 if (!data || data.error) { loadedDatePages.delete(pageKey);
 return false;
 }
@@ -8661,7 +9129,9 @@ markAssetsDeleted(oldIds);
 appState.leaders[idx] = { id: key, number: Number(key) || prev.number, name: "", nameDate: "", namesByDate: {}, phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, watermark: null, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
 return appState.leaders[idx];
 }
-return null;
+const createdDeleted = { id: key, number: Number(key) || 0, name: "", nameDate: "", namesByDate: {}, phone: "", address: "", portalPassword: "", portalPasswordHash: "", shareSecret: "", shareSalt: "", customShareLink: "", png1: null, png1Id: null, png2: null, png2Id: null, pngsByDate: {}, watermark: null, bill: null, billMeta: null, isDeleted: true, deletedAt: ts, updatedAt: ts, };
+appState.leaders.push(createdDeleted);
+return createdDeleted;
 }
 function upsertClientLeaderInState(remoteLeader) { if (!remoteLeader) return null;
 if (remoteLeader.isDeleted) { return wipeLeaderSlotAsDeleted(remoteLeader, remoteLeader.deletedAt || remoteLeader.updatedAt || Date.now(),);
@@ -8781,16 +9251,32 @@ const authPwHash =
 options.pwHash ||
 getVolatileClientAuth(cleanedParam) ||
 (matchedLocal ? getVolatileClientAuth(matchedLocal.id) : "") || "";
-const fastUrl = `${appState.gdriveUrl}?action=getLeaderFast&token=${encodeURIComponent(resolvedToken)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`;
-const metaUrl = `${appState.gdriveUrl}?action=getLeaderMeta&token=${encodeURIComponent(resolvedToken)}&t=${Date.now()}`;
-if (!isBg) {
-fetchJsonWithTimeout(metaUrl, { cache: "no-store", retries: 1 }, 8000).then((metaRes) => {
-if (metaRes && metaRes.ok && metaRes.name && !activeClientVerified) {
-updateClientLoadingWelcome(metaRes.name, resolvedToken);
+const earlyPrefetch = (!isBg && !authPwHash && window.__oscaEarlyLeaderFastFetch) ? window.__oscaEarlyLeaderFastFetch : null;
+window.__oscaEarlyLeaderFastFetch = null;
+let data = null;
+if (
+earlyPrefetch &&
+earlyPrefetch.token === resolvedToken &&
+earlyPrefetch.gUrl === appState.gdriveUrl &&
+earlyPrefetch.date === liveTodayStr &&
+earlyPrefetch.promise
+) {
+data = await earlyPrefetch.promise.catch(() => null);
+if (data && data.redirectGdriveUrl && isValidGDriveEndpointUrl(data.redirectGdriveUrl)) {
+const nextUrl = String(data.redirectGdriveUrl).trim();
+if (nextUrl && nextUrl !== appState.gdriveUrl) {
+applyEndpointRedirectLocally(nextUrl);
+data = null;
 }
-}).catch(() => {});
 }
-const data = await fetchJsonWithTimeout(fastUrl, { cache: "no-store", retries: 2 }, 18000,);
+}
+if (!data) {
+data = await fetchEndpointJsonWithRedirect(
+(base) => `${base}?action=getLeaderFast&token=${encodeURIComponent(resolvedToken)}&date=${encodeURIComponent(liveTodayStr)}&firstOnly=1${authPwHash ? `&pwHash=${encodeURIComponent(authPwHash)}` : ""}&t=${Date.now()}`,
+{ cache: "no-store", retries: 2 },
+18000,
+);
+}
 if (!data) {
 if (matchedLocal && leaderSecretMatchesDecoded(matchedLocal.shareSecret, decodedToken) && !matchedLocal.isDeleted) {
 activeClientLeaderId = matchedLocal.id;
@@ -8838,13 +9324,12 @@ const lockedMerged = upsertClientLeaderInState(data.leader);
 if (lockedMerged && !lockedMerged.shareSecret) lockedMerged.shareSecret = decodedToken.secret;
 updateClientLoadingWelcome(lockedMerged || data.leader, resolvedToken);
 saveClientNameHintForToken(resolvedToken, lockedMerged || data.leader);
-if (!isBg) { setClientLoadingStatus("आपका पोर्टल सुरक्षित है — कृपया पासवर्ड दर्ज करें..."); await new Promise((r) => setTimeout(r, 180)); }
+if (!isBg) { setClientLoadingStatus("आपका पोर्टल सुरक्षित है — कृपया पासवर्ड दर्ज करें..."); }
 activeClientLeaderId = lockedMerged ? lockedMerged.id : cleanedParam;
 activeClientLinkToken = resolvedToken;
 activeClientVerified = true;
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+saveStateToDB();
 return true;
 }
 if (data.leaderDeleted || (data.leader && data.leader.isDeleted)) {
@@ -8852,9 +9337,8 @@ await wipeAllClientDeviceCacheStorage();
 wipeLeaderSlotAsDeleted(cleanedParam, data.leader?.deletedAt || Date.now(),);
 activeClientLeaderId = cleanedParam;
 activeClientLinkToken = resolvedToken;
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+saveStateToDB();
 return true;
 }
 if (data.leader) { if (data.leader.shareSecret && !leaderSecretMatchesDecoded(data.leader.shareSecret, decodedToken)) {
@@ -8869,9 +9353,8 @@ const serverSaysDeleted = deletedLeaderSet.has(String(data.leader.number || clea
 if ((localDeletedAt > 0 && localDeletedAt >= remoteUpdated) || serverSaysDeleted) { wipeLeaderSlotAsDeleted(data.leader, localDeletedAt || Date.now());
 activeClientLeaderId = cleanedParam;
 activeClientLinkToken = resolvedToken;
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+saveStateToDB();
 return true;
 }
 unmarkLeaderDeleted(data.leader.number || data.leader.id);
@@ -8905,14 +9388,12 @@ if (previewSrc) saveClientPhotoHintForToken(resolvedToken, previewSrc);
 updateClientLoadingWelcome(fastMerged || data.leader, resolvedToken, previewSrc);
 if (!isBg) {
 setClientLoadingStatus("आपके नाम व फ़ोटो के साथ आज का पोस्टर तैयार है \u2728");
-await new Promise((r) => setTimeout(r, 340));
 }
 } else if (deletedLeaderSet.has(cleanedParam)) { wipeLeaderSlotAsDeleted(cleanedParam, Date.now());
 activeClientLeaderId = cleanedParam;
 activeClientLinkToken = resolvedToken;
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+saveStateToDB();
 return true;
 } else { enterInvalidLeaderLinkView();
 return false;
@@ -8958,9 +9439,8 @@ if ((remoteLeader && remoteLeader.isDeleted) || (!remoteLeader && deletedLeaderS
 ) { wipeLeaderSlotAsDeleted(cleanedParam, effectiveDeletedAt || Date.now());
 activeClientLeaderId = cleanedParam;
 activeClientLinkToken = resolvedToken;
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(resolvedToken, { preserveScroll: isBg });
+saveStateToDB();
 return true;
 }
 if (!remoteLeader || !leaderSecretMatchesDecoded(remoteLeader.shareSecret, decodedToken)) {
@@ -9016,9 +9496,8 @@ appState.postersByDate[liveTodayStr] = mergedToday;
 if (initialFetches.length > 0) { await Promise.all(initialFetches);
 }
 }
-ensureLeaderSlots();
-saveStateToDB();
 enterClientSharedView(leaderParam, { preserveScroll: isBg });
+saveStateToDB();
 // Lazily fetch remaining front-page thumbnails (#2..#10) asynchronously
 if (extraPosterRefs.length > 0) { runWithConcurrency(extraPosterRefs.slice(0, clientVisiblePosterLimit), DOWNLOAD_CONCURRENCY, async (placeholder) => { const url = await fetchDriveAssetThumb(placeholder.id);
 if (url) { if (thumbMemoryCache.get(placeholder.id) === url && !assetMemoryCache.has(placeholder.id)) { placeholder.thumbDataUrl = url;
@@ -9055,8 +9534,8 @@ loadedDatePages.clear();
 try { const endpointAction = options.scanFolders ? "scanDriveFolders" : "getState";
 const reqTimeout = options.scanFolders ? 25000 : DRIVE_FETCH_TIMEOUT_MS;
 const metaSuffix = options.scanFolders ? "" : "&metaOnly=1";
-const data = await fetchJsonWithTimeout(
-`${appState.gdriveUrl}?action=${endpointAction}${metaSuffix}&t=${Date.now()}`,
+const data = await fetchEndpointJsonWithRedirect(
+(base) => `${base}?action=${endpointAction}${metaSuffix}&t=${Date.now()}`,
 { cache: "no-store" }, reqTimeout,);
 if (!data || (!data.postersByDate && !data.leaders && !data.deletedLeaderIds && !data.purgedLeaderIds)
 )
@@ -9727,8 +10206,11 @@ modeBadge.innerHTML = `<i class="fa-solid fa-images text-[10px]"></i> शेय�
 let initialBundle = null;
 if (appState.gdriveUrl) {
 try {
-const url = `${appState.gdriveUrl}?action=getShareBundle&shareId=${encodeURIComponent(shareId)}&offset=0&limit=${SHARE_PAGE_SIZE}&t=${Date.now()}`;
-const res = await fetchJsonWithTimeout(url, { cache: "no-store" }, 12000);
+const res = await fetchEndpointJsonWithRedirect(
+  (base) => `${base}?action=getShareBundle&shareId=${encodeURIComponent(shareId)}&offset=0&limit=${SHARE_PAGE_SIZE}&t=${Date.now()}`,
+  { cache: "no-store" },
+  12000,
+);
 if (res && (res.ok || res.validShare) && Array.isArray(res.items)) { initialBundle = res;
 }
 } catch (_) {}
@@ -12594,31 +13076,59 @@ const params = new URLSearchParams(window.location.search);
 const shareParam = params.get("share");
 const sharedLeaderParam = params.get("l") || params.get("leader");
 const viewModeParam = params.get("view");
-const routeGuardCheck = (!shareParam && !sharedLeaderParam) ? validateAdminRouteSecurity() : { blocked: false };
+let routeGuardCheck = validateAdminRouteSecurity(false);
 if (!shareParam && !sharedLeaderParam) { syncAdminSecurityLockUi(); }
 const urlGShort = !routeGuardCheck.blocked ? params.get("g") : null;
 const urlGdrive = !routeGuardCheck.blocked
   ? (params.get("gdrive") || (urlGShort ? `https://script.google.com/macros/s/${urlGShort.trim()}/exec` : null))
   : null;
-if (urlGdrive) { appState.gdriveUrl = urlGdrive.trim();
-localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
+if (urlGdrive) {
+const cleanUrlParam = urlGdrive.trim();
+appState.gdriveUrl = cleanUrlParam;
+localStorage.setItem("osca_gdrive_url", cleanUrlParam);
+if (!isLocalDevHost && isValidGDriveEndpointUrl(cleanUrlParam)) {
+const defProd = String(DEFAULT_GDRIVE_URL || "").trim();
+if (defProd && cleanUrlParam === defProd) writeCustomGDriveOverride("");
+else writeCustomGDriveOverride(cleanUrlParam);
+}
 }
 await loadStateFromDB();
 applyAdminSecurityConfigRuntime();
-ensureLeaderSlots();
+if (!shareParam && !sharedLeaderParam) ensureLeaderSlots();
 updateGDriveStatus();
 if (!shareParam && !sharedLeaderParam && appState.gdriveUrl && !isAdminUnlocked()) {
 try {
-const metaCfgRes = await fetchJsonWithTimeout(`${appState.gdriveUrl}?action=getState&metaOnly=1&t=${Date.now()}`, { cache: "no-store" }, 6000);
+const metaCfgRes = await fetchEndpointJsonWithRedirect(
+(base) => `${base}?action=getState&metaOnly=1&t=${Date.now()}`,
+{ cache: "no-store" },
+6000,
+);
 if (metaCfgRes && metaCfgRes.adminSecurityConfig && typeof metaCfgRes.adminSecurityConfig === "object") {
 const remSec = normalizeAdminSecurityConfig(metaCfgRes.adminSecurityConfig);
 const locSec = getAdminSecurityConfig();
 if (remSec.updatedAt > locSec.updatedAt) {
 appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remSec);
-syncAdminSecurityLockUi();
 }
 }
 } catch (_) {}
+}
+window.__oscaDriveMetaHydrated = true;
+routeGuardCheck = validateAdminRouteSecurity(true);
+if (!shareParam && !sharedLeaderParam) { syncAdminSecurityLockUi(); }
+if (routeGuardCheck.isClientTamper) {
+if (shareParam) {
+document.documentElement.classList.add("is-client-link", "is-share-link");
+document.documentElement.classList.remove("admin-locked");
+document.getElementById("client-loading-screen")?.classList.add("hidden");
+document.getElementById("admin-view")?.classList.add("hidden");
+document.getElementById("client-view")?.classList.add("hidden");
+document.getElementById("shared-photos-view")?.classList.remove("hidden");
+document.getElementById("share-error-banner")?.classList.remove("hidden");
+document.getElementById("share-active-content")?.classList.add("hidden");
+} else {
+enterInvalidLeaderLinkView();
+}
+return;
 }
 if (urlGdrive) { const cleanUrl = new URL(window.location.href);
 cleanUrl.searchParams.delete("gdrive");
