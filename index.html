@@ -18,7 +18,7 @@
     <title>OSCA INDIA — Political Social Media Manager &amp; Studio</title>
 
     <!-- PWA App Manifest & Direct Official OSCA INDIA Icons -->
-    <link rel="manifest" href="manifest.webmanifest?v=3.34" />
+    <link rel="manifest" href="manifest.webmanifest?v=3.35" />
     <link
       rel="icon"
       type="image/png"
@@ -57,13 +57,13 @@
     />
 
     <!-- Instant Route Guard & Parallel Early Prefetch -->
-    <script src="route-guard.js?v=3.34" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.35" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.34" />
+    <link rel="stylesheet" href="styles.css?v=3.35" />
 
     <!-- Preload main JS bundle immediately while Tailwind/HTML load -->
-    <link rel="preload" as="script" href="app.js?v=3.34" />
+    <link rel="preload" as="script" href="app.js?v=3.35" />
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -443,13 +443,6 @@
                 Status: Not connected (Paste your /exec URL above)
               </p>
               <div class="flex flex-wrap items-center gap-2">
-                <button
-                  onclick="copySecuredAdminLink()"
-                  class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition"
-                >
-                  <i class="fa-solid fa-shield-halved mr-1"></i> Copy Secured
-                  Admin Link
-                </button>
                 <button
                   onclick="copyCrossDeviceAdminLink()"
                   class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-300 border border-cyan-400/30 transition"
@@ -3149,14 +3142,6 @@ function doGet(e) {
               <span class="hidden sm:inline">Security</span>
             </button>
             <button
-              onclick="copySecuredAdminLink()"
-              title="Copy Secured Admin Access Link"
-              class="app-tap flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/35 text-xs font-semibold text-cyan-300 transition"
-            >
-              <i class="fa-solid fa-key"></i>
-              <span class="hidden sm:inline">Admin Link</span>
-            </button>
-            <button
               onclick="openGDriveModal()"
               title="Google Drive Sync"
               class="app-tap flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-white transition"
@@ -3264,52 +3249,6 @@ function doGet(e) {
           </div>
 
           <div
-            id="admin-tamper-alert"
-            class="hidden rounded-2xl bg-gradient-to-b from-red-950/85 via-slate-950 to-slate-950 border border-red-500/60 p-5 text-center space-y-3.5 mb-2 shadow-xl"
-          >
-            <div
-              class="w-12 h-12 mx-auto rounded-2xl bg-red-500/20 border border-red-400/40 text-red-400 flex items-center justify-center text-xl shadow-lg shadow-red-500/15"
-            >
-              <i class="fa-solid fa-shield-halved"></i>
-            </div>
-            <span
-              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/15 border border-red-400/35 text-red-300 text-[10px] font-extrabold uppercase tracking-widest"
-            >
-              OSCA INDIA • PROTECTED PORTAL
-            </span>
-            <p
-              class="text-sm font-extrabold uppercase tracking-wider text-red-200"
-            >
-              403 • Access Blocked (अमान्य या बदला हुआ लिंक)
-            </p>
-            <p
-              id="admin-tamper-reason"
-              class="text-xs text-slate-300 leading-relaxed"
-            >
-              सुरक्षा कारणों से केवल अधिकृत एन्क्रिप्टेड लिंक ही खुल सकता है।
-              लिंक में बदलाव या सीधे डोमेन से एक्सेस पूरी तरह ब्लॉक है।
-            </p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <a
-                href="https://wa.me/917321066208"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="app-tap inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
-              >
-                <i class="fa-brands fa-whatsapp"></i> Support: 7321066208
-              </a>
-              <a
-                href="https://oscaindia.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="app-tap inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
-              >
-                <i class="fa-solid fa-globe text-cyan-400"></i> oscaindia.com
-              </a>
-            </div>
-          </div>
-
-          <div
             id="admin-device-lock-banner"
             class="hidden rounded-2xl bg-gradient-to-br from-red-950/90 via-rose-950/80 to-slate-950 border border-red-500/60 p-4 text-center space-y-2.5 mb-4 shadow-lg"
           >
@@ -3413,7 +3352,7 @@ function doGet(e) {
                 class="rounded-xl bg-slate-900/75 border border-slate-800 py-1.5 px-1 flex items-center justify-center gap-1"
               >
                 <i class="fa-solid fa-shield text-emerald-400 text-[9px]"></i>
-                <span>Link Guard</span>
+                <span>Auto-Lock</span>
               </div>
             </div>
           </div>
@@ -8201,36 +8140,6 @@ function doGet(e) {
                 <span>Reset to Default PIN</span>
               </button>
             </div>
-            <div
-              id="adm-sec-enc-link-box"
-              class="mt-2 rounded-xl border border-cyan-500/35 bg-slate-950/80 p-3 space-y-2"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5">
-                  <i class="fa-solid fa-user-secret"></i>
-                  Encrypted Admin Login URL (?a=A2...)
-                </span>
-                <button
-                  type="button"
-                  onclick="copySecuredAdminLink()"
-                  class="app-tap px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold transition"
-                >
-                  <i class="fa-regular fa-copy mr-1"></i> Copy Encrypted Link
-                </button>
-              </div>
-              <input
-                id="adm-sec-enc-link-preview"
-                type="text"
-                readonly
-                value=""
-                onclick="this.select()"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-300 select-all outline-none"
-              />
-              <p class="text-[10px] text-slate-400">
-                Bookmark this encrypted URL. Bare studio.oscaindia.com blocks
-                outsiders; changing Admin password expires all previous Admin links.
-              </p>
-            </div>
           </section>
 
           <!-- CARD 2: ON / OFF SECURITY CONTROLS -->
@@ -8245,29 +8154,6 @@ function doGet(e) {
             </h4>
 
             <div class="divide-y divide-slate-800/80">
-              <!-- Toggle 0: Require Encrypted ?a= Admin Link on Bare Domain -->
-              <label
-                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div class="min-w-0">
-                  <p class="text-xs font-bold text-slate-100">
-                    Require Encrypted Admin Link (?a=) on Bare Domain
-                  </p>
-                  <p class="text-[11px] text-slate-400">
-                    Blocks studio.oscaindia.com/ if someone edits or removes
-                    ?l= from a leader link (Default ON in production).
-                  </p>
-                </div>
-                <input
-                  id="adm-tog-enc-admin-link"
-                  type="checkbox"
-                  checked
-                  class="sr-only peer"
-                />
-                <div
-                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
-                ></div>
-              </label>
               <!-- Toggle 1: Mandatory Password on Every Refresh / Reopen / Back -->
               <label
                 class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
@@ -8374,30 +8260,6 @@ function doGet(e) {
                 </select>
               </div>
 
-              <!-- Toggle 4: Strict Admin URL Tamper Guard -->
-              <label
-                class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div class="min-w-0">
-                  <p class="text-xs font-bold text-slate-100">
-                    Strict Admin URL Tamper Block (?a=)
-                  </p>
-                  <p class="text-[11px] text-slate-400">
-                    Permanently blocks Admin login if unknown parameters, path
-                    changes, or altered ?a= signature appear.
-                  </p>
-                </div>
-                <input
-                  id="adm-tog-url-guard"
-                  type="checkbox"
-                  checked
-                  class="sr-only peer"
-                />
-                <div
-                  class="w-11 h-6 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"
-                ></div>
-              </label>
-
               <!-- Toggle 5: Media Anti-Download / Long-Press / Right-Click Shield -->
               <label
                 class="py-2.5 flex items-center justify-between gap-3 cursor-pointer"
@@ -8487,6 +8349,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.34" charset="UTF-8"></script>
+    <script src="app.js?v=3.35" charset="UTF-8"></script>
   </body>
 </html>

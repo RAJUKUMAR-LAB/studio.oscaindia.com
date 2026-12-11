@@ -7,7 +7,7 @@ A mobile-first, offline-capable Progressive Web App (PWA) built with vanilla HTM
 ## Key Features
 
 - **High-Security Password Gates & Client Route Guard**:
-  - Admin Panel is protected by volatile RAM-only unlock sessions (re-authenticates on every reload/re-open/Back), configurable password types (Numeric PIN, Alphanumeric, Strong Passphrase) + ON/OFF Security Settings (`#admin-security-settings-modal`), brute-force lockout with `3×` exponential escalation, inactivity auto-lock, URL tamper blocking (`?a=` token), and browser media copy/long-press shields.
+  - Admin Panel is protected by volatile RAM-only unlock sessions (re-authenticates on every reload/re-open/Back), configurable password types (Numeric PIN, Alphanumeric, Strong Passphrase) + ON/OFF Security Settings (`#admin-security-settings-modal`), brute-force lockout with `3×` exponential escalation, inactivity auto-lock, and browser media copy/long-press shields.
   - Each Leader's **Personal Details Form** supports an optional per-leader **Portal Password** (unlimited retries on leader portal) and generates ultra-short 15-character encrypted `v4` links (`?l=4...`), keeping `#client-active-content` hidden behind `#client-lock-screen` until unlocked.
   - Pre-render `route-guard.js` hides admin panels immediately on `?l=` / `?leader=` / `?share=` URLs.
 - **12-Month Calendar & Daily 4:5 Poster Engine**: Organize and upload multiple `1080x1350` posters per date (`YYYY-MM-DD`) or attach Google Drive image links. Only the live current date (`liveTodayStr`) unlocks on shared client links.

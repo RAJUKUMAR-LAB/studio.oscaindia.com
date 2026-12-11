@@ -411,27 +411,6 @@ textarea:focus-visible {
   transform: scale(1.1);
 }
 
-html.admin-route-blocked #admin-login-form-wrap,
-html.admin-route-blocked #admin-lock-brand-block,
-html.admin-route-blocked #admin-device-lock-banner,
-html.admin-route-blocked #mode-badge,
-html.admin-route-blocked #admin-view,
-html.admin-route-blocked #admin-header-controls,
-html.admin-route-blocked #bottom-search-bar,
-html.admin-route-blocked #mobile-app-nav,
-html.admin-route-blocked #admin-security-settings-modal {
-  display: none !important;
-}
-
-html.is-client-link.admin-route-blocked #client-active-content,
-html.is-client-link.admin-route-blocked #client-lock-screen {
-  display: none !important;
-}
-
-html.admin-route-blocked #admin-tamper-alert {
-  display: block !important;
-}
-
 html.is-pwa-installed .hide-when-installed {
   display: none !important;
 }

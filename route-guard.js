@@ -45,40 +45,21 @@
     }
   } catch (_) {}
   var params = new URLSearchParams(window.location.search);
-  var hash = window.location.hash || "";
-  var pName = window.location.pathname || "/";
   var isLocalDev = /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
-  var validPath = /^\/(?:index\.html)?$/i.test(pName) && hash.length === 0;
   function isValidGDriveParam(key, val) {
     if (key === "gdrive") return /^(?:https:\/\/script\.google\.com\/(?:a\/[^\/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/[^\s]*)$/i.test(val);
     if (key === "g") return /^[A-Za-z0-9_-]{20,128}$/.test(val);
     return false;
   }
+  docEl.classList.remove("admin-route-blocked");
   if (params.get("share")) {
-    var sBad = !validPath;
-    params.forEach(function (val, key) {
-      if (key === "share" || key === "fbclid" || key === "igsh" || key === "igshid") return;
-      if ((key === "g" || key === "gdrive") && isValidGDriveParam(key, val)) return;
-      sBad = true;
-    });
     docEl.classList.remove("admin-locked", "admin-route-blocked");
     docEl.classList.add("is-client-link", "is-share-link");
-    if (sBad) docEl.classList.add("admin-route-blocked");
     return;
   }
   if (params.get("l") || params.get("leader")) {
-    var lBad = !validPath;
-    params.forEach(function (val, key) {
-      if (key === "l" || key === "leader" || key === "fbclid" || key === "igsh" || key === "igshid") return;
-      if ((key === "g" || key === "gdrive") && isValidGDriveParam(key, val)) return;
-      lBad = true;
-    });
     docEl.classList.remove("admin-locked", "admin-route-blocked");
     docEl.classList.add("is-client-link");
-    if (lBad) {
-      docEl.classList.add("admin-route-blocked");
-      return;
-    }
     if (typeof fetch === "function") {
       var rawTok = String(params.get("l") || params.get("leader") || "").trim();
       if (/^(?:4[A-Za-z0-9_-]{14}|3[A-Za-z0-9_-]{22}|E2[A-Za-z0-9_-]{24,128})$/.test(rawTok)) {
@@ -144,20 +125,6 @@
     return;
   }
   docEl.classList.add("admin-locked");
-  var allowedKeys = { view: true, gdrive: true, g: true, a: true };
-  var tampered = !validPath;
-  params.forEach(function (val, key) {
-    if (!allowedKeys[key]) tampered = true;
-    else if (key === "view" && val !== "leaders") tampered = true;
-    else if (key === "gdrive" && !isValidGDriveParam("gdrive", val)) tampered = true;
-    else if (key === "g" && !isValidGDriveParam("g", val)) tampered = true;
-    else if (key === "a" && !/^(?:A2[A-Za-z0-9_-]{36}|A1[A-Za-z0-9_-]{24,64})$/.test(val)) tampered = true;
-  });
-  var requireEncAdmin = (typeof secCfg.requireEncryptedAdminLink === "boolean")
-    ? secCfg.requireEncryptedAdminLink
-    : !isLocalDev;
-  if (requireEncAdmin && !params.get("a")) tampered = true;
-  if (secCfg.urlTamperGuardEnabled === false && !(requireEncAdmin && !params.get("a"))) tampered = false;
   var activeLockUntil = 0;
   try {
     var rawGuard = localStorage.getItem("osca_admin_sec_v2") || "";
@@ -175,8 +142,7 @@
       } catch (_) {}
     }
   }
-  if (tampered || activeLockUntil > Date.now()) {
+  if (activeLockUntil > Date.now()) {
     wipeOscaSessionUnlocks(secCfg.strictReauthOnRefresh !== false);
   }
-  if (tampered) docEl.classList.add("admin-route-blocked");
 })();
