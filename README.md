@@ -42,6 +42,7 @@ All production files reside in the project root directory:
 | `googlef5157d5a05adca06.html` | Google Search Console HTML site ownership verification file                                                                                                                                                                     |
 | `CNAME`                       | GitHub Pages custom domain binding (`studio.oscaindia.com`)                                                                                                                                                                     |
 | `README.md`                   | Project documentation and setup guide                                                                                                                                                                                           |
+| `.github/workflows/static.yml`| Two-job GitHub Pages Actions workflow (`build` + `deploy`) preventing duplicate `github-pages` artifact errors on re-runs                                                                                                       |
 
 ---
 
@@ -74,7 +75,7 @@ Then open `http://127.0.0.1:8123/` in your browser.
 
 ## Deploying to GitHub Pages (`studio.oscaindia.com`)
 
-1. Upload all 10 root files (`index.html`, `app.js`, `styles.css`, `route-guard.js`, `tailwind-config.js`, `manifest.webmanifest`, `sw.js`, `googlef5157d5a05adca06.html`, `CNAME`, `README.md`) to the `main` branch root of your GitHub repository.
+1. Upload all 10 root files (`index.html`, `app.js`, `styles.css`, `route-guard.js`, `tailwind-config.js`, `manifest.webmanifest`, `sw.js`, `googlef5157d5a05adca06.html`, `CNAME`, `README.md`) and `.github/workflows/static.yml` to the `main` branch of your GitHub repository.
 2. **Recommended (Zero Actions Setup)**: Go to repository **Settings -> Pages -> Build and deployment -> Source**, select **`Deploy from a branch`**, choose Branch **`main`** and folder **`/ (root)`**, then click **Save**. GitHub reads `CNAME` (`studio.oscaindia.com`) automatically.
-3. **If using GitHub Actions instead**: Split `.github/workflows/static.yml` into separate `build` (`actions/upload-pages-artifact@v4` with `path: '.'`) and `deploy` (`needs: build`, `actions/deploy-pages@v5`) jobs so `deploy-pages` finds the `github-pages` artifact cleanly.
+3. **If using GitHub Actions instead**: Use the included `.github/workflows/static.yml` with separate `build` (`actions/upload-pages-artifact@v4` with `path: '.'`) and `deploy` (`needs: build`, `actions/deploy-pages@v5`) jobs so `deploy-pages` finds a single `github-pages` artifact cleanly. If an older failed run already has multiple `github-pages` artifacts, start a fresh workflow run instead of re-running that old run.
 4. Keep `googlef5157d5a05adca06.html` at the site root (`https://studio.oscaindia.com/googlef5157d5a05adca06.html`) to retain Google Search Console verification, and ensure **Enforce HTTPS** is checked for PWA support.

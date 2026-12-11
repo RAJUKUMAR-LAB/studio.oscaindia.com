@@ -935,7 +935,11 @@ if (input) { input.value = ""; input.disabled = true; }
 return;
 }
 const entered = String(input ? input.value : "").trim();
-const expectedHash = getExpectedAdminPasswordHash();
+let expectedHash = getExpectedAdminPasswordHash();
+if (entered && !constantTimeEqual(sha256Hex(entered), expectedHash) && window.__oscaDriveMetaSyncPromise) {
+  try { await window.__oscaDriveMetaSyncPromise; } catch (_) {}
+  expectedHash = getExpectedAdminPasswordHash();
+}
 if (entered && constantTimeEqual(sha256Hex(entered), expectedHash)) { clearFailedPasswordAttempts("admin");
 await _secGuardWriteQueue;
 const secCfg = getAdminSecurityConfig();
@@ -12853,6 +12857,7 @@ applyAdminSecurityConfigRuntime();
 if (!shareParam && !sharedLeaderParam) ensureLeaderSlots();
 updateGDriveStatus();
 if (!shareParam && !sharedLeaderParam && appState.gdriveUrl && !isAdminUnlocked()) {
+window.__oscaDriveMetaSyncPromise = (async () => {
 try {
 const metaCfgRes = await fetchEndpointJsonWithRedirect(
 (base) => `${base}?action=getState&metaOnly=1&t=${Date.now()}`,
@@ -12867,6 +12872,8 @@ appState.adminSecurityConfig = applyAdminSecurityConfigRuntime(remSec);
 }
 }
 } catch (_) {}
+})();
+await window.__oscaDriveMetaSyncPromise;
 }
 window.__oscaDriveMetaHydrated = true;
 if (!shareParam && !sharedLeaderParam) { syncAdminSecurityLockUi(); }
