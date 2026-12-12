@@ -66,9 +66,13 @@
         var urlG = params.get("g");
         var urlGdrive = params.get("gdrive");
         var earlyGUrl = "";
+        var builtinRevOk = false;
+        try {
+          builtinRevOk = String(localStorage.getItem("osca_builtin_gdrive_rev_v1") || "") === "2026-12-13_YwY32Ww";
+        } catch (_) {}
         if (urlGdrive && isValidGDriveParam("gdrive", urlGdrive)) earlyGUrl = urlGdrive.trim();
         else if (urlG && isValidGDriveParam("g", urlG)) earlyGUrl = "https://script.google.com/macros/s/" + urlG.trim() + "/exec";
-        if (!earlyGUrl) {
+        if (!earlyGUrl && (isLocalDev || builtinRevOk)) {
           try {
             var customLsG = String(localStorage.getItem("osca_custom_gdrive_url_v1") || "").trim();
             if (customLsG && isValidGDriveParam("gdrive", customLsG)) {
@@ -76,7 +80,7 @@
             }
           } catch (_) {}
         }
-        if (!earlyGUrl && document.cookie) {
+        if (!earlyGUrl && (isLocalDev || builtinRevOk) && document.cookie) {
           try {
             var gcm = document.cookie.match(/(?:^|;\s*)osca_custom_gd=([^;]+)/);
             if (gcm) {
@@ -85,7 +89,7 @@
             }
           } catch (_) {}
         }
-        if (!earlyGUrl) {
+        if (!earlyGUrl && (isLocalDev || builtinRevOk)) {
           try {
             var savedG = String(localStorage.getItem("osca_gdrive_url") || "").trim();
             if (savedG && isValidGDriveParam("gdrive", savedG)) {
@@ -94,7 +98,7 @@
           } catch (_) {}
         }
         if (!earlyGUrl && !isLocalDev) {
-          earlyGUrl = "https://script.google.com/macros/s/AKfycbyihDM74t2DktZ-rxjmFCYVjrjhaq60QIGd0YGaWA64V-GggZobpngE1CHMXEYuQSpUlw/exec";
+          earlyGUrl = "https://script.google.com/macros/s/AKfycby0tS6ftrJwEk22HqLvX6r0NsQsxsh_MIZojG6U_YFZug2Ykb7wcfjGODm8kYwY32Ww/exec";
         }
         if (earlyGUrl) {
           var nowDt = new Date();

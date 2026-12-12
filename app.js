@@ -1343,9 +1343,13 @@ const OSCA_OFFICIAL_SIGNATURE_DARK_URL =
 const isLocalDevHost = typeof window !== "undefined" && /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
 const DEFAULT_GDRIVE_URL = isLocalDevHost
   ? ""
-  : "https://script.google.com/macros/s/AKfycbyihDM74t2DktZ-rxjmFCYVjrjhaq60QIGd0YGaWA64V-GggZobpngE1CHMXEYuQSpUlw/exec";
+  : "https://script.google.com/macros/s/AKfycby0tS6ftrJwEk22HqLvX6r0NsQsxsh_MIZojG6U_YFZug2Ykb7wcfjGODm8kYwY32Ww/exec";
+const BUILTIN_GDRIVE_REV = "2026-12-13_YwY32Ww";
+const BUILTIN_GDRIVE_REV_LS_KEY = "osca_builtin_gdrive_rev_v1";
 const CUSTOM_GDRIVE_URL_LS_KEY = "osca_custom_gdrive_url_v1";
 const CUSTOM_GDRIVE_COOKIE_NAME = "osca_custom_gd";
+let __oscaExplicitUrlGdriveThisBoot = false;
+let __oscaMigratedBuiltinGDriveThisBoot = false;
 function isValidGDriveEndpointUrl(rawUrl) {
 const s = String(rawUrl || "").trim();
 if (!s) return false;
@@ -1406,6 +1410,26 @@ urlObj.searchParams.set("gdrive", activeGUrl);
 return urlObj;
 }
 function resolveInitialGDriveUrl() {
+try {
+const bootParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search || "") : null;
+const qG = bootParams ? bootParams.get("g") : null;
+const qGd = bootParams ? bootParams.get("gdrive") : null;
+if ((qG && isTrustedSyncParam("g", qG)) || (qGd && isTrustedSyncParam("gdrive", qGd))) {
+__oscaExplicitUrlGdriveThisBoot = true;
+}
+} catch (_) {}
+if (!__oscaExplicitUrlGdriveThisBoot && !isLocalDevHost && DEFAULT_GDRIVE_URL && DEFAULT_GDRIVE_URL.trim()) {
+try {
+const prevRev = String(localStorage.getItem(BUILTIN_GDRIVE_REV_LS_KEY) || "");
+if (prevRev !== BUILTIN_GDRIVE_REV) {
+__oscaMigratedBuiltinGDriveThisBoot = true;
+writeCustomGDriveOverride("");
+localStorage.setItem("osca_gdrive_url", DEFAULT_GDRIVE_URL.trim());
+localStorage.setItem(BUILTIN_GDRIVE_REV_LS_KEY, BUILTIN_GDRIVE_REV);
+return DEFAULT_GDRIVE_URL.trim();
+}
+} catch (_) {}
+}
 const custom = readCustomGDriveOverride();
 if (custom) {
 try { localStorage.setItem("osca_gdrive_url", custom); } catch (_) {}
@@ -1415,6 +1439,7 @@ const saved = (localStorage.getItem("osca_gdrive_url") || "").trim();
 if (saved && isValidGDriveEndpointUrl(saved)) return saved;
 if (DEFAULT_GDRIVE_URL && DEFAULT_GDRIVE_URL.trim()) {
 localStorage.setItem("osca_gdrive_url", DEFAULT_GDRIVE_URL.trim());
+try { localStorage.setItem(BUILTIN_GDRIVE_REV_LS_KEY, BUILTIN_GDRIVE_REV); } catch (_) {}
 return DEFAULT_GDRIVE_URL.trim();
 }
 return "";
@@ -2025,13 +2050,14 @@ if (copy[idKey] && delSet.has(copy[idKey])) { copy[pk] = null;
 copy[idKey] = null;
 } else if (!isLoadedAssetValue(copy[pk])) { const fbDirect = copy[idKey] ? fallbackMap[copy[idKey]] : null;
 if (isLoadedAssetValue(fbDirect)) { copy[pk] = fbDirect;
-} else { const orphanFb = findOrphanLeaderSlotInMap(fallbackMap, delSet, copy.id, pk,);
+} else if (!(Number(copy[`${pk}WipedAt`]) > 0)) { const orphanFb = findOrphanLeaderSlotInMap(fallbackMap, delSet, copy.id, pk,);
 if (orphanFb) { copy[pk] = orphanFb.val;
 copy[idKey] = orphanFb.id;
 copy[`${pk}Date`] = extractDateStrFromAssetOrTs(orphanFb.id, orphanFb.ts) || copy[`${pk}Date`] || "";
 } else if (copy[pk] === "__LOCAL_ASSET__" || copy[idKey]) { copy[pk] = canRecoverFromDrive && copy[idKey] ? "__ASSET_REF__" : null;
 } else { copy[pk] = null;
 }
+} else { copy[pk] = null;
 }
 }
 });
@@ -2043,12 +2069,18 @@ const outBucket = {};
 LEADER_PNG_SLOTS.forEach((pk) => {
 const idKey = `${pk}Id`;
 const aid = sb[idKey] || null;
-if (aid && delSet.has(aid)) { outBucket[pk] = null;
+if (sb[`${pk}Cleared`] === true) {
+outBucket[pk] = null;
+outBucket[idKey] = null;
+outBucket[`${pk}Date`] = "";
+outBucket[`${pk}Cleared`] = true;
+} else if (aid && delSet.has(aid)) { outBucket[pk] = null;
 outBucket[idKey] = null;
 outBucket[`${pk}Date`] = "";
 } else if (isLoadedAssetValue(sb[pk])) { outBucket[pk] = sb[pk];
 outBucket[idKey] = aid;
 outBucket[`${pk}Date`] = sb[`${pk}Date`] || dk;
+if (sb[`${pk}Name`]) outBucket[`${pk}Name`] = sb[`${pk}Name`];
 } else if (aid) { const fbVal = fallbackMap[aid] || null;
 if (isLoadedAssetValue(fbVal)) { outBucket[pk] = fbVal;
 outBucket[idKey] = aid;
@@ -2083,13 +2115,22 @@ try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 appState.leaders = (appState.leaders || []).map((l) => (l && l.isDeleted ? { ...l, isDeleted: false, deletedAt: 0 } : l));
 } catch (err) {}
 }
-function resolveDefaultGDriveUrl(cfgUrl, cfgCustomUrl = "") {
+function resolveDefaultGDriveUrl(cfgUrl, cfgCustomUrl = "", cfgRev = "") {
+if (!__oscaExplicitUrlGdriveThisBoot && !isLocalDevHost && DEFAULT_GDRIVE_URL.trim() && (__oscaMigratedBuiltinGDriveThisBoot || cfgRev !== BUILTIN_GDRIVE_REV)) {
+writeCustomGDriveOverride("");
+appState.gdriveUrl = DEFAULT_GDRIVE_URL.trim();
+try {
+localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
+localStorage.setItem(BUILTIN_GDRIVE_REV_LS_KEY, BUILTIN_GDRIVE_REV);
+} catch (_) {}
+return cfgUrl !== appState.gdriveUrl || Boolean(cfgCustomUrl) || cfgRev !== BUILTIN_GDRIVE_REV;
+}
 const customOverride = readCustomGDriveOverride() || (isValidGDriveEndpointUrl(cfgCustomUrl) ? String(cfgCustomUrl).trim() : "");
 if (customOverride) {
 writeCustomGDriveOverride(customOverride);
 appState.gdriveUrl = customOverride;
 localStorage.setItem("osca_gdrive_url", customOverride);
-return;
+return false;
 }
 if (!appState.gdriveUrl && cfgUrl && isValidGDriveEndpointUrl(cfgUrl)) {
 appState.gdriveUrl = cfgUrl.trim();
@@ -2099,10 +2140,11 @@ if (!appState.gdriveUrl && DEFAULT_GDRIVE_URL.trim()) {
 appState.gdriveUrl = DEFAULT_GDRIVE_URL.trim();
 localStorage.setItem("osca_gdrive_url", appState.gdriveUrl);
 }
+return false;
 }
 async function loadStateFromDB() { await initDB();
 if (!dbInstance) { restoreStateMetaBackup();
-resolveDefaultGDriveUrl("");
+resolveDefaultGDriveUrl("", "", BUILTIN_GDRIVE_REV);
 return;
 }
 return new Promise((resolve) => { try { const tx = dbInstance.transaction([STORE_NAME, CONFIG_STORE, ASSETS_STORE], "readonly",);
@@ -2112,6 +2154,7 @@ const assetsStore = tx.objectStore(ASSETS_STORE);
 const stateReq = store.get("fullState");
 const cfgReq = cfgStore.get("gdriveUrl");
 const cfgCustomReq = cfgStore.get("customGdriveUrl");
+const cfgRevReq = cfgStore.get("builtinGdriveRev");
 const syncedReq = cfgStore.get("syncedAssetIds");
 const assetsMap = new Map();
 assetsStore.openCursor().onsuccess = (ev) => { const cursor = ev.target.result;
@@ -2160,7 +2203,7 @@ if (copy[idKey] && dbDelSet.has(copy[idKey])) { copy[pk] = null;
 copy[idKey] = null;
 } else if (!isLoadedAssetValue(copy[pk])) { const directVal = (copy[idKey] && (hydrateStoredAssetValue(copy[idKey], assetsMap.get(copy[idKey])) || fallbackMap[copy[idKey]])) || null;
 if (isLoadedAssetValue(directVal)) { copy[pk] = directVal;
-} else { const orphanAsset = findOrphanLeaderSlotInMap(assetsMap, dbDelSet, copy.id, pk,) || findOrphanLeaderSlotInMap(fallbackMap, dbDelSet, copy.id, pk,);
+} else if (!(Number(copy[`${pk}WipedAt`]) > 0)) { const orphanAsset = findOrphanLeaderSlotInMap(assetsMap, dbDelSet, copy.id, pk,) || findOrphanLeaderSlotInMap(fallbackMap, dbDelSet, copy.id, pk,);
 if (orphanAsset) { copy[pk] = orphanAsset.val;
 copy[idKey] = orphanAsset.id;
 copy[`${pk}Date`] = extractDateStrFromAssetOrTs(orphanAsset.id, orphanAsset.ts) || copy[`${pk}Date`] || "";
@@ -2187,12 +2230,18 @@ const outBucket = {};
 LEADER_PNG_SLOTS.forEach((pk) => {
 const idKey = `${pk}Id`;
 const aid = sb[idKey] || null;
-if (aid && dbDelSet.has(aid)) { outBucket[pk] = null;
+if (sb[`${pk}Cleared`] === true) {
+outBucket[pk] = null;
+outBucket[idKey] = null;
+outBucket[`${pk}Date`] = "";
+outBucket[`${pk}Cleared`] = true;
+} else if (aid && dbDelSet.has(aid)) { outBucket[pk] = null;
 outBucket[idKey] = null;
 outBucket[`${pk}Date`] = "";
 } else if (isLoadedAssetValue(sb[pk])) { outBucket[pk] = sb[pk];
 outBucket[idKey] = aid;
 outBucket[`${pk}Date`] = sb[`${pk}Date`] || dk;
+if (sb[`${pk}Name`]) outBucket[`${pk}Name`] = sb[`${pk}Name`];
 } else if (aid) { const val = hydrateStoredAssetValue(aid, assetsMap.get(aid)) || fallbackMap[aid] || null;
 if (isLoadedAssetValue(val)) { outBucket[pk] = val;
 outBucket[idKey] = aid;
@@ -2231,12 +2280,15 @@ appState.purgedLeaderIds = [];
 appState.deletedLeaderIds = [];
 try { localStorage.removeItem(PURGED_LEADERS_LS_KEY); } catch (_) {}
 appState.leaders = (appState.leaders || []).map((l) => (l && l.isDeleted ? { ...l, isDeleted: false, deletedAt: 0 } : l));
-if (recoveredLocalOrphan || hadLegacyPurged) { setTimeout(() => { saveStateToDB();
+const didMigrateGDrive = resolveDefaultGDriveUrl(cfgReq.result, cfgCustomReq.result, cfgRevReq.result);
+if (recoveredLocalOrphan || hadLegacyPurged || didMigrateGDrive) { setTimeout(() => { saveStateToDB();
 }, 50);
 }
 } else { restoreStateMetaBackup();
+if (resolveDefaultGDriveUrl(cfgReq.result, cfgCustomReq.result, cfgRevReq.result)) {
+setTimeout(() => { saveStateToDB(); }, 50);
 }
-resolveDefaultGDriveUrl(cfgReq.result, cfgCustomReq.result);
+}
 resolve();
 };
 tx.onerror = () => { restoreStateMetaBackup();
@@ -2287,6 +2339,14 @@ const outB = {};
 let hasAny = false;
 LEADER_PNG_SLOTS.forEach((pk) => {
 const aidKey = `${pk}Id`;
+if (sb[`${pk}Cleared`] === true) {
+outB[pk] = null;
+outB[aidKey] = null;
+outB[`${pk}Date`] = "";
+outB[`${pk}Cleared`] = true;
+hasAny = true;
+return;
+}
 const val = sb[pk];
 const aid = sb[aidKey] || null;
 if (val && typeof val === "string" && isUploadableMediaData(val)) {
@@ -2320,7 +2380,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png1WipedAt: Number(l.png1WipedAt) || 0, png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", png2WipedAt: Number(l.png2WipedAt) || 0, pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 	if (copy[pk] && isUploadableMediaData(copy[pk])) {
 	const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -2360,6 +2420,7 @@ pendingDbIds.push(aid);
 store.put(compactSnapshot, "fullState");
 cfgStore.put(appState.gdriveUrl || "", "gdriveUrl");
 cfgStore.put(readCustomGDriveOverride(), "customGdriveUrl");
+cfgStore.put(BUILTIN_GDRIVE_REV, "builtinGdriveRev");
 cfgStore.put(Array.from(syncedAssetIds), "syncedAssetIds");
 const saveMetaOnlyFallback = (reason) => {
 if (isClosingErr(reason)) { resolve(false); return; }
@@ -2367,6 +2428,7 @@ try { const mTx = dbInstance.transaction([STORE_NAME, CONFIG_STORE], "readwrite"
 mTx.objectStore(STORE_NAME).put(compactSnapshot, "fullState");
 mTx.objectStore(CONFIG_STORE).put(appState.gdriveUrl || "", "gdriveUrl");
 mTx.objectStore(CONFIG_STORE).put(readCustomGDriveOverride(), "customGdriveUrl");
+mTx.objectStore(CONFIG_STORE).put(BUILTIN_GDRIVE_REV, "builtinGdriveRev");
 mTx.objectStore(CONFIG_STORE).put(Array.from(syncedAssetIds), "syncedAssetIds");
 mTx.oncomplete = () => resolve(false);
 mTx.onerror = () => resolve(false);
@@ -2806,23 +2868,29 @@ altBtn.id = "confirm-alt-btn";
 altBtn.className = "hidden px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-700 hover:bg-rose-600 transition shadow-sm";
 okBtn.parentNode.appendChild(altBtn);
 }
+const defaultOkClass = "px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-500 transition shadow-sm";
+const defaultAltClass = "hidden px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-700 hover:bg-rose-600 transition shadow-sm";
 const cancelBtn = document.getElementById("confirm-cancel-btn");
-if (okBtn) okBtn.textContent = (altOpts && altOpts.okLabel) || "Yes, Proceed";
+if (okBtn) {
+okBtn.className = (altOpts && altOpts.okClass) || defaultOkClass;
+okBtn.textContent = (altOpts && altOpts.okLabel) || "Yes, Proceed";
+}
 const close = () => { modal.classList.add("hidden");
 modal.classList.remove("flex");
-if (altBtn) { altBtn.classList.add("hidden");
+if (okBtn) okBtn.className = defaultOkClass;
+if (altBtn) { altBtn.className = defaultAltClass;
 altBtn.onclick = null;
 }
 };
 okBtn.onclick = () => { close();
 onConfirm();
 };
-if (altBtn) { if (altOpts && typeof altOpts.onAlt === "function") { altBtn.textContent = altOpts.altLabel || "Permanent Delete";
-altBtn.classList.remove("hidden");
+if (altBtn) { if (altOpts && typeof altOpts.onAlt === "function") { altBtn.className = (altOpts.altClass || "px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-700 hover:bg-rose-600 transition shadow-sm");
+altBtn.textContent = altOpts.altLabel || "Permanent Delete";
 altBtn.onclick = () => { close();
 altOpts.onAlt();
 };
-} else { altBtn.classList.add("hidden");
+} else { altBtn.className = defaultAltClass;
 altBtn.onclick = null;
 }
 }
@@ -3144,16 +3212,34 @@ async function drawLeaderWatermarkToCtx(ctx, cw, ch, rawWm) {
   if (!img) return false;
   return renderWatermarkImageToCtxSync(ctx, cw, ch, wm, img);
 }
+function getLeaderAssetIdsForSlot(leader, slotKey, excludeId = null) {
+if (!leader || typeof leader !== "object" || !slotKey) return [];
+const ids = new Set();
+const idProp = `${slotKey}Id`;
+if (leader[idProp] && leader[idProp] !== excludeId) ids.add(leader[idProp]);
+const byDate = leader.pngsByDate && typeof leader.pngsByDate === "object" ? leader.pngsByDate : {};
+Object.keys(byDate).forEach((dk) => {
+const b = byDate[dk];
+if (b && typeof b === "object" && b[idProp] && b[idProp] !== excludeId) {
+ids.add(b[idProp]);
+}
+});
+return Array.from(ids);
+}
 function refreshLeaderTopLevelSlot(leader, slotKey) { if (!leader) return;
 const idProp = `${slotKey}Id`;
 const dateProp = `${slotKey}Date`;
+const nameProp = `${slotKey}Name`;
+const clearedProp = `${slotKey}Cleared`;
+const delSet = new Set(appState.deletedAssetIds || []);
 const byDate = leader.pngsByDate && typeof leader.pngsByDate === "object" ? leader.pngsByDate : {};
 const dates = Object.keys(byDate).filter((dk) => { const b = byDate[dk];
-return b && (b[slotKey] || b[idProp]);
+return b && !b[clearedProp] && (b[slotKey] || b[idProp]) && !(b[idProp] && delSet.has(b[idProp]));
 });
 if (dates.length === 0) { leader[slotKey] = null;
 leader[idProp] = null;
 leader[dateProp] = "";
+leader[nameProp] = "";
 return;
 }
 dates.sort((a, b) => b.localeCompare(a));
@@ -3162,6 +3248,7 @@ const srcBucket = byDate[preferred];
 leader[slotKey] = srcBucket[slotKey] || null;
 leader[idProp] = srcBucket[idProp] || null;
 leader[dateProp] = srcBucket[dateProp] || preferred;
+if (srcBucket[nameProp]) leader[nameProp] = srcBucket[nameProp];
 }
 function normalizeLeaderDateMaps(leader) { if (!leader || typeof leader !== "object") return leader;
 if (!leader.pngsByDate || typeof leader.pngsByDate !== "object") { leader.pngsByDate = {};
@@ -3177,7 +3264,7 @@ const rawNm = String(leader.name || "").trim();
 leader.lastLinkedName = isGenericPlaceholderLeaderName(rawNm, leader.number) ? "" : rawNm;
 }
 const delSet = new Set(appState.deletedAssetIds || []);
-// Purge deleted entries from per-date maps
+// Purge deleted entries and preserve explicit single-date clears in per-date maps
 Object.keys(leader.pngsByDate).forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
 const b = leader.pngsByDate[rawDk];
 if (!dk || !b || typeof b !== "object") { delete leader.pngsByDate[rawDk];
@@ -3188,34 +3275,46 @@ delete leader.pngsByDate[rawDk];
 }
 LEADER_PNG_SLOTS.forEach((pk) => {
 const aid = b[`${pk}Id`];
+if (b[`${pk}Cleared`] === true) {
+b[pk] = null;
+b[`${pk}Id`] = null;
+b[`${pk}Date`] = "";
+b[`${pk}Name`] = "";
+return;
+}
 if (aid && delSet.has(aid)) { b[pk] = null;
 b[`${pk}Id`] = null;
 b[`${pk}Date`] = "";
 }
 });
 });
-// Backfill legacy/top-level PNG slots into their own upload date in pngsByDate
+// Purge deleted top-level PNG slots; only backfill upload date if not explicitly cleared
 LEADER_PNG_SLOTS.forEach((pk) => {
 const aid = leader[`${pk}Id`] || null;
 const val = leader[pk] || null;
 if (aid && delSet.has(aid)) { leader[pk] = null;
 leader[`${pk}Id`] = null;
 leader[`${pk}Date`] = "";
+leader[`${pk}Name`] = "";
 return;
 }
 const slotDate = getLeaderAssetDate(leader, pk);
-if (slotDate && (val || aid)) { if (!leader.pngsByDate[slotDate]) leader.pngsByDate[slotDate] = {};
+if (slotDate && (val || aid)) {
+const existingBucket = leader.pngsByDate[slotDate];
+if (existingBucket && existingBucket[`${pk}Cleared`] === true) return;
+if (!leader.pngsByDate[slotDate]) leader.pngsByDate[slotDate] = {};
 const bucket = leader.pngsByDate[slotDate];
 const hasSlotInBucket = Object.prototype.hasOwnProperty.call(bucket, pk);
 if (!hasSlotInBucket || (!bucket[pk] && !bucket[`${pk}Id`])) {
 bucket[pk] = val;
 bucket[`${pk}Id`] = aid;
 bucket[`${pk}Date`] = slotDate;
+if (leader[`${pk}Name`] && !bucket[`${pk}Name`]) bucket[`${pk}Name`] = leader[`${pk}Name`];
 }
 }
 });
 LEADER_PNG_SLOTS.forEach((pk) => {
-if (!leader[pk] && !leader[`${pk}Id`]) {
+if (!leader[pk] && !leader[`${pk}Id`] && !(Number(leader[`${pk}WipedAt`]) > 0)) {
 refreshLeaderTopLevelSlot(leader, pk);
 }
 });
@@ -3225,56 +3324,129 @@ function getLeaderPngForDateStrict(leader, slotKey, targetDate = null) { if (!le
 const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
 const delSet = new Set(appState.deletedAssetIds || []);
 const idProp = `${slotKey}Id`;
+const dateProp = `${slotKey}Date`;
+const nameProp = `${slotKey}Name`;
+const clearedProp = `${slotKey}Cleared`;
 const byDate = leader.pngsByDate && typeof leader.pngsByDate === "object" ? leader.pngsByDate : null;
 if (byDate && byDate[dKey] && typeof byDate[dKey] === "object") { const bucket = byDate[dKey];
+if (bucket[clearedProp] === true) return { data: null, id: null, dateKey: "", name: "" };
 const bId = bucket[idProp] || null;
 const bVal = bucket[slotKey] || null;
-if (bId && delSet.has(bId)) return { data: null, id: null, dateKey: "" };
-if (bVal || bId) { return { data: bVal || "__ASSET_REF__", id: bId, dateKey: dKey, name: bucket[`${slotKey}Name`] || "", };
+if ((!bId || !delSet.has(bId)) && (bVal || bId)) {
+return { data: bVal || "__ASSET_REF__", id: bId, dateKey: normalizeDateKey(bucket[dateProp]) || dKey, name: bucket[nameProp] || leader[nameProp] || "", };
 }
-return { data: null, id: null, dateKey: "", name: "" };
 }
+// All-dates PNG fallback: show uploaded/linked frame PNG across all dates
 const topId = leader[idProp] || null;
 const topVal = leader[slotKey] || null;
-if (topId && delSet.has(topId)) return { data: null, id: null, dateKey: "", name: "" };
-const topDate = getLeaderAssetDate(leader, slotKey);
-if (topDate && topDate === dKey && (topVal || topId)) { return { data: topVal || "__ASSET_REF__", id: topId, dateKey: dKey, name: leader[`${slotKey}Name`] || "", };
+if ((!topId || !delSet.has(topId)) && (topVal || topId)) {
+return { data: topVal || "__ASSET_REF__", id: topId, dateKey: getLeaderAssetDate(leader, slotKey) || dKey, name: leader[nameProp] || "", };
+}
+if (byDate) {
+const altDates = Object.keys(byDate).sort((a, b) => {
+if (a === liveTodayStr && b !== liveTodayStr) return -1;
+if (b === liveTodayStr && a !== liveTodayStr) return 1;
+return b.localeCompare(a);
+});
+for (let i = 0; i < altDates.length; i++) {
+const dk = altDates[i];
+const b = byDate[dk];
+if (!b || typeof b !== "object" || b[clearedProp] === true) continue;
+const bId = b[idProp] || null;
+const bVal = b[slotKey] || null;
+if ((!bId || !delSet.has(bId)) && (bVal || bId)) {
+return { data: bVal || "__ASSET_REF__", id: bId, dateKey: normalizeDateKey(b[dateProp]) || dk || dKey, name: b[nameProp] || leader[nameProp] || "", };
+}
+}
 }
 return { data: null, id: null, dateKey: "", name: "" };
 }
 function setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, assetId, fileName = "") { if (!leader) return null;
 const dKey = normalizeDateKey(targetDate) || liveTodayStr;
 normalizeLeaderDateMaps(leader);
+const idProp = `${slotKey}Id`;
+const dateProp = `${slotKey}Date`;
+const nameProp = `${slotKey}Name`;
+const clearedProp = `${slotKey}Cleared`;
+const prevId = leader.pngsByDate[dKey]?.[idProp] || leader[idProp] || null;
+// Clear previous per-date overrides & single-date clears for this slot so new PNG shows across all dates
+Object.keys(leader.pngsByDate).forEach((dk) => {
+const b = leader.pngsByDate[dk];
+if (!b || typeof b !== "object") return;
+delete b[slotKey];
+delete b[idProp];
+delete b[dateProp];
+delete b[nameProp];
+delete b[clearedProp];
+if (Object.keys(b).length === 0) delete leader.pngsByDate[dk];
+});
 if (!leader.pngsByDate[dKey]) leader.pngsByDate[dKey] = {};
-const prevId = leader.pngsByDate[dKey][`${slotKey}Id`] || (getLeaderAssetDate(leader, slotKey) === dKey ? leader[`${slotKey}Id`] : null);
 leader.pngsByDate[dKey][slotKey] = dataUrl;
-leader.pngsByDate[dKey][`${slotKey}Id`] = assetId;
-leader.pngsByDate[dKey][`${slotKey}Date`] = dKey;
-if (fileName) leader.pngsByDate[dKey][`${slotKey}Name`] = fileName;
-refreshLeaderTopLevelSlot(leader, slotKey);
-if (fileName) leader[`${slotKey}Name`] = fileName;
+leader.pngsByDate[dKey][idProp] = assetId;
+leader.pngsByDate[dKey][dateProp] = dKey;
+if (fileName) leader.pngsByDate[dKey][nameProp] = fileName;
+leader[slotKey] = dataUrl;
+leader[idProp] = assetId;
+leader[dateProp] = dKey;
+if (fileName) leader[nameProp] = fileName;
+leader[`${slotKey}WipedAt`] = 0;
 return prevId;
 }
-function clearLeaderPngSlotForDate(leader, slotKey, targetDate) { if (!leader) return null;
+function clearLeaderPngSlotForDate(leader, slotKey, targetDate, scope = "all") { if (!leader) return [];
 const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
 normalizeLeaderDateMaps(leader);
-let removedId = null;
-if (leader.pngsByDate[dKey]) {
-removedId = leader.pngsByDate[dKey][`${slotKey}Id`] || null;
+const idProp = `${slotKey}Id`;
+const dateProp = `${slotKey}Date`;
+const nameProp = `${slotKey}Name`;
+const clearedProp = `${slotKey}Cleared`;
+if (scope === "single") {
+const delSet = new Set(appState.deletedAssetIds || []);
+const topValid = (leader[slotKey] || leader[idProp]) && !(leader[idProp] && delSet.has(leader[idProp]));
+if (!topValid) {
+const fallbackBucket = (leader.pngsByDate[dKey] && (leader.pngsByDate[dKey][slotKey] || leader.pngsByDate[dKey][idProp]))
+? { b: leader.pngsByDate[dKey], dk: dKey }
+: Object.keys(leader.pngsByDate)
+.sort((a, b) => b.localeCompare(a))
+.map((dk) => ({ b: leader.pngsByDate[dk], dk }))
+.find((ent) => ent.b && !ent.b[clearedProp] && (ent.b[slotKey] || ent.b[idProp]) && !(ent.b[idProp] && delSet.has(ent.b[idProp])));
+if (fallbackBucket) {
+leader[slotKey] = fallbackBucket.b[slotKey] || null;
+leader[idProp] = fallbackBucket.b[idProp] || null;
+leader[dateProp] = fallbackBucket.b[dateProp] || fallbackBucket.dk;
+if (fallbackBucket.b[nameProp]) leader[nameProp] = fallbackBucket.b[nameProp];
+}
+}
+const prevBucket = leader.pngsByDate[dKey] || {};
+const bucketAssetId = prevBucket[idProp] || null;
+if (!leader.pngsByDate[dKey]) leader.pngsByDate[dKey] = {};
 leader.pngsByDate[dKey][slotKey] = null;
-leader.pngsByDate[dKey][`${slotKey}Id`] = null;
-leader.pngsByDate[dKey][`${slotKey}Date`] = "";
+leader.pngsByDate[dKey][idProp] = null;
+leader.pngsByDate[dKey][dateProp] = "";
+leader.pngsByDate[dKey][nameProp] = "";
+leader.pngsByDate[dKey][clearedProp] = true;
+const stillUsedElsewhere = bucketAssetId && (
+leader[idProp] === bucketAssetId ||
+Object.keys(leader.pngsByDate).some((dk) => dk !== dKey && leader.pngsByDate[dk] && leader.pngsByDate[dk][idProp] === bucketAssetId)
+);
+return bucketAssetId && !stillUsedElsewhere ? [bucketAssetId] : [];
 }
-if (!removedId && getLeaderAssetDate(leader, slotKey) === dKey) {
-removedId = leader[`${slotKey}Id`] || null;
-}
-if (getLeaderAssetDate(leader, slotKey) === dKey || (removedId && leader[`${slotKey}Id`] === removedId)) {
+const removedIds = getLeaderAssetIdsForSlot(leader, slotKey);
 leader[slotKey] = null;
-leader[`${slotKey}Id`] = null;
-leader[`${slotKey}Date`] = "";
-}
-refreshLeaderTopLevelSlot(leader, slotKey);
-return removedId;
+leader[idProp] = null;
+leader[dateProp] = "";
+leader[nameProp] = "";
+leader[`${slotKey}WipedAt`] = Date.now();
+Object.keys(leader.pngsByDate).forEach((dk) => {
+const b = leader.pngsByDate[dk];
+if (!b || typeof b !== "object") return;
+delete b[slotKey];
+delete b[idProp];
+delete b[dateProp];
+delete b[nameProp];
+delete b[clearedProp];
+if (Object.keys(b).length === 0) delete leader.pngsByDate[dk];
+});
+return removedIds;
 }
 function getStrictPostersForDate(dateStr, readyOnly = false) { const dKey = normalizeDateKey(dateStr) || liveTodayStr;
 const delSet = new Set(appState.deletedAssetIds || []);
@@ -3354,12 +3526,7 @@ renderSavedLibrary();
 function confirmDeleteLeaderAssetFromLibrary(slot, leaderId, dateKey = "") { const leader = appState.leaders.find((l) => l.id === leaderId);
 if (!leader) return;
 const targetDate = normalizeDateKey(dateKey) || getContextTargetDate();
-const labelMap = { png1: "PNG Frame 1", png2: "PNG Frame 2" };
-const label = labelMap[slot] || "Asset";
-showConfirm(
-`Delete ${label}?`,
-`Permanently delete ${label} (${formatDisplayDate(targetDate)}) for #${leader.number} (${getLeaderDisplayNameForDate(leader, targetDate)}) from this device & Google Drive?`,
-() => { removeLeaderPng(leader.id, slot, targetDate); },);
+promptRemoveLeaderPng(leader.id, slot, targetDate);
 }
 function deleteAllLibraryItemsForSelectedDate() { const targetDate = libraryFilterDate || appState.selectedDate || liveTodayStr;
 const posterList = getStrictPostersForDate(targetDate, false);
@@ -3404,17 +3571,37 @@ dateItems.push({ dateKey, poster: p, idx });
 const pngItems = [];
 let totalPngRefs = 0;
 appState.leaders.forEach((l) => { if (!l || l.isDeleted) return;
+const pngSlotLabels = [{ prop: "png1", slot: "PNG 1" }, { prop: "png2", slot: "PNG 2" }];
+if (libraryFilterMode === "date") {
+pngSlotLabels.forEach(({ prop, slot }) => {
+const res = getLeaderPngForDateStrict(l, prop, targetDate);
+if (res.data || res.id) {
+totalPngRefs++;
+if (isLoadedAssetValue(res.data)) {
+pngItems.push({ leader: l, slot, slotKey: prop, dateKey: targetDate, src: res.data, });
+}
+}
+});
+return;
+}
 const leaderPngDates = new Set(Object.keys((l.pngsByDate && typeof l.pngsByDate === "object") ? l.pngsByDate : {}));
 LEADER_PNG_SLOTS.forEach((pk) => { const pd = getLeaderAssetDate(l, pk);
 if (pd) leaderPngDates.add(pd);
 });
-const pngSlotLabels = [{ prop: "png1", slot: "PNG 1" }, { prop: "png2", slot: "PNG 2" }];
+leaderPngDates.add(targetDate);
+pngSlotLabels.forEach(({ prop, slot }) => {
+const seenSlotAssets = new Set();
 Array.from(leaderPngDates)
 .sort((a, b) => b.localeCompare(a))
-.forEach((pDate) => { if (libraryFilterMode === "date" && pDate !== targetDate) return;
-pngSlotLabels.forEach(({ prop, slot }) => { const res = getLeaderPngForDateStrict(l, prop, pDate);
-if (res.data || res.id) { totalPngRefs++;
-if (isLoadedAssetValue(res.data)) { pngItems.push({ leader: l, slot, slotKey: prop, dateKey: pDate, src: res.data, });
+.forEach((pDate) => {
+const res = getLeaderPngForDateStrict(l, prop, pDate);
+if (res.data || res.id) {
+const dedupeKey = res.id || (isLoadedAssetValue(res.data) ? `raw:${res.data.slice(0, 64)}:${res.data.length}` : pDate);
+if (seenSlotAssets.has(dedupeKey)) return;
+seenSlotAssets.add(dedupeKey);
+totalPngRefs++;
+if (isLoadedAssetValue(res.data)) {
+pngItems.push({ leader: l, slot, slotKey: prop, dateKey: res.dateKey || pDate, src: res.data, });
 }
 }
 });
@@ -4248,6 +4435,7 @@ class="cursor-pointer px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 bor
       <div class="px-3 sm:px-4 pt-3 pb-1 bg-navy-900/30 flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
           <i class="fa-solid fa-images text-cyan-400"></i> PNG Frame 1 &amp; 2
+          <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">All Dates</span>
         </span>
         <div class="flex flex-wrap items-center gap-1.5">
           <label class="app-tap cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 text-[11px] font-extrabold transition">
@@ -4417,10 +4605,10 @@ function renderPngFrameCard(
           ${
             pngReady || pngPending
               ? `
-            <button onclick="removeLeaderPng('${leader.id}', '${slotKey}', '${activeDate}')"
-              title="Remove PNG"
-              class="px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-600 border border-red-500/30 text-red-300 hover:text-white text-[11px] font-bold transition">
-              <i class="fa-solid fa-trash-can mr-0.5"></i> Remove PNG
+            <button type="button" onclick="promptRemoveLeaderPng('${leader.id}', '${slotKey}', '${activeDate}')"
+              title="Delete PNG (Choose Single Date or All Dates Permanently)"
+              class="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-600 border border-red-500/40 text-red-200 hover:text-white text-[11px] font-bold transition shadow-xs">
+              <i class="fa-solid fa-trash-can mr-1"></i> Delete PNG
             </button>
           `
               : ""
@@ -4448,10 +4636,15 @@ function renderPngFrameCard(
               ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-sky-950/90 text-white p-2.5 text-center border border-sky-400/30">
                  <p class="text-[11px] font-bold text-sky-200"><i class="fa-solid fa-rotate fa-spin mr-1"></i> Loading ${frameLabel} from Drive...</p>
                </div>`
-              : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/85 text-white p-2.5 text-center border border-cyan-500/30">
-                 <p class="text-[11px] font-bold text-cyan-300">${frameLabel} (${formatDisplayDate(activeDate)}) Empty</p>
-                 <p class="text-[10px] text-slate-300">Upload PNG for ${formatDisplayDate(activeDate)} or paste Drive link</p>
-               </div>`
+              : leader.pngsByDate && leader.pngsByDate[activeDate] && leader.pngsByDate[activeDate][`${slotKey}Cleared`] === true
+                ? `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-amber-950/90 text-white p-2.5 text-center border border-amber-500/35">
+                   <p class="text-[11px] font-bold text-amber-300">${frameLabel} Deleted for ${formatDisplayDate(activeDate)}</p>
+                   <p class="text-[10px] text-slate-300">Single-date removed • Upload / Link PNG to restore across all dates</p>
+                 </div>`
+                : `<div class="absolute inset-x-3 bottom-3 z-10 rounded-xl bg-slate-950/85 text-white p-2.5 text-center border border-cyan-500/30">
+                   <p class="text-[11px] font-bold text-cyan-300">${frameLabel} Empty (All Dates)</p>
+                   <p class="text-[10px] text-slate-300">Upload PNG or paste Drive link — shows across all dates</p>
+                 </div>`
         }
         <span class="osca-media-shield" oncontextmenu="return false;" ondragstart="return false;"></span>
         <button onclick="event.stopPropagation(); manualSlidePoster(-1)" title="Previous Poster" class="slide-nav-btn ${navHiddenClass} absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-xs">
@@ -4911,23 +5104,24 @@ async function handleLeaderPngUpload(event, leaderId, slotKey) {
     const newId = `${slotKey}_${leader.id}_${targetDate}_${nowTs}`;
     const dataUrl = await readMediaInputAsset(file, newId);
     const uniquePngName = buildUniqueMediaFilename(file.name || `${slotKey}_Frame`, `L${leader.number}_${slotKey}_${targetDate}`, "png");
-    const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, newId, uniquePngName);
+    const oldIds = getLeaderAssetIdsForSlot(leader, slotKey, newId);
+    setLeaderPngSlotForDate(leader, slotKey, targetDate, dataUrl, newId, uniquePngName);
     leader.updatedAt = nowTs;
     rotateLeaderShareCredentials(leader);
     event.target.value = "";
     renderSingleLeaderCard(leader.id);
     renderSavedLibrary();
-    if (activeClientLeaderId === leader.id && targetDate === liveTodayStr) {
+    if (activeClientLeaderId === leader.id) {
       enterClientSharedView(leader.id, { preserveScroll: true });
     }
-    if (oldId && oldId !== newId) {
-      await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+    if (oldIds.length) {
+      await permanentlyDeleteAssetsFromCloudAndLocal(oldIds);
     } else {
       await saveStateToDB();
       if (appState.gdriveUrl) syncNowToCloud(false);
     }
     showToast(
-      `Saved ${slotKey === "png1" ? "PNG Frame 1" : "PNG Frame 2"} (${formatDisplayDate(targetDate)}) for #${leader.number}!`,
+      `Saved ${slotKey === "png1" ? "PNG Frame 1" : "PNG Frame 2"} (All Dates) for #${leader.number}!`,
       "success",
     );
   } catch (err) {
@@ -4956,24 +5150,24 @@ async function handleLeaderBothPngUpload(event, leaderId) {
     if (dataUrls[0]) {
       newId1 = gen1;
       const u1 = buildUniqueMediaFilename(files[0]?.name || "Frame1", `L${leader.number}_png1_${targetDate}`, "png");
-      const old1 = setLeaderPngSlotForDate(leader, "png1", targetDate, dataUrls[0], newId1, u1);
-      if (old1) rawOldIds.push(old1);
+      rawOldIds.push(...getLeaderAssetIdsForSlot(leader, "png1", newId1));
+      setLeaderPngSlotForDate(leader, "png1", targetDate, dataUrls[0], newId1, u1);
     }
     if (dataUrls[1]) {
       newId2 = gen2;
       const u2 = buildUniqueMediaFilename(files[1]?.name || "Frame2", `L${leader.number}_png2_${targetDate}`, "png");
-      const old2 = setLeaderPngSlotForDate(leader, "png2", targetDate, dataUrls[1], newId2, u2);
-      if (old2) rawOldIds.push(old2);
+      rawOldIds.push(...getLeaderAssetIdsForSlot(leader, "png2", newId2));
+      setLeaderPngSlotForDate(leader, "png2", targetDate, dataUrls[1], newId2, u2);
     }
     leader.updatedAt = nowTs;
     rotateLeaderShareCredentials(leader);
     event.target.value = "";
     renderSingleLeaderCard(leader.id);
     renderSavedLibrary();
-    if (activeClientLeaderId === leader.id && targetDate === liveTodayStr) {
+    if (activeClientLeaderId === leader.id) {
       enterClientSharedView(leader.id, { preserveScroll: true });
     }
-    const oldIds = rawOldIds.filter(
+    const oldIds = Array.from(new Set(rawOldIds)).filter(
       (id) => id && id !== newId1 && id !== newId2,
     );
     if (oldIds.length) {
@@ -4984,8 +5178,8 @@ async function handleLeaderBothPngUpload(event, leaderId) {
     if (appState.gdriveUrl) syncNowToCloud(false);
     showToast(
       files.length === 2
-        ? `Saved PNG Frame 1 & 2 (${formatDisplayDate(targetDate)}) for #${leader.number}!`
-        : `Saved PNG Frame 1 (${formatDisplayDate(targetDate)}) for #${leader.number}!`,
+        ? `Saved PNG Frame 1 & 2 (All Dates) for #${leader.number}!`
+        : `Saved PNG Frame 1 (All Dates) for #${leader.number}!`,
       "success",
     );
   } catch (err) {
@@ -5006,45 +5200,74 @@ async function setLeaderPngFromDriveLink(leaderId, slotKey) {
   const targetDate = normalizeDateKey(appState.selectedDate) || liveTodayStr;
   const nowTs = Date.now();
   const newId = `${slotKey}_${leader.id}_${targetDate}_${nowTs}`;
-  const oldId = setLeaderPngSlotForDate(leader, slotKey, targetDate, converted, newId);
+  const oldIds = getLeaderAssetIdsForSlot(leader, slotKey, newId);
+  setLeaderPngSlotForDate(leader, slotKey, targetDate, converted, newId);
   leader.updatedAt = nowTs;
   rotateLeaderShareCredentials(leader);
   input.value = "";
   renderSingleLeaderCard(leader.id);
   renderSavedLibrary();
-  if (activeClientLeaderId === leader.id && targetDate === liveTodayStr) {
+  if (activeClientLeaderId === leader.id) {
     enterClientSharedView(leader.id, { preserveScroll: true });
   }
-  if (oldId && oldId !== newId) {
-    await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+  if (oldIds.length) {
+    await permanentlyDeleteAssetsFromCloudAndLocal(oldIds);
   } else {
     await saveStateToDB();
     if (appState.gdriveUrl) syncNowToCloud(false);
   }
   showToast(
-    `Google Drive PNG (${formatDisplayDate(targetDate)}) linked & saved for #${leader.number}!`,
+    `Google Drive PNG (All Dates) linked & saved for #${leader.number}!`,
     "success",
   );
 }
-function removeLeaderPng(leaderId, slotKey, targetDate = null) {
+function promptRemoveLeaderPng(leaderId, slotKey, targetDate = null) {
   const leader = appState.leaders.find((l) => l.id === leaderId);
   if (!leader) return;
   const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
-  const oldId = clearLeaderPngSlotForDate(leader, slotKey, dKey);
+  const frameLabel = slotKey === "png1" ? "PNG Frame 1" : "PNG Frame 2";
+  const displayName = getLeaderDisplayNameForDate(leader, dKey);
+  showConfirm(
+    `Delete ${frameLabel} (#${leader.number})?`,
+    `Choose whether to permanently delete ${frameLabel} for #${leader.number} (${displayName}) from ONLY ${formatDisplayDate(dKey)} (Single Date) or permanently across ALL Dates (this device & Google Drive).`,
+    () => {
+      removeLeaderPng(leader.id, slotKey, dKey, "single");
+    },
+    {
+      okLabel: `Single Date (${formatDisplayDate(dKey)})`,
+      okClass: "px-4 py-2.5 rounded-xl text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition shadow-sm",
+      altLabel: "All Dates (Permanent Delete)",
+      altClass: "px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-500 transition shadow-sm",
+      onAlt: () => {
+        removeLeaderPng(leader.id, slotKey, dKey, "all");
+      },
+    },
+  );
+}
+async function removeLeaderPng(leaderId, slotKey, targetDate = null, scope = "all") {
+  const leader = appState.leaders.find((l) => l.id === leaderId);
+  if (!leader) return;
+  const dKey = normalizeDateKey(targetDate) || getContextTargetDate();
+  const mode = scope === "single" ? "single" : "all";
+  const removedIds = clearLeaderPngSlotForDate(leader, slotKey, dKey, mode);
   leader.updatedAt = Date.now();
   rotateLeaderShareCredentials(leader);
   renderSingleLeaderCard(leader.id);
   renderSavedLibrary();
-  if (activeClientLeaderId === leader.id && dKey === liveTodayStr) {
+  if (activeClientLeaderId === leader.id && (mode === "all" || dKey === liveTodayStr)) {
     enterClientSharedView(leader.id, { preserveScroll: true });
   }
-  if (oldId) {
-    permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+  if (removedIds.length > 0) {
+    await permanentlyDeleteAssetsFromCloudAndLocal(removedIds);
   } else {
-    saveStateToDB();
+    await saveStateToDB();
+    if (appState.gdriveUrl) syncNowToCloud(true);
   }
+  const frameLabel = slotKey === "png1" ? "PNG Frame 1" : "PNG Frame 2";
   showToast(
-    `Removed ${slotKey === "png1" ? "PNG Frame 1" : "PNG Frame 2"} (${formatDisplayDate(dKey)}) permanently.`,
+    mode === "single"
+      ? `Permanently deleted ${frameLabel} for ${formatDisplayDate(dKey)} only (other dates kept).`
+      : `Permanently deleted ${frameLabel} across ALL dates from this device & Google Drive.`,
     "info",
   );
 }
@@ -8063,6 +8286,7 @@ writeCustomGDriveOverride(val);
 }
 appState.gdriveUrl = val;
 localStorage.setItem("osca_gdrive_url", val);
+try { localStorage.setItem(BUILTIN_GDRIVE_REV_LS_KEY, BUILTIN_GDRIVE_REV); } catch (_) {}
 if (changed) {
 syncedAssetIds.clear();
 const redirTasks = [];
@@ -8287,6 +8511,14 @@ const outB = {};
 let hasAny = false;
 LEADER_PNG_SLOTS.forEach((pk) => {
 const idKey = `${pk}Id`;
+if (sb[`${pk}Cleared`] === true) {
+outB[pk] = null;
+outB[idKey] = null;
+outB[`${pk}Date`] = "";
+outB[`${pk}Cleared`] = true;
+hasAny = true;
+return;
+}
 const aid = sb[idKey] || null;
 if (aid && delSet.has(aid)) return;
 const val = sb[pk];
@@ -8324,7 +8556,7 @@ address: l.address || "",
 portalPassword: l.portalPassword || "",
 portalPasswordHash:
 l.portalPasswordHash ||
-(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
+(l.portalPassword ? sha256Hex(l.portalPassword) : ""), shareSecret: l.shareSecret || "", shareSalt: l.shareSalt || "", customShareLink: l.customShareLink || "", png1: l.png1, png1Id: l.png1Id, png1Date: l.png1Date || "", png1Name: l.png1Name || "", png1WipedAt: Number(l.png1WipedAt) || 0, png2: l.png2, png2Id: l.png2Id, png2Date: l.png2Date || "", png2Name: l.png2Name || "", png2WipedAt: Number(l.png2WipedAt) || 0, pngsByDate: compactPngsByDate, watermark: normalizeLeaderWatermark(l.watermark) || null, bill: l.bill, billMeta: l.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: l.updatedAt || 0, };
 LEADER_PNG_SLOTS.forEach((pk) => {
 if (copy[pk] && isUploadableMediaData(copy[pk])) {
 const aid = copy[`${pk}Id`] || `${pk}_${copy.id}`;
@@ -8387,6 +8619,7 @@ if (JSON.stringify(mergedNames) !== prevNamesJson) rescued = true;
 const pngDates = new Set([...Object.keys(targetLeader?.pngsByDate || {}), ...Object.keys(fallbackLeader?.pngsByDate || {}),]);
 if (pngDates.size > 0) { targetLeader.pngsByDate = targetLeader.pngsByDate && typeof targetLeader.pngsByDate === "object" ? { ...targetLeader.pngsByDate }
 : {};
+const fbUpdatedAt = Number(fallbackLeader?.updatedAt) || 0;
 pngDates.forEach((rawDk) => { const dk = normalizeDateKey(rawDk);
 if (!dk) return;
 const cur = targetLeader.pngsByDate[dk] && typeof targetLeader.pngsByDate[dk] === "object" ? { ...targetLeader.pngsByDate[dk] }
@@ -8395,10 +8628,28 @@ const cur = targetLeader.pngsByDate[dk] && typeof targetLeader.pngsByDate[dk] ==
 const fb = fallbackLeader?.pngsByDate?.[dk] || fallbackLeader?.pngsByDate?.[rawDk] || null;
 LEADER_PNG_SLOTS.forEach((pk) => {
 const idKey = `${pk}Id`;
+const targetWiped = (Number(targetLeader?.[`${pk}WipedAt`]) || 0) > fbUpdatedAt;
+if (targetWiped) {
+cur[pk] = null;
+cur[idKey] = null;
+cur[`${pk}Date`] = "";
+delete cur[`${pk}Cleared`];
+return;
+}
+if (cur[`${pk}Cleared`] === true) {
+cur[pk] = null;
+cur[idKey] = null;
+cur[`${pk}Date`] = "";
+cur[`${pk}Cleared`] = true;
+return;
+}
 if (cur[idKey] && deletedSet.has(cur[idKey])) { cur[pk] = null;
 cur[idKey] = null;
 }
-if (!cur[pk] && fb && fb[pk] && (!fb[idKey] || !deletedSet.has(fb[idKey]))
+// If targetLeader replaced the global asset for this slot with a different ID, don't merge stale fallback overrides
+const replacedGlobalSlot = Boolean(targetLeader?.[idKey] && fallbackLeader?.[idKey] && targetLeader[idKey] !== fallbackLeader[idKey]);
+if (replacedGlobalSlot) return;
+if (!cur[pk] && fb && fb[`${pk}Cleared`] !== true && fb[pk] && (!fb[idKey] || !deletedSet.has(fb[idKey]))
 ) { cur[pk] = fb[pk];
 cur[idKey] = fb[idKey] || cur[idKey] || null;
 if (fb[`${pk}Date`]) cur[`${pk}Date`] = fb[`${pk}Date`];
@@ -8525,10 +8776,11 @@ merged.png2Id = null;
 }
 if (merged.bill && merged.bill.id && deletedSet.has(merged.bill.id)) { merged.bill = null;
 }
-// Never drop local non-deleted PNG/Media slots or personal data that aren't present in stale remote state
+// Never drop local non-deleted PNG/Media slots or personal data unless remote explicitly wiped the slot more recently
 ["png1", "png2"].forEach((pk) => {
 const idKey = `${pk}Id`;
-if (!merged[pk] && localL[pk] && (!localL[idKey] || !deletedSet.has(localL[idKey]))
+const wipedRemotely = (Number(merged[`${pk}WipedAt`]) || 0) >= localUpdated;
+if (!wipedRemotely && !merged[pk] && localL[pk] && (!localL[idKey] || !deletedSet.has(localL[idKey]))
 ) { merged[pk] = localL[pk];
 merged[idKey] = localL[idKey] || merged[idKey] || null;
 if (localL[`${pk}Date`])
@@ -8559,13 +8811,14 @@ mergeLeaderDateMapsForSync(merged, localL, deletedSet);
 compactLeaders[i] = merged;
 needsBackgroundPull = true;
 } else if (remoteL && !remoteL.isDeleted) {
-// Local is newer (e.g. edited name/phone/bill), but rescue any non-deleted remote PNG/Bill missing locally
+// Local is newer (e.g. edited name/phone/bill), but rescue any non-deleted remote PNG/Bill missing locally unless locally wiped
 if (!localL.shareSecret && remoteL.shareSecret) { localL.shareSecret = remoteL.shareSecret;
 localL.shareSalt = remoteL.shareSalt || "";
 }
 ["png1", "png2"].forEach((pk) => {
 const idKey = `${pk}Id`;
-if (!localL[pk] && !localL[idKey] && remoteL[pk] && (!remoteL[idKey] || !deletedSet.has(remoteL[idKey]))
+const wipedLocally = (Number(localL[`${pk}WipedAt`]) || 0) > remoteUpdated || (Number(localL[`${pk}WipedAt`]) > 0 && !localL[pk] && !localL[idKey]);
+if (!wipedLocally && !localL[pk] && !localL[idKey] && remoteL[pk] && (!remoteL[idKey] || !deletedSet.has(remoteL[idKey]))
 ) { localL[pk] = remoteL[pk];
 localL[idKey] = remoteL[idKey] || null;
 if (remoteL[`${pk}Date`])
@@ -8856,15 +9109,19 @@ await loadFromGoogleDrive(true, { scanFolders: true });
 function applyLeaderAssetToMemory(leader, slot, assetId, dataUrl, meta) { if (!dataUrl || !leader) return false;
 normalizeLeaderDateMaps(leader);
 const metaDate = normalizeDateKey((meta && meta.dateKey) || extractDateStrFromAssetOrTs(assetId, meta && meta.uploadedAt));
-if (slot === "png1" || slot === "png2") { if (metaDate) { if (!leader.pngsByDate[metaDate]) leader.pngsByDate[metaDate] = {};
-leader.pngsByDate[metaDate][slot] = dataUrl;
-leader.pngsByDate[metaDate][`${slot}Id`] = assetId;
-leader.pngsByDate[metaDate][`${slot}Date`] = metaDate;
+if (slot === "png1" || slot === "png2") {
+if (metaDate && leader.pngsByDate[metaDate] && !leader.pngsByDate[metaDate][`${slot}Cleared`]) {
+const b = leader.pngsByDate[metaDate];
+if (b[`${slot}Id`] === assetId || (!b[slot] && !b[`${slot}Id`])) {
+b[slot] = dataUrl;
+b[`${slot}Id`] = assetId;
+b[`${slot}Date`] = b[`${slot}Date`] || metaDate;
 }
-if (!leader[slot] || leader[`${slot}Id`] === assetId || !metaDate) {
+}
+if (!(Number(leader[`${slot}WipedAt`]) > 0) && (!leader[slot] || leader[`${slot}Id`] === assetId || !metaDate)) {
 leader[slot] = dataUrl;
 leader[`${slot}Id`] = assetId;
-if (metaDate) leader[`${slot}Date`] = metaDate;
+if (metaDate && !leader[`${slot}Date`]) leader[`${slot}Date`] = metaDate;
 }
 } else if (slot === "bill" && meta) { leader.bill = { id: assetId, name: meta.name, type: meta.type, dataUrl, };
 }
@@ -8905,6 +9162,10 @@ const rVal = remoteLeader[slotProp];
 const rId = remoteLeader[idProp];
 const pVal = prev[slotProp];
 const pId = prev[idProp];
+const rWiped = Number(remoteLeader[`${slotProp}WipedAt`]) || 0;
+if ((rWiped > 0 && rWiped >= (Number(prev.updatedAt) || 0)) || (rVal === null && !rId && (Number(remoteLeader.updatedAt) || 0) > (Number(prev.updatedAt) || 0))) {
+return { val: null, id: null };
+}
 if (rId && delSet.has(rId)) return { val: null, id: null };
 if (isLoadedAssetValue(rVal)) return { val: rVal, id: rId || pId || null };
 if (rId && !delSet.has(rId)) { if (isLoadedAssetValue(pVal) && pId === rId)
@@ -8944,7 +9205,12 @@ const rId = rb[idK] || null;
 const rVal = rb[pk] || null;
 const pId = pb[idK] || null;
 const pVal = pb[pk] || null;
-if (rId && delSet.has(rId)) { outB[pk] = null;
+if (rb[`${pk}Cleared`] === true) {
+outB[pk] = null;
+outB[idK] = null;
+outB[`${pk}Date`] = "";
+outB[`${pk}Cleared`] = true;
+} else if (rId && delSet.has(rId)) { outB[pk] = null;
 outB[idK] = null;
 outB[`${pk}Date`] = "";
 } else if (isLoadedAssetValue(rVal)) { outB[pk] = rVal;
@@ -8980,7 +9246,8 @@ customShareLink: remoteLeader.customShareLink || prev.customShareLink || "",
 png1: mPng1.val,
 png1Id: mPng1.id,
 png1Date: remoteLeader.png1Date !== undefined ? (remoteLeader.png1Date || "") : (prev.png1Date || ""),
-png2: mPng2.val, png2Id: mPng2.id, png2Date: remoteLeader.png2Date !== undefined ? (remoteLeader.png2Date || "") : (prev.png2Date || ""), pngsByDate: mergedPngsByDate, watermark: normalizeLeaderWatermark(remoteLeader.watermark !== undefined ? remoteLeader.watermark : prev.watermark) || null, bill: mBill, billMeta: remoteLeader.billMeta !== undefined ? remoteLeader.billMeta : prev.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: Math.max(prev.updatedAt || 0, remoteLeader.updatedAt || 0), });
+png1WipedAt: Math.max(Number(remoteLeader.png1WipedAt) || 0, Number(prev.png1WipedAt) || 0),
+png2: mPng2.val, png2Id: mPng2.id, png2Date: remoteLeader.png2Date !== undefined ? (remoteLeader.png2Date || "") : (prev.png2Date || ""), png2WipedAt: Math.max(Number(remoteLeader.png2WipedAt) || 0, Number(prev.png2WipedAt) || 0), pngsByDate: mergedPngsByDate, watermark: normalizeLeaderWatermark(remoteLeader.watermark !== undefined ? remoteLeader.watermark : prev.watermark) || null, bill: mBill, billMeta: remoteLeader.billMeta !== undefined ? remoteLeader.billMeta : prev.billMeta || null, isDeleted: false, deletedAt: 0, updatedAt: Math.max(prev.updatedAt || 0, remoteLeader.updatedAt || 0), });
 if (merged.png1 && merged.png1Id) syncedAssetIds.add(merged.png1Id);
 if (merged.png2 && merged.png2Id) syncedAssetIds.add(merged.png2Id);
 if (idx !== -1) { appState.leaders[idx] = merged;
@@ -9128,8 +9395,9 @@ activeClientVerified = true;
 if (fastMerged) { const fastAssetFetches = [];
 const seenFastIds = new Set();
 ["png1", "png2"].forEach((pk) => {
-const vid = data.leader[`${pk}Id`] || fastMerged[`${pk}Id`];
 const dateBucket = (fastMerged.pngsByDate && fastMerged.pngsByDate[liveTodayStr]) || {};
+if (dateBucket[`${pk}Cleared`] === true) return;
+const vid = data.leader[`${pk}Id`] || fastMerged[`${pk}Id`];
 const curVal = isLoadedAssetValue(dateBucket[pk]) ? dateBucket[pk] : fastMerged[pk];
 if (
 vid &&
@@ -9404,6 +9672,14 @@ const isPriorityLeader = idx < renderedLeaderLimit;
 const leaderMissingAssets = [];
 const mergeCloudLeaderPngSlot = (prop) => {
 const idProp = `${prop}Id`;
+const localWipedAt = Number(prev[`${prop}WipedAt`]) || 0;
+const remoteWipedAt = Number(item[`${prop}WipedAt`]) || 0;
+if (localWipedAt > remoteActiveUpdate && localWipedAt >= remoteWipedAt && !prev[prop] && !prev[idProp]) {
+return { val: null, vid: null };
+}
+if (remoteWipedAt > localActiveUpdate && remoteWipedAt >= localWipedAt && !item[prop] && !item[idProp]) {
+return { val: null, vid: null };
+}
 if (isLoadedAssetValue(prev[prop]) && prev[idProp] && !syncedAssetIds.has(prev[idProp]) && !deletedSet.has(prev[idProp])
 ) { return { val: prev[prop], vid: prev[idProp] };
 }
@@ -9411,7 +9687,7 @@ let val = localIsNewer && isLoadedAssetValue(prev[prop])
 ? prev[prop]
 : item[prop] || null;
 let vid = localIsNewer && prev[idProp] ? prev[idProp] : item[idProp] || null;
-if (!vid && prev[idProp] && !deletedSet.has(prev[idProp])) { vid = prev[idProp];
+if (!vid && prev[idProp] && !deletedSet.has(prev[idProp]) && !(remoteWipedAt > localActiveUpdate)) { vid = prev[idProp];
 }
 if (vid && deletedSet.has(vid)) { return { val: null, vid: null };
 }
@@ -9424,7 +9700,7 @@ if (vid) { leaderMissingAssets.push({ slot: prop, assetId: vid });
 return { val: "__ASSET_REF__", vid };
 }
 }
-if (!val && isLoadedAssetValue(prev[prop]) && (!prev[idProp] || !deletedSet.has(prev[idProp]))
+if (!val && isLoadedAssetValue(prev[prop]) && (!prev[idProp] || !deletedSet.has(prev[idProp])) && !(remoteWipedAt > localActiveUpdate)
 ) { return { val: prev[prop], vid: prev[idProp] || null };
 }
 return { val: val || null, vid: vid || null };
@@ -9504,6 +9780,21 @@ const outB = {};
 let hasB = false;
 LEADER_PNG_SLOTS.forEach((pk) => {
 const idK = `${pk}Id`;
+const localWipedAt = Number(prev[`${pk}WipedAt`]) || 0;
+const remoteWipedAt = Number(item[`${pk}WipedAt`]) || 0;
+if ((localWipedAt > remoteActiveUpdate && !prev[pk] && !prev[idK]) || (remoteWipedAt > localActiveUpdate && !item[pk] && !item[idK])) {
+return;
+}
+const pbCleared = pb[`${pk}Cleared`] === true;
+const rbCleared = rb[`${pk}Cleared`] === true;
+if ((localIsNewer && pbCleared) || (!localIsNewer && rbCleared)) {
+outB[pk] = null;
+outB[idK] = null;
+outB[`${pk}Date`] = "";
+outB[`${pk}Cleared`] = true;
+hasB = true;
+return;
+}
 if (isLoadedAssetValue(pb[pk]) && pb[idK] && !syncedAssetIds.has(pb[idK]) && !deletedSet.has(pb[idK])) { outB[pk] = pb[pk];
 outB[idK] = pb[idK];
 outB[`${pk}Date`] = dk;
@@ -9512,7 +9803,7 @@ return;
 }
 let val = localIsNewer && isLoadedAssetValue(pb[pk]) ? pb[pk] : rb[pk] || null;
 let vid = localIsNewer && pb[idK] ? pb[idK] : rb[idK] || null;
-if (!vid && pb[idK] && !deletedSet.has(pb[idK])) vid = pb[idK];
+if (!vid && pb[idK] && !deletedSet.has(pb[idK]) && !(remoteWipedAt > localActiveUpdate)) vid = pb[idK];
 if (vid && deletedSet.has(vid)) { outB[pk] = null;
 outB[idK] = null;
 outB[`${pk}Date`] = "";
@@ -9533,7 +9824,7 @@ hasB = true;
 return;
 }
 }
-if (!val && isLoadedAssetValue(pb[pk]) && (!pb[idK] || !deletedSet.has(pb[idK]))) { outB[pk] = pb[pk];
+if (!val && isLoadedAssetValue(pb[pk]) && (!pb[idK] || !deletedSet.has(pb[idK])) && !(remoteWipedAt > localActiveUpdate)) { outB[pk] = pb[pk];
 outB[idK] = pb[idK] || null;
 outB[`${pk}Date`] = dk;
 hasB = true;
@@ -9560,7 +9851,7 @@ lastLinkedName: chosenLastLinkedName,
 phone: chosenPhone,
 address: chosenAddress,
 portalPassword: chosenPassword,
-portalPasswordHash: chosenPasswordHash, shareSecret: chosenShareSecret, shareSalt: chosenShareSalt, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", pngsByDate: mergedCloudPngsByDate, watermark: chosenWatermark || null, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
+portalPasswordHash: chosenPasswordHash, shareSecret: chosenShareSecret, shareSalt: chosenShareSalt, customShareLink: chosenLink, png1: png1 || null, png1Id: png1Id || null, png1Date: item.png1Date || prev.png1Date || "", png1WipedAt: Math.max(Number(item.png1WipedAt) || 0, Number(prev.png1WipedAt) || 0), png2: png2 || null, png2Id: png2Id || null, png2Date: item.png2Date || prev.png2Date || "", png2WipedAt: Math.max(Number(item.png2WipedAt) || 0, Number(prev.png2WipedAt) || 0), pngsByDate: mergedCloudPngsByDate, watermark: chosenWatermark || null, bill: bill || null, billMeta: chosenBillMeta, isDeleted: false, deletedAt: 0, updatedAt: Math.max(localActiveUpdate, remoteActiveUpdate), }));
 });
 appState.leaders = hydratedLeaders;
 }
@@ -12767,7 +13058,8 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 	const pngFile = new File([blob], `studio_${targetSlot}.png`, { type: "image/png" });
 	const dataUrl = await readMediaInputAsset(pngFile, newPngId);
 	const uniquePngName = buildUniqueMediaFilename(`Studio_${targetSlot}`, `L${leader.number}_${targetSlot}_${dKey}`, "png");
-	const oldId = setLeaderPngSlotForDate(leader, targetSlot, dKey, dataUrl, newPngId, uniquePngName);
+	const oldIds = getLeaderAssetIdsForSlot(leader, targetSlot, newPngId);
+	setLeaderPngSlotForDate(leader, targetSlot, dKey, dataUrl, newPngId, uniquePngName);
 	if (String(studioState.wmLeaderId || leader.id) === String(leader.id)) {
 		const wmNorm = normalizeLeaderWatermark(studioState.wm);
 		leader.watermark = wmNorm && wmNorm.enabled ? { ...wmNorm, updatedAt: nowTs } : null;
@@ -12776,10 +13068,10 @@ async function saveStudioEditedResult(saveAsCopy = false) { if (!canUseAdminStud
 	rotateLeaderShareCredentials(leader);
 	renderSingleLeaderCard(leader.id);
 	renderSavedLibrary();
-	if (oldId && oldId !== newPngId) { await permanentlyDeleteAssetsFromCloudAndLocal([oldId]);
+	if (oldIds.length) { await permanentlyDeleteAssetsFromCloudAndLocal(oldIds);
 	} else { await saveStateToDB(); }
 	if (appState.gdriveUrl) syncNowToCloud(false);
-	showToast(`Saved ${targetSlot === "png1" ? "PNG Frame 1" : "PNG Frame 2"} for #${leader.number}!`, "success");
+	showToast(`Saved ${targetSlot === "png1" ? "PNG Frame 1" : "PNG Frame 2"} (All Dates) for #${leader.number}!`, "success");
 	closeStudioEditor();
 	} else { const dKey = studioState.targetDate;
 	if (!appState.postersByDate[dKey]) appState.postersByDate[dKey] = [];
@@ -12843,9 +13135,11 @@ const urlGdrive = (urlGShort && isTrustedSyncParam("g", urlGShort))
   ? `https://script.google.com/macros/s/${urlGShort.trim()}/exec`
   : (params.get("gdrive") && isTrustedSyncParam("gdrive", params.get("gdrive")) ? params.get("gdrive") : null);
 if (urlGdrive) {
+__oscaExplicitUrlGdriveThisBoot = true;
 const cleanUrlParam = urlGdrive.trim();
 appState.gdriveUrl = cleanUrlParam;
 localStorage.setItem("osca_gdrive_url", cleanUrlParam);
+try { localStorage.setItem(BUILTIN_GDRIVE_REV_LS_KEY, BUILTIN_GDRIVE_REV); } catch (_) {}
 if (!isLocalDevHost && isValidGDriveEndpointUrl(cleanUrlParam)) {
 const defProd = String(DEFAULT_GDRIVE_URL || "").trim();
 if (defProd && cleanUrlParam === defProd) writeCustomGDriveOverride("");

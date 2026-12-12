@@ -18,7 +18,7 @@
     <title>OSCA INDIA — Political Social Media Manager &amp; Studio</title>
 
     <!-- PWA App Manifest & Direct Official OSCA INDIA Icons -->
-    <link rel="manifest" href="manifest.webmanifest?v=3.35" />
+    <link rel="manifest" href="manifest.webmanifest?v=3.37" />
     <link
       rel="icon"
       type="image/png"
@@ -43,7 +43,11 @@
 
     <!-- Preconnect / DNS Prefetch immediately before stylesheets & scripts -->
     <link rel="preconnect" href="https://script.google.com" crossorigin />
-    <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
+    <link
+      rel="preconnect"
+      href="https://script.googleusercontent.com"
+      crossorigin
+    />
     <link rel="dns-prefetch" href="https://script.google.com" />
     <link rel="dns-prefetch" href="https://script.googleusercontent.com" />
     <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
@@ -57,13 +61,13 @@
     />
 
     <!-- Instant Route Guard & Parallel Early Prefetch -->
-    <script src="route-guard.js?v=3.35" charset="UTF-8"></script>
+    <script src="route-guard.js?v=3.37" charset="UTF-8"></script>
 
     <!-- Custom Styles & Animations -->
-    <link rel="stylesheet" href="styles.css?v=3.35" />
+    <link rel="stylesheet" href="styles.css?v=3.37" />
 
     <!-- Preload main JS bundle immediately while Tailwind/HTML load -->
-    <link rel="preload" as="script" href="app.js?v=3.35" />
+    <link rel="preload" as="script" href="app.js?v=3.37" />
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -72,7 +76,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700;800&display=swap"
       rel="stylesheet"
       media="print"
-      onload="this.media='all'"
+      onload="this.media = 'all'"
     />
     <noscript>
       <link
@@ -85,7 +89,7 @@
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
       media="print"
-      onload="this.media='all'"
+      onload="this.media = 'all'"
     />
     <noscript>
       <link
@@ -344,7 +348,9 @@
 
           <div>
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label class="font-semibold text-slate-200 flex items-center gap-2">
+              <label
+                class="font-semibold text-slate-200 flex items-center gap-2"
+              >
                 <span>Google Apps Script Web App URL</span>
               </label>
               <div class="flex flex-wrap items-center gap-1.5">
@@ -371,7 +377,9 @@
                   placeholder="https://script.google.com/macros/s/AKfycb.../exec"
                   class="w-full pl-3.5 pr-24 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-cyan-500/30 focus:border-cyan-400 outline-none text-sm"
                 />
-                <div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                <div
+                  class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1"
+                >
                   <button
                     id="gdrive-toggle-eye-btn"
                     type="button"
@@ -379,7 +387,10 @@
                     title="Show / Hide Google Apps Script URL"
                     class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 flex items-center justify-center transition"
                   >
-                    <i id="gdrive-toggle-eye-icon" class="fa-solid fa-eye text-xs"></i>
+                    <i
+                      id="gdrive-toggle-eye-icon"
+                      class="fa-solid fa-eye text-xs"
+                    ></i>
                   </button>
                   <button
                     type="button"
@@ -397,7 +408,8 @@
                 onclick="saveGDriveUrl()"
                 class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold transition shrink-0"
               >
-                <i class="fa-solid fa-floppy-disk mr-1.5"></i> Save &amp; Switch Permanently
+                <i class="fa-solid fa-floppy-disk mr-1.5"></i> Save &amp; Switch
+                Permanently
               </button>
               <button
                 type="button"
@@ -434,7 +446,12 @@
               </button>
             </div>
             <p class="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-              Admin Panel se jab bhi naya <code class="text-cyan-300">/exec</code> URL save karenge, wo permanently active rahega — aap kabhi bhi dubara <strong>Change</strong> ya <strong>Reset to Default</strong> kar sakte hain. Purana Apps Script live ho to baaki devices &amp; leader links bhi automatic naye URL par forward ho jaate hain.
+              Admin Panel se jab bhi naya
+              <code class="text-cyan-300">/exec</code> URL save karenge, wo
+              permanently active rahega — aap kabhi bhi dubara
+              <strong>Change</strong> ya <strong>Reset to Default</strong> kar
+              sakte hain. Purana Apps Script live ho to baaki devices &amp;
+              leader links bhi automatic naye URL par forward ho jaate hain.
             </p>
             <div
               class="mt-2.5 flex flex-wrap items-center justify-between gap-2"
@@ -2106,36 +2123,61 @@ function doGet(e) {
         }
       }
       var resolvePngForDateGAS = function(slotProp) {
+        var clearedProp = slotProp + "Cleared";
         if (leader.pngsByDate && dateKey && leader.pngsByDate[dateKey]) {
           var b = leader.pngsByDate[dateKey];
+          if (b[clearedProp] === true) return { val: null, id: null, date: "" };
           var bId = b[slotProp + "Id"] || null;
           var bVal = b[slotProp] || null;
-          if (bId && deletedIds.indexOf(bId) !== -1) return { val: null, id: null, date: "" };
-          if (bVal || bId) {
+          if ((!bId || deletedIds.indexOf(bId) === -1) && (bVal || bId)) {
             var bRes = (bVal === "__ASSET_REF__" || (!bVal && bId)) ? (readAssetFast(folder, bId) || "__ASSET_REF__") : bVal;
-            return { val: bRes, id: bId, date: dateKey };
+            return { val: bRes, id: bId, date: normalizeDateStrGAS(b[slotProp + "Date"] || "") || dateKey };
           }
-          return { val: null, id: null, date: "" };
         }
+        // All-dates PNG fallback: show uploaded/linked frame PNG across every date
         var topId = leader[slotProp + "Id"] || null;
         var topVal = leader[slotProp] || null;
-        if (topId && deletedIds.indexOf(topId) !== -1) return { val: null, id: null, date: "" };
-        var topDate = extractAssetDateGAS(topId, leader[slotProp + "Date"] || "", leader.updatedAt || 0);
-        if (dateKey && (!topDate || topDate !== dateKey)) {
-          return { val: null, id: null, date: "" };
+        if (topId && deletedIds.indexOf(topId) !== -1) {
+          topId = null;
+          topVal = null;
         }
-        if (!topVal && !topId) return { val: null, id: null, date: "" };
-        var topRes = (topVal === "__ASSET_REF__" || (!topVal && topId)) ? (readAssetFast(folder, topId) || "__ASSET_REF__") : topVal;
-        return { val: topRes, id: topId, date: topDate || dateKey || "" };
+        if (topVal || topId) {
+          var topDate = extractAssetDateGAS(topId, leader[slotProp + "Date"] || "", leader.updatedAt || 0);
+          var topRes = (topVal === "__ASSET_REF__" || (!topVal && topId)) ? (readAssetFast(folder, topId) || "__ASSET_REF__") : topVal;
+          return { val: topRes, id: topId, date: topDate || dateKey || "" };
+        }
+        if (leader.pngsByDate && typeof leader.pngsByDate === "object") {
+          var altDates = Object.keys(leader.pngsByDate).sort(function(a, b) { return b.localeCompare(a); });
+          for (var ai = 0; ai < altDates.length; ai++) {
+            var adk = altDates[ai];
+            var ab = leader.pngsByDate[adk];
+            if (!ab || typeof ab !== "object" || ab[clearedProp] === true) continue;
+            var aId = ab[slotProp + "Id"] || null;
+            var aVal = ab[slotProp] || null;
+            if ((!aId || deletedIds.indexOf(aId) === -1) && (aVal || aId)) {
+              var aRes = (aVal === "__ASSET_REF__" || (!aVal && aId)) ? (readAssetFast(folder, aId) || "__ASSET_REF__") : aVal;
+              return { val: aRes, id: aId, date: normalizeDateStrGAS(ab[slotProp + "Date"] || "") || adk || dateKey || "" };
+            }
+          }
+        }
+        return { val: null, id: null, date: "" };
       };
       var fPng1 = resolvePngForDateGAS("png1");
       var fPng2 = resolvePngForDateGAS("png2");
+      var curDayBucketGAS = (leader.pngsByDate && dateKey && leader.pngsByDate[dateKey]) ? leader.pngsByDate[dateKey] : {};
+      var dayHasClearFlagGAS = Boolean(curDayBucketGAS && (curDayBucketGAS.png1Cleared === true || curDayBucketGAS.png2Cleared === true));
       var scopedPngsByDate = {};
-      if (dateKey && (fPng1.val || fPng1.id || fPng2.val || fPng2.id)) {
+      if (dateKey && (fPng1.val || fPng1.id || fPng2.val || fPng2.id || dayHasClearFlagGAS)) {
         scopedPngsByDate[dateKey] = {
-          png1: fPng1.val, png1Id: fPng1.id, png1Date: fPng1.date,
-          png2: fPng2.val, png2Id: fPng2.id, png2Date: fPng2.date
+          png1: curDayBucketGAS.png1Cleared === true ? null : fPng1.val,
+          png1Id: curDayBucketGAS.png1Cleared === true ? null : fPng1.id,
+          png1Date: curDayBucketGAS.png1Cleared === true ? "" : fPng1.date,
+          png2: curDayBucketGAS.png2Cleared === true ? null : fPng2.val,
+          png2Id: curDayBucketGAS.png2Cleared === true ? null : fPng2.id,
+          png2Date: curDayBucketGAS.png2Cleared === true ? "" : fPng2.date
         };
+        if (curDayBucketGAS.png1Cleared === true) scopedPngsByDate[dateKey].png1Cleared = true;
+        if (curDayBucketGAS.png2Cleared === true) scopedPngsByDate[dateKey].png2Cleared = true;
       }
       var outLeader = {
         id: leader.id, number: leader.number, name: dateResolvedName || ("Leader #" + leader.number),
@@ -2151,8 +2193,10 @@ function doGet(e) {
         png1Id: fPng1.id || null, png2Id: fPng2.id || null,
         png1: fPng1.val || null,
         png1Date: fPng1.date || "",
+        png1WipedAt: Number(leader.png1WipedAt) || 0,
         png2: fPng2.val || null,
         png2Date: fPng2.date || "",
+        png2WipedAt: Number(leader.png2WipedAt) || 0,
         pngsByDate: scopedPngsByDate,
         watermark: leader.watermark || null,
         bill: outBill,
@@ -2236,6 +2280,11 @@ function doGet(e) {
                 if (!sb || typeof sb !== "object") return;
                 var sc = {};
                 ["png1", "png2"].forEach(function(pk) {
+                  if (sb[pk + "Cleared"] === true) {
+                    sc[pk] = null;
+                    sc[pk + "Cleared"] = true;
+                    return;
+                  }
                   var pVal = sb[pk];
                   if (typeof pVal === "string" && pVal.indexOf("data:") === 0) sc[pk] = "__ASSET_REF__";
                   else sc[pk] = pVal || null;
@@ -2267,7 +2316,8 @@ function doGet(e) {
   } catch (err) {
     return jsonOut({ apiVersion: OSCA_API_VERSION, postersByDate: {}, leaders: [], deletedAssetIds: [], deletedLeaderIds: [], purgedLeaderIds: [] });
   }
-}</textarea>
+}</textarea
+            >
           </div>
         </div>
       </div>
@@ -3213,7 +3263,10 @@ function doGet(e) {
             class="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-emerald-400 opacity-85"
           ></div>
 
-          <div id="admin-lock-brand-block" class="flex flex-col items-center text-center mb-5">
+          <div
+            id="admin-lock-brand-block"
+            class="flex flex-col items-center text-center mb-5"
+          >
             <!-- Animated Concentric Security Shield Emblem -->
             <div class="relative mb-3.5 flex items-center justify-center">
               <span
@@ -8349,6 +8402,6 @@ function doGet(e) {
     <!-- =====================================================================
        APPLICATION JAVASCRIPT (Consolidated <500KB single bundle)
   ====================================================================== -->
-    <script src="app.js?v=3.35" charset="UTF-8"></script>
+    <script src="app.js?v=3.37" charset="UTF-8"></script>
   </body>
 </html>
